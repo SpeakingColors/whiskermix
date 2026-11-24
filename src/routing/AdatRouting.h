@@ -5,7 +5,7 @@
 //  - Digiface USB: 4 optical ports, each ADAT (8 ch at 44.1/48 kHz, 4 ch at 88.2/96 kHz S/MUX, 2 ch at 176.4/192 kHz S/MUX4)
 //    or S/PDIF (stereo). Totals 32 / 16 / 8 ADAT channels. Taken from RME's Digiface USB product page and a mirror of the
 //    User's Guide as seen through search results; the PDF itself could not be opened when this was written (DOCUMENTED, to be re-read).
-//  - Which hardware channels stay active at the higher rates is ASSUMED (the first ones). Check with tools/wm-hw-routing.sh.
+//  - Which hardware channels stay active at the higher rates is UNRESOLVED (the first ones are assumed; RME's driver tables hint at per-port blocks). See docs/ROUTING.md and tools/wm-hw-routing.sh.
 //  - Nothing here has been run against real hardware (UNTESTED).
 #pragma once
 #include <algorithm>
