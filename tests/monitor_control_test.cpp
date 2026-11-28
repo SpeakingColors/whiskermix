@@ -4,6 +4,7 @@
 #include <string>
 #include <unistd.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include "../src/mixer/MonitorControl.h"
 #include "../src/app/ControlFifo.h"
 using namespace wm::mixer;
@@ -43,6 +44,8 @@ int main() {
         CHECK(::access(path.c_str(), F_OK) == 0);
     }
     CHECK(::access(path.c_str(), F_OK) != 0);   // removed when the first instance ends
+    // a pipe that other users could write to is not used
+    { CHECK(::mkfifo(path.c_str(), 0666) == 0); ::chmod(path.c_str(), 0666); { wmctl::ControlFifo f(path); CHECK(!f.active()); } CHECK(::access(path.c_str(), F_OK) == 0); ::unlink(path.c_str()); }
     // a regular file at the path is left alone
     { FILE* x = std::fopen(path.c_str(), "w"); CHECK(x); std::fclose(x); { wmctl::ControlFifo f(path); CHECK(!f.active()); } CHECK(::access(path.c_str(), F_OK) == 0); ::unlink(path.c_str()); }
     ::rmdir(tmpl);

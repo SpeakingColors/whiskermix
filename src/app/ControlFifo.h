@@ -32,7 +32,7 @@ public:
         if (path_.empty()) return;
         struct stat st {};
         if (lstat(path_.c_str(), &st) == 0) {                      // something is there already
-            if (!S_ISFIFO(st.st_mode) || st.st_uid != getuid()) return;   // not ours: leave it alone, do nothing
+            if (!S_ISFIFO(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 077) != 0) return;   // not ours, or open to other users: leave it alone, do nothing
         } else if (mkfifo(path_.c_str(), 0600) == 0) created_ = true;
         else return;
         fd_ = ::open(path_.c_str(), O_RDWR | O_NONBLOCK | O_CLOEXEC);

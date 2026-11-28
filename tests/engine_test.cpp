@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include "../src/engine/AudioEngine.h"
 #include "../src/mixer/Layout.h"
+#include "../src/mixer/StateJson.h"
 using namespace wm;
 static int fails = 0;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); ++fails; } } while (0)
@@ -251,6 +252,20 @@ int main() {
         m8.state().buses[1].mute = true; run8(); CHECK(std::fabs(out8[2][255]) < 1e-4f && std::fabs(out8[4][255]) < 1e-4f && std::fabs(out8[6][255]) < 1e-4f);
         m8.state().buses[1].mute = false; mixer::selectMonitor(m8.state(), 0); run8();
         CHECK(std::fabs(out8[2][255]) < 1e-4f && std::fabs(out8[4][255]) < 1e-4f && std::fabs(out8[6][255]) < 1e-4f);   // A plays: all of C is silent
+    }
+    {   // FX return: stays on the same bus when a bus is added later (it used to move to whatever bus was last)
+        mixer::Mixer m9(1, 2); mixer::RoutingMatrix r9(1, 2);
+        m9.state().channels[0].fxSendDb = 0.0f;
+        CHECK(mixer::fxReturnIndex(m9.state()) == 1);
+        m9.addBus("System out", -1, true); r9.addOutput();
+        CHECK(mixer::fxReturnIndex(m9.state()) == 1 && m9.state().buses[1].fxReturn && !m9.state().buses[2].fxReturn);
+        engine::AudioEngine e9(m9, r9); e9.prepare(256);
+        std::vector<std::vector<float>> in9(1, std::vector<float>(256, 0.5f)), out9(6, std::vector<float>(256));
+        std::vector<const float*> ip{in9[0].data()}; std::vector<float*> op; for (auto& v : out9) op.push_back(v.data());
+        e9.sync(); for (int i = 0; i < 60; ++i) e9.process(ip.data(), op.data(), 256);
+        CHECK(std::fabs(out9[2][255]) > 0.01f && std::fabs(out9[4][255]) < 1e-4f);   // the send plays on bus 1, not on the new bus
+        mixer::State back; CHECK(mixer::fromJson(mixer::toJson(m9.state()), back) && mixer::fxReturnIndex(back) == 1);
+        mixer::Mixer one(1, 1); CHECK(mixer::fxReturnIndex(one.state()) == -1);
     }
     if (!fails) std::puts("engine_test: all passed");
     return fails ? 1 : 0;

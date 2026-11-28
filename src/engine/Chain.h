@@ -52,8 +52,8 @@ struct Delay {
     void clear() { std::fill(b.begin(), b.end(), 0.0f); w = 0; }
     void push(float x) { b[size_t(w)] = x; if (++w >= int(b.size())) w = 0; }
     float at(float d) const {   // d samples back, linear interpolation
-        int n = int(b.size()); float pos = float(w) - 1.0f - d; while (pos < 0) pos += float(n);
-        if (d < 0) d = 0;
+        int n = int(b.size()); float pos;
+        if (!(d >= 0)) d = 0;                       // also catches not-a-number
         if (d > float(n) - 2.0f) d = float(n) - 2.0f;
         pos = float(w) - 1.0f - d; if (pos < 0) pos += float(n);
         int i = int(pos); if (i >= n) i -= n; float f = pos - float(i); int j = i + 1 >= n ? 0 : i + 1;

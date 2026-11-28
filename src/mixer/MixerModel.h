@@ -49,6 +49,7 @@ struct Bus {
     int crRole = 0;             // control room: 1 = Main out, 2 = Main out B (Speaker B), 3..6 = Phones 1-4, 7 = Cue/PFL to, 0 = other
     int hwFirst = -1;           // Digiface hardware output (0-based); -1 = software only
     bool stereo = true;
+    bool fxReturn = false;      // the FX send of every strip plays into this bus (one bus at most; none flagged = the last bus, as before)
     int followOf = -1;          // 5.1 output: this bus is the FC/LFE or SL/SR pair of the 5.1 monitor whose front pair is bus N; it takes that bus's volume, mute, dim and monitor switching and carries its own signal
     // Bus effects (use a dedicated bus as an FX return): reverb/shimmer reverb and shimmer delay.
     bool reverbOn = false, delayOn = false;
@@ -71,7 +72,11 @@ public:
         for (int i = 0; i < busCount; ++i) state_.buses[size_t(i)].name = "Bus " + std::to_string(i + 1);
     }
     State& state() { return state_; }
-    void addBus(const std::string& name, int hwFirst, bool stereo, int followOf = -1) { Bus b; b.name = name; b.hwFirst = hwFirst; b.stereo = stereo; b.followOf = followOf; state_.buses.push_back(b); }
+    void addBus(const std::string& name, int hwFirst, bool stereo, int followOf = -1) {
+        // keep the FX return where it is: without a flag it is "the last bus", which a new bus would silently change
+        bool flagged = false; for (const auto& x : state_.buses) flagged = flagged || x.fxReturn;
+        if (!flagged && state_.buses.size() > 1) state_.buses.back().fxReturn = true;
+        Bus b; b.name = name; b.hwFirst = hwFirst; b.stereo = stereo; b.followOf = followOf; state_.buses.push_back(b); }
     const State& state() const { return state_; }
 
     int addChannel() {
@@ -172,6 +177,12 @@ template <class S> inline int crAltIndex(const S& st) {
     return -1;
 }
 
+// The bus the FX sends play into: the flagged one, else the last bus (only when there are at least two buses); -1 = none.
+template <class S> inline int fxReturnIndex(const S& st) {
+    for (size_t i = st.buses.size(); i-- > 0;) if (st.buses[i].fxReturn) return int(i);
+    return st.buses.size() > 1 ? int(st.buses.size()) - 1 : -1;
+}
+
 // ---- Monitor outputs (speaker sets A, B, C, ...) ----------------------------------------------------------
 // Any number of control room buses can be monitor outputs, and which bus is which is the user's choice (Assign menu).
 // Roles: 1 = Main out (A), 2 = Main out B (B), 8 and up = C, D, E, ... Phones are 3..6 and Cue is 7, never monitors.
@@ -230,8 +241,10 @@ template <class S> inline int stepMonitor(S& st, int dir) {
     return k;
 }
 // Commands for the selected monitor, meant for keyboard media keys and other controllers.
+constexpr float kNewOutputDb = -40.0f;  // an output created from the Assign menu starts quiet, never at 0 dB
+constexpr float kMonitorMaxDb = 6.0f;   // same top as the monitor faders
 enum class MonitorCmd { Next, Prev, SelectA, SelectB, SelectC, SelectD, VolumeUp, VolumeDown, MuteToggle, DimToggle, LinkToggle };
-// Applies one command. volumeStepDb is used by VolumeUp/VolumeDown. Volume stays between -120 and 0 dB. Returns true when something changed.
+// Applies one command. volumeStepDb is used by VolumeUp/VolumeDown. Volume stays between -120 and +6 dB (the fader range). Returns true when something changed.
 template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volumeStepDb = 2.0f) {
     const auto v = monitorBuses(st);
     if (v.empty()) return false;
@@ -245,11 +258,11 @@ template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volume
         case MonitorCmd::SelectD: return selectMonitor(st, 3);
         case MonitorCmd::VolumeUp: case MonitorCmd::VolumeDown: {
             const float d = c == MonitorCmd::VolumeUp ? volumeStepDb : -volumeStepDb;
-            const float nv = std::min(0.0f, std::max(-120.0f, sel.volumeDb + d));
+            const float nv = std::min(kMonitorMaxDb, std::max(-120.0f, sel.volumeDb + d));
             if (nv == sel.volumeDb) return false;
             const int selIdx = v[size_t(monitorSelected(st))];
             sel.volumeDb = nv;
-            if (sel.link) for (int i : v) if (i != selIdx && st.buses[size_t(i)].link) st.buses[size_t(i)].volumeDb = std::min(0.0f, std::max(-120.0f, st.buses[size_t(i)].volumeDb + d));
+            if (sel.link) for (int i : v) if (i != selIdx && st.buses[size_t(i)].link) st.buses[size_t(i)].volumeDb = std::min(kMonitorMaxDb, std::max(-120.0f, st.buses[size_t(i)].volumeDb + d));
             return true;
         }
         case MonitorCmd::MuteToggle: sel.mute = !sel.mute; return true;
