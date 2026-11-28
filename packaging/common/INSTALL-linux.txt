@@ -1,8 +1,18 @@
 WhiskerMix for Linux
 ====================
 1. Unzip, open a terminal in this folder and run:  sh install.sh
-   It copies the app to ~/.local/opt/whiskermix, the Shimmer plugins (VST3) to ~/.vst3, adds a menu entry,
-   and installs the Digiface USB rule (asks for sudo once) so the app can reach the interface without root.
-2. Unplug and replug the Digiface USB, then start "WhiskerMix" from your menu.
-Needs PipeWire (default on Bazzite, Fedora, Ubuntu 24.04+) and libusb-1.0 (installed on most systems).
+   (add --yes to accept the optional steps without questions)
+   It copies the app to ~/.local/opt/whiskermix, the Shimmer plugins (VST3) to ~/.vst3 and the wm-* tools to ~/.local/bin,
+   adds a menu entry, and installs the Digiface USB rule (asks for sudo once) so the app can reach the interface without root.
+   Optional steps it asks about: a rule so the key listener can read media keys (volume, mute), and fixing PipeWire at 48 kHz.
+   At the end it checks the audio system and switches the Digiface to the "Pro Audio" profile if it is plugged in.
+2. Unplug and replug the Digiface USB, run  wm-setup-audio  once more, then start "WhiskerMix" from your menu.
+
+Audio system: WhiskerMix uses PipeWire (default on Bazzite, Fedora, Ubuntu 24.04+). PipeWire also serves PulseAudio and
+JACK apps, so there is nothing to configure for them; wm-setup-audio --check reports whether both are present.
+Also needs libusb-1.0 (installed on most systems).
+
+Tools: wm-setup-audio (check and Pro Audio profile), wm-monitor (monitor keys), wm-hdmi (HDMI links, stereo or 5.1),
+wm-digiface-clock (clock source and output format), wm-hw-routing.sh and wm-diagnose.sh (read-only reports).
 Manual: WhiskerMix-manual.pdf. Uninstall: sh uninstall.sh. A Flatpak is planned so no terminal is needed.
+The installer and tools were tested with stand-in commands, not yet on a real Bazzite system with the hardware.
