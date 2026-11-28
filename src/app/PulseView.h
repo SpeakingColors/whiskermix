@@ -9,11 +9,20 @@
 #include "MixerView.h"
 #include "Look.h"
 #include "MockKit.h"
+#include "../routing/AdatRouting.h"
 
 namespace wmui {
 
 class PulseView : public juce::Component, private juce::Timer {
 public:
+    // Applies the Pulse side of a clock plan: clock source, and the master rate when the Pulse leads. Does nothing when the Pulse is not
+    // connected. Returns true when the commands were sent.
+    bool applyClockPlan(const wm::routing::ClockPlan& p) {
+        if (!p.ok || !session.connected()) return false;
+        if (p.sendPulseClock) session.setClock(p.pulseClock);
+        if (p.sendPulseRate) session.setRate(p.pulseRate);
+        return true;
+    }
     PulseView() : session(link) {
         link.onSysEx = [this](const wm::pulse16::Bytes& m) { feedSysEx(m); };
         link.onSent = [this](const wm::pulse16::Bytes& m) { logSysEx("OUT", m); };

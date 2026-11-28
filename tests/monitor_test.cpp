@@ -36,7 +36,8 @@ int main() {
     { State s = make(true); selectMonitor(s, 2); s.buses[3].volumeDb = -30.0f;
       CHECK(applyMonitorCmd(s, MonitorCmd::VolumeUp, 2.0f) && s.buses[3].volumeDb == -28.0f);
       CHECK(applyMonitorCmd(s, MonitorCmd::VolumeDown, 5.0f) && s.buses[3].volumeDb == -33.0f && s.buses[0].volumeDb == 0.0f);
-      s.buses[3].volumeDb = 0.0f; CHECK(!applyMonitorCmd(s, MonitorCmd::VolumeUp, 2.0f) && s.buses[3].volumeDb == 0.0f);   // never above 0 dB
+      s.buses[3].volumeDb = 6.0f; CHECK(!applyMonitorCmd(s, MonitorCmd::VolumeUp, 2.0f) && s.buses[3].volumeDb == 6.0f);   // never above the fader top (+6 dB), and never pulled down to 0
+      s.buses[3].volumeDb = 5.0f; CHECK(applyMonitorCmd(s, MonitorCmd::VolumeUp, 2.0f) && s.buses[3].volumeDb == 6.0f);
       s.buses[3].volumeDb = -119.0f; CHECK(applyMonitorCmd(s, MonitorCmd::VolumeDown, 5.0f) && s.buses[3].volumeDb == -120.0f);
       CHECK(applyMonitorCmd(s, MonitorCmd::MuteToggle) && s.buses[3].mute && applyMonitorCmd(s, MonitorCmd::MuteToggle) && !s.buses[3].mute);
       CHECK(applyMonitorCmd(s, MonitorCmd::DimToggle) && s.buses[3].dim);

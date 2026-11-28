@@ -1,5 +1,8 @@
 // Save and load a mixer state as JSON (workspace files). Small hand-written writer/reader, no dependencies.
+// Numbers are written and read without the C locale (always a dot), every loaded value is checked: not-a-number and
+// infinite values are dropped, everything is clamped to a safe range, and a damaged or truncated file is refused.
 #pragma once
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
@@ -16,46 +19,130 @@ namespace wm::mixer {
     X(reverb.shimmerSemis) X(reverb.shimmerAmount) X(reverb.shimmer2Semis) X(reverb.shimmer2Amount) X(reverb.wetHpHz) X(reverb.wetLpHz) X(reverb.mix) X(delay.timeMs) X(delay.feedback) X(delay.shiftSemis) \
     X(delay.dampHz) X(delay.mix) X(delay.shimmerAmount)
 
+// Most a state may hold; the audio engine is built for the same numbers (checked there).
+constexpr size_t kStateMaxChannels = 64, kStateMaxBuses = 24, kStateMaxName = 64;
+
 inline std::string jsonEscape(const std::string& s) {
     std::string o;
-    for (char c : s) { if (c == '"' || c == '\\') o.push_back('\\'); o.push_back(c); }
+    for (size_t i = 0; i < s.size() && i < kStateMaxName; ++i) {
+        const char c = s[i];
+        if (static_cast<unsigned char>(c) < 0x20) continue;   // no control characters in a name
+        if (c == '"' || c == '\\') o.push_back('\\');
+        o.push_back(c);
+    }
     return o;
 }
 
+namespace detail {
+// A number with a fixed count of decimals, always with a dot, whatever the locale. Not-a-number and infinity are written as 0.
+inline std::string num(double v, int decimals) {
+    if (!std::isfinite(v)) v = 0;
+    if (v > 1e9) v = 1e9;
+    if (v < -1e9) v = -1e9;
+    long long scale = 1; for (int i = 0; i < decimals; ++i) scale *= 10;
+    const long long q = std::llround(std::fabs(v) * double(scale));
+    char t[64];
+    std::snprintf(t, sizeof t, "%s%lld.%0*lld", (v < 0 && q != 0) ? "-" : "", q / scale, decimals, q % scale);
+    return t;
+}
+// Reads a number at p (digits, optional dot, optional exponent), without the C locale. Returns false when there is no number or it is not
+// finite; out is then left alone. *stop (when given) is set to the first character after the number.
+inline bool parseNum(const char* p, const char* end, float& out, const char** stop = nullptr) {
+    while (p < end && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) ++p;
+    const char* q = p; bool neg = false;
+    if (q < end && (*q == '-' || *q == '+')) { neg = *q == '-'; ++q; }
+    double v = 0; int digits = 0;
+    while (q < end && *q >= '0' && *q <= '9') { v = v * 10 + (*q - '0'); ++q; if (++digits > 40) return false; }
+    if (q < end && *q == '.') { ++q; double f = 0.1; while (q < end && *q >= '0' && *q <= '9') { v += (*q - '0') * f; f *= 0.1; ++q; if (++digits > 40) return false; } }
+    if (digits == 0) return false;
+    if (q < end && (*q == 'e' || *q == 'E')) {
+        const char* r = q + 1; bool eneg = false; int ex = 0, ed = 0;
+        if (r < end && (*r == '-' || *r == '+')) { eneg = *r == '-'; ++r; }
+        while (r < end && *r >= '0' && *r <= '9') { ex = ex * 10 + (*r - '0'); ++r; if (++ed > 4) return false; }
+        if (ed > 0) { v *= std::pow(10.0, eneg ? -ex : ex); q = r; }
+    }
+    if (neg) v = -v;
+    if (!std::isfinite(v) || std::fabs(v) > 1e9) return false;
+    out = float(v); if (stop) *stop = q;
+    return true;
+}
+// Index of the '}' that closes the object opening at p (which must be '{'), skipping strings; npos when the text ends first.
+inline size_t objEnd(const std::string& s, size_t p) {
+    int depth = 0; bool str = false;
+    for (size_t i = p; i < s.size(); ++i) {
+        const char c = s[i];
+        if (str) { if (c == '\\') ++i; else if (c == '"') str = false; continue; }
+        if (c == '"') str = true;
+        else if (c == '{') ++depth;
+        else if (c == '}') { if (--depth == 0) return i; }
+    }
+    return std::string::npos;
+}
+// Value of "key" inside [from, to). Strings come back unescaped (at most kStateMaxName bytes kept).
+inline bool field(const std::string& s, size_t from, size_t to, const char* key, std::string& out) {
+    const std::string k = std::string("\"") + key + "\":";
+    size_t p = s.find(k, from);
+    if (p == std::string::npos || p >= to) return false;
+    p += k.size();
+    if (p >= s.size()) return false;
+    if (s[p] == '"') {
+        ++p; out.clear();
+        while (p < s.size() && p < to && s[p] != '"') {
+            if (s[p] == '\\' && p + 1 < s.size()) ++p;
+            if (out.size() < kStateMaxName) out.push_back(s[p]);
+            ++p;
+        }
+    } else {
+        size_t e = s.find_first_of(",}]", p);
+        if (e == std::string::npos || e > to) e = to;
+        out = s.substr(p, e - p);
+    }
+    return true;
+}
+// Number field clamped to [lo, hi]; dst keeps its value when the field is missing or not a finite number.
+inline void numField(const std::string& s, size_t from, size_t to, const char* key, float& dst, float lo, float hi) {
+    std::string v; float f;
+    if (!field(s, from, to, key, v)) return;
+    if (!parseNum(v.c_str(), v.c_str() + v.size(), f)) return;
+    dst = f < lo ? lo : f > hi ? hi : f;
+}
+inline void intField(const std::string& s, size_t from, size_t to, const char* key, int& dst, int lo, int hi) {
+    float f = float(dst); numField(s, from, to, key, f, float(lo), float(hi)); dst = int(std::lround(f));
+}
+inline void boolField(const std::string& s, size_t from, size_t to, const char* key, bool& dst) {
+    std::string v; if (field(s, from, to, key, v)) dst = v == "1";
+}
+}  // namespace detail
+
 inline std::string toJson(const State& st) {
+    using detail::num;
+    auto b01 = [](bool v) { return v ? "1" : "0"; };
     std::string o = "{\"channels\":[";
     for (size_t i = 0; i < st.channels.size(); ++i) {
         const auto& c = st.channels[i];
-        char b[256];
-        std::string fx;
-        {
-            char t[64];
-            std::snprintf(t, sizeof t, ",\"fxEq\":%d,\"fxComp\":%d", c.fx.eqOn, c.fx.compOn); fx += t;
-#define X(k) std::snprintf(t, sizeof t, ",\"fx_" #k "\":%.4g", double(c.fx.k)); fx += t;
-            WM_FX_FIELDS(X)
+        o += i ? ",{" : "{";
+        o += "\"name\":\"" + jsonEscape(c.name) + "\",\"gain\":" + num(c.gainDb, 3) + ",\"pan\":" + num(c.pan, 3) + ",\"mute\":" + b01(c.mute) + ",\"solo\":" + b01(c.solo)
+           + ",\"phaseL\":" + b01(c.phaseL) + ",\"phaseR\":" + b01(c.phaseR) + ",\"link\":" + b01(c.stereoLinked);
+        o += std::string(",\"fxEq\":") + b01(c.fx.eqOn) + ",\"fxComp\":" + b01(c.fx.compOn);
+#define X(k) o += ",\"fx_" #k "\":" + num(c.fx.k, 4);
+        WM_FX_FIELDS(X)
 #undef X
-            for (int k = 0; k < wm::engine::kFxKinds; ++k) {   // chain FX: "cx<kind>on" and "cx<kind>p0..3"
-                std::snprintf(t, sizeof t, ",\"cx%don\":%d", k, c.chain.s[k].on); fx += t;
-                for (int q = 0; q < 4; ++q) { std::snprintf(t, sizeof t, ",\"cx%dp%d\":%.4g", k, q, double(c.chain.s[k].p[q])); fx += t; }
-            }
+        for (int k = 0; k < wm::engine::kFxKinds; ++k) {   // chain FX: "cx<kind>on" and "cx<kind>p0..3"
+            o += ",\"cx" + std::to_string(k) + "on\":" + b01(c.chain.s[k].on);
+            for (int q = 0; q < 4; ++q) o += ",\"cx" + std::to_string(k) + "p" + std::to_string(q) + "\":" + num(c.chain.s[k].p[q], 4);
         }
-        std::snprintf(b, sizeof b, "%s{\"name\":\"%s\",\"gain\":%.3f,\"pan\":%.3f,\"mute\":%d,\"solo\":%d,\"phaseL\":%d,\"phaseR\":%d,\"link\":%d}",
-                      i ? "," : "", jsonEscape(c.name).c_str(), c.gainDb, c.pan, c.mute, c.solo, c.phaseL, c.phaseR, c.stereoLinked);
-        std::string one = b;
-        one.pop_back();            // drop the closing brace, add fx fields, close again
-        char ex[192];
-        std::snprintf(ex, sizeof ex, ",\"colour\":%d,\"width\":%.3f,\"ms\":%d,\"fxSend\":%.2f,\"cue\":%d,\"trim\":%d,\"hide\":%d,\"hw\":%d,\"pb\":%d,\"emoji\":\"", c.colour, double(c.width), c.midSide, double(c.fxSendDb), c.cue, c.trim, c.hidden, c.hwFirst, c.playback);
-        o += one + fx + ex + jsonEscape(c.emoji) + "\"}";
+        o += ",\"colour\":" + std::to_string(c.colour) + ",\"width\":" + num(c.width, 3) + ",\"ms\":" + b01(c.midSide) + ",\"fxSend\":" + num(c.fxSendDb, 2) + ",\"cue\":" + b01(c.cue)
+           + ",\"trim\":" + b01(c.trim) + ",\"hide\":" + b01(c.hidden) + ",\"hw\":" + std::to_string(c.hwFirst) + ",\"pb\":" + b01(c.playback) + ",\"emoji\":\"" + jsonEscape(c.emoji) + "\"}";
     }
     o += "],\"buses\":[";
     for (size_t i = 0; i < st.buses.size(); ++i) {
-        char b[400];
         const auto& bu = st.buses[i];
-        std::snprintf(b, sizeof b, "%s{\"name\":\"%s\",\"volume\":%.3f,\"dim\":%d,\"dimDb\":%.1f,\"mono\":%d,\"bmute\":%d,\"crm\":%d,\"crr\":%d,\"bpan\":%.3f,\"blink\":%d,\"bsolo\":%d,\"rvOn\":%d,\"dlOn\":%d,\"rvType\":%d,\"hw\":%d,\"st\":%d,\"fol\":%d", i ? "," : "",
-                      jsonEscape(bu.name).c_str(), bu.volumeDb, bu.dim, double(bu.dimDb), bu.mono, bu.mute, bu.controlRoom, bu.crRole, double(bu.pan), bu.link, bu.solo, bu.reverbOn, bu.delayOn, int(bu.reverb.type), bu.hwFirst, bu.stereo, bu.followOf);
-        o += b;
-        char t[64];
-#define X(k) std::snprintf(t, sizeof t, ",\"bx_" #k "\":%.4g", double(bu.k)); o += t;
+        o += i ? ",{" : "{";
+        o += "\"name\":\"" + jsonEscape(bu.name) + "\",\"volume\":" + num(bu.volumeDb, 3) + ",\"dim\":" + b01(bu.dim) + ",\"dimDb\":" + num(bu.dimDb, 1) + ",\"mono\":" + b01(bu.mono)
+           + ",\"bmute\":" + b01(bu.mute) + ",\"crm\":" + b01(bu.controlRoom) + ",\"crr\":" + std::to_string(bu.crRole) + ",\"bpan\":" + num(bu.pan, 3) + ",\"blink\":" + b01(bu.link)
+           + ",\"bsolo\":" + b01(bu.solo) + ",\"rvOn\":" + b01(bu.reverbOn) + ",\"dlOn\":" + b01(bu.delayOn) + ",\"rvType\":" + std::to_string(int(bu.reverb.type))
+           + ",\"hw\":" + std::to_string(bu.hwFirst) + ",\"st\":" + b01(bu.stereo) + ",\"fol\":" + std::to_string(bu.followOf) + ",\"fxr\":" + b01(bu.fxReturn);
+#define X(k) o += ",\"bx_" #k "\":" + num(bu.k, 4);
         WM_BUS_FIELDS(X)
 #undef X
         o += "}";
@@ -63,88 +150,98 @@ inline std::string toJson(const State& st) {
     return o + "]}";
 }
 
-namespace detail {
-inline bool field(const std::string& s, size_t from, size_t to, const char* key, std::string& out) {
-    const std::string k = std::string("\"") + key + "\":";
-    size_t p = s.find(k, from);
-    if (p == std::string::npos || p >= to) return false;
-    p += k.size();
-    if (s[p] == '"') {
-        ++p; out.clear();
-        while (p < s.size() && s[p] != '"') { if (s[p] == '\\') ++p; out.push_back(s[p++]); }
-    } else {
-        size_t e = s.find_first_of(",}", p);
-        out = s.substr(p, e - p);
+// Clamps every value of a state to a safe range (used after loading; harmless on a good state).
+inline void sanitizeState(State& st) {
+    auto cl = [](float& v, float lo, float hi, float def) { if (!std::isfinite(v)) v = def; v = v < lo ? lo : v > hi ? hi : v; };
+    auto hw = [](int& h, bool stereo) { if (h < -1 || h > (stereo ? 32 : 33)) h = -1; };
+    for (auto& c : st.channels) {
+        cl(c.gainDb, -120, 6, -120); cl(c.pan, -1, 1, 0); cl(c.width, 0, 2, 1); cl(c.fxSendDb, -60, 6, -60);
+        if (c.colour < 0 || c.colour > 8) c.colour = 0;
+        hw(c.hwFirst, c.stereoLinked);
+        if (c.name.size() > kStateMaxName) c.name.resize(kStateMaxName);
+        if (c.emoji.size() > kStateMaxName) c.emoji.resize(kStateMaxName);
+        const wm::engine::FxParams d;
+        cl(c.fx.lowCutHz, 0, 2000, d.lowCutHz); cl(c.fx.lowGain, -24, 24, d.lowGain); cl(c.fx.lowFreq, 20, 20000, d.lowFreq);
+        cl(c.fx.midGain, -24, 24, d.midGain); cl(c.fx.midFreq, 20, 20000, d.midFreq); cl(c.fx.midQ, 0.1f, 20, d.midQ);
+        cl(c.fx.highGain, -24, 24, d.highGain); cl(c.fx.highFreq, 20, 20000, d.highFreq);
+        cl(c.fx.threshDb, -80, 0, d.threshDb); cl(c.fx.ratio, 1, 40, d.ratio); cl(c.fx.attackMs, 0.01f, 1000, d.attackMs);
+        cl(c.fx.releaseMs, 1, 5000, d.releaseMs); cl(c.fx.makeupDb, -24, 36, d.makeupDb); cl(c.fx.kneeDb, 0, 40, d.kneeDb);
+        for (int k = 0; k < wm::engine::kFxKinds; ++k) for (int q = 0; q < 4; ++q) { const auto& s = wm::engine::fxSpec(k).k[q]; cl(c.chain.s[k].p[q], s.lo, s.hi, s.def); }
     }
-    return true;
+    for (auto& b : st.buses) {
+        cl(b.volumeDb, -120, 6, -120); cl(b.dimDb, -60, 0, -20); cl(b.pan, -1, 1, 0);
+        if (b.crRole < 0 || b.crRole > 15) b.crRole = 0;
+        hw(b.hwFirst, b.stereo);
+        if (b.name.size() > kStateMaxName) b.name.resize(kStateMaxName);
+        if (int(b.reverb.type) < 0 || int(b.reverb.type) > int(wm::engine::ReverbType::Velvet)) b.reverb.type = wm::engine::ReverbType::Plate;
+        const wm::engine::ReverbSettings rd; const wm::engine::ShimmerDelayParams dd;
+        cl(b.reverb.p.decay, 0, 1, rd.p.decay); cl(b.reverb.p.dampHz, 20, 20000, rd.p.dampHz); cl(b.reverb.p.preDelayMs, 0, 500, rd.p.preDelayMs);
+        cl(b.reverb.p.size, 0.1f, 10, rd.p.size); cl(b.reverb.p.modDepth, 0, 1, rd.p.modDepth); cl(b.reverb.p.color, -1, 1, rd.p.color);
+        cl(b.reverb.shimmerSemis, -24, 24, rd.shimmerSemis); cl(b.reverb.shimmerAmount, 0, 1, rd.shimmerAmount);
+        cl(b.reverb.shimmer2Semis, -24, 24, rd.shimmer2Semis); cl(b.reverb.shimmer2Amount, 0, 1, rd.shimmer2Amount);
+        cl(b.reverb.wetHpHz, 10, 22050, rd.wetHpHz); cl(b.reverb.wetLpHz, 10, 22050, rd.wetLpHz); cl(b.reverb.mix, 0, 1, rd.mix);
+        cl(b.delay.timeMs, 1, 2400, dd.timeMs); cl(b.delay.feedback, 0, 0.98f, dd.feedback); cl(b.delay.shiftSemis, -24, 24, dd.shiftSemis);
+        cl(b.delay.dampHz, 20, 20000, dd.dampHz); cl(b.delay.mix, 0, 1, dd.mix); cl(b.delay.shimmerAmount, 0, 1, dd.shimmerAmount);
+    }
+    sanitizeBusGroups(st);
 }
-}  // namespace detail
 
+// Returns false, and leaves st alone, when the text is not a complete state (missing parts, truncated, too many channels or buses).
 inline bool fromJson(const std::string& s, State& st) {
+    using namespace detail;
     State n;
-    size_t cs = s.find("\"channels\":["), bs = s.find("\"buses\":[");
-    if (cs == std::string::npos || bs == std::string::npos) return false;
-    for (size_t p = s.find('{', cs + 12); p != std::string::npos && p < bs; p = s.find('{', p + 1)) {
-        size_t e = s.find('}', p);
+    const size_t cs = s.find("\"channels\":["), bs = s.find("\"buses\":[");
+    if (cs == std::string::npos || bs == std::string::npos || bs < cs) return false;
+    for (size_t p = s.find('{', cs + 12); p != std::string::npos && p < bs;) {
+        const size_t e = objEnd(s, p);
+        if (e == std::string::npos || e > bs) return false;      // truncated or damaged
+        if (n.channels.size() >= kStateMaxChannels) return false;
         Channel c; std::string v;
-        if (detail::field(s, p, e, "name", v)) c.name = v;
-        if (detail::field(s, p, e, "gain", v)) c.gainDb = std::strtof(v.c_str(), nullptr);
-        if (detail::field(s, p, e, "pan", v)) c.pan = std::strtof(v.c_str(), nullptr);
-        if (detail::field(s, p, e, "mute", v)) c.mute = v == "1";
-        if (detail::field(s, p, e, "solo", v)) c.solo = v == "1";
-        if (detail::field(s, p, e, "phaseL", v)) c.phaseL = v == "1";
-        if (detail::field(s, p, e, "phaseR", v)) c.phaseR = v == "1";
-        if (detail::field(s, p, e, "link", v)) c.stereoLinked = v == "1";
-        if (detail::field(s, p, e, "colour", v)) c.colour = std::atoi(v.c_str());
-        if (detail::field(s, p, e, "width", v)) c.width = std::strtof(v.c_str(), nullptr);
-        if (detail::field(s, p, e, "ms", v)) c.midSide = v == "1";
-        if (detail::field(s, p, e, "fxSend", v)) c.fxSendDb = std::strtof(v.c_str(), nullptr);
-        if (detail::field(s, p, e, "cue", v)) c.cue = v == "1";
-        if (detail::field(s, p, e, "trim", v)) c.trim = v == "1";
-        if (detail::field(s, p, e, "hide", v)) c.hidden = v == "1";
-        if (detail::field(s, p, e, "hw", v)) c.hwFirst = std::atoi(v.c_str());
-        if (detail::field(s, p, e, "pb", v)) c.playback = v == "1";
-        if (detail::field(s, p, e, "emoji", v)) c.emoji = v;
-        if (detail::field(s, p, e, "fxEq", v)) c.fx.eqOn = v == "1";
-        if (detail::field(s, p, e, "fxComp", v)) c.fx.compOn = v == "1";
-#define X(k) if (detail::field(s, p, e, "fx_" #k, v)) c.fx.k = std::strtof(v.c_str(), nullptr);
+        if (field(s, p, e, "name", v)) c.name = v;
+        numField(s, p, e, "gain", c.gainDb, -120, 6); numField(s, p, e, "pan", c.pan, -1, 1);
+        boolField(s, p, e, "mute", c.mute); boolField(s, p, e, "solo", c.solo); boolField(s, p, e, "phaseL", c.phaseL); boolField(s, p, e, "phaseR", c.phaseR);
+        boolField(s, p, e, "link", c.stereoLinked);
+        intField(s, p, e, "colour", c.colour, 0, 8); numField(s, p, e, "width", c.width, 0, 2); boolField(s, p, e, "ms", c.midSide);
+        numField(s, p, e, "fxSend", c.fxSendDb, -60, 6); boolField(s, p, e, "cue", c.cue); boolField(s, p, e, "trim", c.trim); boolField(s, p, e, "hide", c.hidden);
+        intField(s, p, e, "hw", c.hwFirst, -1, 33); boolField(s, p, e, "pb", c.playback);
+        if (field(s, p, e, "emoji", v)) c.emoji = v;
+        boolField(s, p, e, "fxEq", c.fx.eqOn); boolField(s, p, e, "fxComp", c.fx.compOn);
+#define X(k) numField(s, p, e, "fx_" #k, c.fx.k, -1e6f, 1e6f);
         WM_FX_FIELDS(X)
 #undef X
         for (int k = 0; k < wm::engine::kFxKinds; ++k) {
-            char key[24];
-            std::snprintf(key, sizeof key, "cx%don", k); if (detail::field(s, p, e, key, v)) c.chain.s[k].on = v == "1";
-            for (int q = 0; q < 4; ++q) { std::snprintf(key, sizeof key, "cx%dp%d", k, q); if (detail::field(s, p, e, key, v)) c.chain.s[k].p[q] = std::strtof(v.c_str(), nullptr); }
+            const std::string base = "cx" + std::to_string(k);
+            boolField(s, p, e, (base + "on").c_str(), c.chain.s[k].on);
+            for (int q = 0; q < 4; ++q) numField(s, p, e, (base + "p" + std::to_string(q)).c_str(), c.chain.s[k].p[q], -1e6f, 1e6f);
         }
-        n.channels.push_back(c); p = e;
+        n.channels.push_back(c);
+        p = s.find('{', e + 1);
     }
     bool sawCr = false;   // workspaces saved before the flag existed: the first two buses were the control room
-    for (size_t p = s.find('{', bs + 9); p != std::string::npos; p = s.find('{', p + 1)) {
-        size_t e = s.find('}', p);
+    for (size_t p = s.find('{', bs + 9); p != std::string::npos;) {
+        const size_t e = objEnd(s, p);
+        if (e == std::string::npos) return false;                // truncated or damaged
+        if (n.buses.size() >= kStateMaxBuses) return false;
         Bus b; std::string v;
-        if (detail::field(s, p, e, "name", v)) b.name = v;
-        if (detail::field(s, p, e, "volume", v)) b.volumeDb = std::strtof(v.c_str(), nullptr);
-        if (detail::field(s, p, e, "dim", v)) b.dim = v == "1";
-        if (detail::field(s, p, e, "dimDb", v)) b.dimDb = std::strtof(v.c_str(), nullptr);
-        if (detail::field(s, p, e, "mono", v)) b.mono = v == "1";
-        if (detail::field(s, p, e, "bmute", v)) b.mute = v == "1";
-        if (detail::field(s, p, e, "bpan", v)) b.pan = std::strtof(v.c_str(), nullptr);
-        if (detail::field(s, p, e, "blink", v)) b.link = v == "1";
-        if (detail::field(s, p, e, "bsolo", v)) b.solo = v == "1";
-        if (detail::field(s, p, e, "crm", v)) { b.controlRoom = v == "1"; sawCr = true; }
-        if (detail::field(s, p, e, "crr", v)) b.crRole = std::atoi(v.c_str());
-        if (detail::field(s, p, e, "rvOn", v)) b.reverbOn = v == "1";
-        if (detail::field(s, p, e, "dlOn", v)) b.delayOn = v == "1";
-        if (detail::field(s, p, e, "rvType", v)) b.reverb.type = wm::engine::ReverbType(std::atoi(v.c_str()));
-        if (detail::field(s, p, e, "hw", v)) b.hwFirst = std::atoi(v.c_str());
-        if (detail::field(s, p, e, "st", v)) b.stereo = v == "1";
-        if (detail::field(s, p, e, "fol", v)) b.followOf = std::atoi(v.c_str());
-#define X(k) if (detail::field(s, p, e, "bx_" #k, v)) b.k = std::strtof(v.c_str(), nullptr);
+        if (field(s, p, e, "name", v)) b.name = v;
+        numField(s, p, e, "volume", b.volumeDb, -120, 6);
+        boolField(s, p, e, "dim", b.dim); numField(s, p, e, "dimDb", b.dimDb, -60, 0); boolField(s, p, e, "mono", b.mono); boolField(s, p, e, "bmute", b.mute);
+        numField(s, p, e, "bpan", b.pan, -1, 1); boolField(s, p, e, "blink", b.link); boolField(s, p, e, "bsolo", b.solo);
+        if (field(s, p, e, "crm", v)) { b.controlRoom = v == "1"; sawCr = true; }
+        intField(s, p, e, "crr", b.crRole, 0, 15);
+        boolField(s, p, e, "rvOn", b.reverbOn); boolField(s, p, e, "dlOn", b.delayOn);
+        { int t = int(b.reverb.type); intField(s, p, e, "rvType", t, 0, int(wm::engine::ReverbType::Velvet)); b.reverb.type = wm::engine::ReverbType(t); }
+        intField(s, p, e, "hw", b.hwFirst, -1, 33); boolField(s, p, e, "st", b.stereo);
+        intField(s, p, e, "fol", b.followOf, -1, int(kStateMaxBuses));
+        boolField(s, p, e, "fxr", b.fxReturn);
+#define X(k) numField(s, p, e, "bx_" #k, b.k, -1e6f, 1e6f);
         WM_BUS_FIELDS(X)
 #undef X
-        n.buses.push_back(b); p = e;
+        n.buses.push_back(b);
+        p = s.find('{', e + 1);
     }
-    wm::mixer::sanitizeBusGroups(n);
     if (!sawCr) for (size_t i = 0; i < n.buses.size() && i < 2; ++i) { n.buses[i].controlRoom = true; n.buses[i].crRole = int(i) + 1; }
+    sanitizeState(n);
     st = n;
     return true;
 }
@@ -152,31 +249,39 @@ inline bool fromJson(const std::string& s, State& st) {
 // Workspace file = state + routing matrix. "routing" comes first and holds no nested braces.
 inline std::string toJson(const State& st, const RoutingMatrix& rt) {
     std::string g;
-    for (size_t i = 0; i < rt.data().size(); ++i) { char t[32]; std::snprintf(t, sizeof t, "%s%.2f", i ? "," : "", double(rt.data()[i])); g += t; }
+    for (size_t i = 0; i < rt.data().size(); ++i) { if (i) g += ","; g += detail::num(rt.data()[i], 2); }
     std::string body = toJson(st);   // starts with {"channels"
     return "{\"routing\":{\"in\":" + std::to_string(rt.inputs()) + ",\"out\":" + std::to_string(rt.outputs()) + ",\"g\":[" + g + "]}," + body.substr(1);
 }
+// Loads state and routing together. On any problem returns false and changes neither. The routing always ends up with one row per
+// channel and one column per bus of the loaded state (a file whose matrix has another size is fitted, missing cells are "no route").
 inline bool fromJson(const std::string& s, State& st, RoutingMatrix& rt) {
-    if (!fromJson(s, st)) return false;
-    size_t r = s.find("\"routing\":{");
-    if (r == std::string::npos) return true;   // older file: keep current routing
-    size_t re = s.find('}', r);
-    std::string v; int in = 0, out = 0;
-    if (!detail::field(s, r, re, "in", v)) return false;
-    in = std::atoi(v.c_str());
-    if (!detail::field(s, r, re, "out", v)) return false;
-    out = std::atoi(v.c_str());
-    if (in < 0 || out < 0 || in > 256 || out > 256) return false;   // corrupt file: keep the current routing, never allocate a huge matrix
-    size_t gs = s.find("\"g\":[", r), ge = s.find(']', gs);
-    if (gs == std::string::npos || ge == std::string::npos) return false;
-    RoutingMatrix n(in, out);
-    size_t k = 0;
-    for (size_t p = gs + 5; p < ge && k < size_t(in) * size_t(out);) {
-        char* end; float f = std::strtof(s.c_str() + p, &end);
-        n.set(int(k / size_t(out)), int(k % size_t(out)), f); ++k;
-        p = size_t(end - s.c_str()) + 1;
+    State ns;
+    if (!fromJson(s, ns)) return false;
+    const size_t r = s.find("\"routing\":{");
+    if (r == std::string::npos) {                // older file: keep the current routing, fitted to the new state
+        RoutingMatrix keep = rt; keep.resize(int(ns.channels.size()), int(ns.buses.size()));
+        st = ns; rt = keep; return true;
     }
-    rt = n;
+    const size_t re = s.find('}', r);
+    if (re == std::string::npos) return false;
+    int in = -1, out = -1;
+    detail::intField(s, r, re, "in", in, 0, 256); detail::intField(s, r, re, "out", out, 0, 256);
+    if (in < 0 || out < 0 || in > int(kStateMaxChannels) || out > int(kStateMaxBuses)) return false;   // corrupt file: never allocate a huge matrix
+    const size_t gs = s.find("\"g\":[", r);
+    if (gs == std::string::npos || gs > re) return false;
+    const size_t ge = s.find(']', gs);
+    if (ge == std::string::npos || ge > re) return false;
+    RoutingMatrix n(in, out);
+    size_t k = 0; const char* p = s.c_str() + gs + 5; const char* end = s.c_str() + ge;
+    while (p < end && k < size_t(in) * size_t(out)) {
+        float f; const char* stop = nullptr;
+        if (!detail::parseNum(p, end, f, &stop)) break;
+        n.set(int(k / size_t(out)), int(k % size_t(out)), f < kNoRoute ? kNoRoute : f > 6.0f ? 6.0f : f); ++k;
+        p = stop; while (p < end && *p != ',') ++p; if (p < end) ++p;
+    }
+    n.resize(int(ns.channels.size()), int(ns.buses.size()));
+    st = ns; rt = n;
     return true;
 }
 

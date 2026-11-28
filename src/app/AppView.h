@@ -52,7 +52,8 @@ public:
         settingsView.loopStatus = [this] { return loopStatus ? loopStatus() : juce::String(); };
         settingsView.loopList = [this] { return loopList ? loopList() : juce::StringArray{"Windows default output"}; };
         settingsView.deviceList = [this] { return deviceList ? deviceList() : juce::StringArray{"Digiface USB"}; };
-        settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyPrefs(); mixerView.refreshAll(); savePrefs(); };
+        settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); };
+        settingsView.clockStatus = [this] { return clockNote; };
         mixerView.onOpenFx = [this] { tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
         mixerView.addOutputPair = [this](int hw) { return addOutputPair(hw); };
@@ -154,7 +155,7 @@ public:
                         for (int b = 0; b < nb; ++b) if (st.buses[size_t(b)].hwFirst == ch.hwFirst) { rt.set(c, b, 0.0f); break; } } break; }
             case 2: rt.clear(); break;
             case 4: for (auto& ch : st.channels) { ch.fx = {}; ch.chain = {}; } break;
-            case 5: for (auto& b : st.buses) b.volumeDb = 0.0f; break;
+            case 5: for (auto& b : st.buses) if (!b.controlRoom && b.followOf < 0) b.volumeDb = 0.0f; break;   // speakers and phones keep their level: 0 dB on a monitor would be very loud
             case 6: for (int c = 0; c < nc; ++c) st.channels[size_t(c)].name = "In " + std::to_string(c + 1); break;
             case 8: splitAll(true); break;
             case 9: splitAll(false); break;
@@ -255,15 +256,52 @@ private:
         if (int(mx.state().buses.size()) >= int(wm::engine::kMaxBuses)) return -1;
         // hw < 0: a software output (for example the HDMI sink of the graphics card); it gets PipeWire ports to link to that sink
         const std::string n = hw < 0 ? "System out" : hw >= 32 ? "PH" : "ADAT " + std::to_string(hw + 1) + "/" + std::to_string(hw + 2);
-        mx.addBus(n, hw, true); rt.addOutput(); if (onBusAdded) onBusAdded(n);
+        mx.addBus(n, hw, true); mx.state().buses.back().volumeDb = wm::mixer::kNewOutputDb; rt.addOutput(); if (onBusAdded) onBusAdded(n);
         eng.sync(); settingsView.rebuild();
         return int(mx.state().buses.size()) - 1;
+    }
+    // Clock master setting: when Clock master, Sample rate or the Pulse's Digiface input changes, set both units. The first call after start only
+    // records the setting (nothing is sent at start). Order: the new master is set first, then the follower, so there is never no master.
+    void applyClock() {
+        auto& st = wm::mixer::settings();
+        static const int rates[] = {44100, 48000, 88200, 96000, 176400, 192000};
+        const int master = int(st.getOpt("clkMaster", 0) + 0.5f), hz = rates[juce::jlimit(0, 5, int(st.getOpt("rate", 1) + 0.5f))], port = 1 + juce::jlimit(0, 3, int(st.getOpt("clkPort", 0) + 0.5f));
+        const int key = master * 10000000 + port * 1000000 + hz;
+        if (lastClockKey < 0) { lastClockKey = key; return; }
+        if (key == lastClockKey) return;
+        lastClockKey = key;
+        const auto plan = wm::routing::planClock(wm::routing::masterFromOpt(float(master)), hz, port);
+        if (!plan.ok) { clockNote = juce::String(plan.note); return; }
+        const bool pulseLeads = plan.digifaceSyncSource != 0;
+        bool pulseSent = false;
+        if (pulseLeads) pulseSent = pulse.applyClockPlan(plan);          // the Pulse becomes master first
+        const juce::String dig = setDigifaceClock(plan.digifaceSyncSource);
+        if (!pulseLeads) pulseSent = pulse.applyClockPlan(plan);         // the Digiface is master, then the Pulse follows ADAT
+        clockNote = dig + (pulseSent ? "; Pulse set" : "; Pulse not connected (set it on the Pulse page)");
+    }
+    // Runs tools/wm-digiface-clock (Linux). Returns a short result for the Settings note.
+    juce::String setDigifaceClock(int syncSource) {
+#if JUCE_LINUX
+        juce::String tool = "wm-digiface-clock";
+        const juce::File local = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".local/bin/wm-digiface-clock");
+        if (local.existsAsFile()) tool = local.getFullPathName();
+        juce::StringArray args; args.add(tool);
+        if (syncSource <= 0) args.add("internal"); else { args.add("input"); args.add(juce::String(juce::jlimit(1, 4, syncSource))); }
+        juce::ChildProcess proc;
+        if (!proc.start(args)) return "Digiface: wm-digiface-clock not found (run the installer)";
+        const juce::String out = proc.readAllProcessOutput().trim();
+        proc.waitForProcessToFinish(3000);
+        return "Digiface: " + (out.isEmpty() ? juce::String("no answer") : out.upToFirstOccurrenceOf("\n", false, false));
+#else
+        juce::ignoreUnused(syncSource);
+        return "Digiface clock: set it in the RME driver on this system";
+#endif
     }
     // A 5.1 output (front FL/FR, FC/LFE, SL/SR): three software buses, the last two follow the first. Returns the front bus index, or -1.
     int addSurroundOutput() {
         if (int(mx.state().buses.size()) + 3 > int(wm::engine::kMaxBuses)) return -1;
         const int front = int(mx.state().buses.size());
-        for (int k = 0; k < 3; ++k) { mx.addBus(wm::mixer::kSurroundNames[k], -1, true, k ? front : -1); rt.addOutput(); if (onBusAdded) onBusAdded(wm::mixer::kSurroundNames[k]); }
+        for (int k = 0; k < 3; ++k) { mx.addBus(wm::mixer::kSurroundNames[k], -1, true, k ? front : -1); mx.state().buses.back().volumeDb = wm::mixer::kNewOutputDb; rt.addOutput(); if (onBusAdded) onBusAdded(wm::mixer::kSurroundNames[k]); }
         eng.sync(); settingsView.rebuild();
         return front;
     }
@@ -367,6 +405,7 @@ private:
     }
     wmkeys::KeyListener keys{wmkeys::loadKeyMap()};   // mapped keys (volume keys by default; ~/.config/whiskermix/keys.conf changes them)
     int keyScan = 0;
+    int lastClockKey = -1; juce::String clockNote;   // clock master setting last applied, and what happened
     wmctl::ControlFifo control;   // command pipe for keyboard shortcuts (see docs/MANUAL.md, Monitor outputs)
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; MockMixerView mixerView; MockRoutingView routing; ReverbView reverb; wm::engine::AudioEngine& eng;
     wm::mixer::MidiHub hub; MidiView midi; PulseView pulse; PulseHost pulseHost{pulse, pulseVp}; juce::Viewport pulseVp; SettingsView settingsView; std::unique_ptr<juce::TooltipWindow> tipWin; int ticks = 0;

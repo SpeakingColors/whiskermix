@@ -37,6 +37,10 @@ int main() {
     auto c = l.poll(); CHECK(c.size() == 3 && c[0] == "vol+ 1" && c[1] == "vol+ 1" && c[2] == "link");
     ::close(p[1]);   // the device goes away: it is dropped without a crash
     CHECK(l.poll().empty() && l.deviceCount() == 0);
+    // two devices: when one goes away the other keeps working and delivers each key once
+    { int a[2], b[2]; CHECK(::pipe(a) == 0 && ::pipe(b) == 0); ::fcntl(a[0], F_SETFL, O_NONBLOCK); ::fcntl(b[0], F_SETFL, O_NONBLOCK);
+      KeyListener two(m); two.addFd(a[0]); two.addFd(b[0]); ::close(a[1]); CHECK(two.poll().empty() && two.deviceCount() == 1);
+      (void)two.openDevices(); sendKey(b[1], KEY_F5, 1); auto r = two.poll(); CHECK(r.size() == 1 && r[0] == "link"); ::close(b[1]); }
     // commands from the listener are valid monitor commands
     for (const auto& kv : m.byCode) { wm::mixer::ParsedMonitorCmd pc; CHECK(wm::mixer::parseMonitorCmd(kv.second, pc)); }
     // no keyboards in this environment: opening devices must be harmless

@@ -18,7 +18,10 @@ public:
     void clear() { std::fill(buf_.begin(), buf_.end(), 0.0f); }
     void push(float x) { buf_[w_] = x; w_ = (w_ + 1) % buf_.size(); }
     float read(float d) const {   // d samples ago (d >= 1), linear interpolation
-        float p = float(w_) - d; while (p < 0) p += float(buf_.size());
+        const float n = float(buf_.size());
+        if (!(d >= 1.0f)) d = 1.0f;                 // also catches not-a-number
+        if (d > n - 2.0f) d = n - 2.0f;             // never further back than the buffer holds
+        float p = float(w_) - d; if (p < 0) p += n;
         size_t i = size_t(p), j = (i + 1) % buf_.size(); float f = p - float(i);
         return buf_[i % buf_.size()] * (1 - f) + buf_[j] * f;
     }

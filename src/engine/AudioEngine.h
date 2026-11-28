@@ -105,6 +105,7 @@ public:
             for (size_t o = 0; o < nb * 2 && o < kMaxBuses * 2; ++o) std::fill(out[o], out[o] + n, 0.0f);   // inconsistent: silence
             return;
         }
+        const int fxBus = wm::mixer::fxReturnIndex(st);   // -1 = no FX return (fewer than two buses)
         if (nc != nc_ || nb != nb_) {   // channels or buses added or removed live: reset the DSP state of the ones that appeared
             for (size_t c = nc_; c < nc; ++c) { fx_[c] = ChannelFx{}; }
             for (size_t c = 0; c < kMaxChannels; ++c) for (size_t b = 0; b < kMaxBuses; ++b)
@@ -211,11 +212,11 @@ public:
                     orr[i] += (srr ? srr[i] : sl[i]) * gr;
                 }
             }
-            if (nb > 1) {   // FX send: goes to the last bus (the FX return bus), -60 dB = off
+            if (fxBus >= 0) {   // FX send: goes to the FX return bus (flagged, else the last one), -60 dB = off
                 float fs = ch.fxSendDb > -59.0f ? dbToLin(ch.fxSendDb) : 0.0f;
                 float tl = lin * fs * pl * sgnL, tr = lin * fs * pr * sgnR;
                 float& gl = curSend_[c * 2]; float& gr = curSend_[c * 2 + 1];
-                float *ol = out[(nb - 1) * 2], *orr = out[(nb - 1) * 2 + 1];
+                float *ol = out[size_t(fxBus) * 2], *orr = out[size_t(fxBus) * 2 + 1];
                 if (tl != 0.0f || tr != 0.0f || gl != 0.0f || gr != 0.0f)
                     for (int i = 0; i < n; ++i) {
                         gl += (tl - gl) * coef_; gr += (tr - gr) * coef_;
@@ -224,9 +225,10 @@ public:
             }
         }
         // Monitor outputs (speaker sets A, B, C, ...) play one at a time: the selected one, the others are silenced. Phones and Cue stay on.
-        int mons[16]; const int crCount = wm::mixer::monitorBusList(st, mons, 16);   // no allocation on the audio thread
+        int mons[32]; const int crCount = wm::mixer::monitorBusList(st, mons, 32);   // no allocation on the audio thread
         int crActive = crCount > 0 ? mons[0] : -1;
         for (int k = 0; k < crCount; ++k) if (st.buses[size_t(mons[k])].solo) { crActive = mons[k]; break; }
+        if (crActive < 0 && noiseLeft_.load(std::memory_order_relaxed) > 0) noiseLeft_.fetch_sub(n);   // no monitor to play it on: the timer still runs out
         for (size_t b = 0; b < nb; ++b) {
             const auto& bus = st.buses[b];
             const int ref = wm::mixer::busReference(st, int(b));   // a 5.1 companion (FC/LFE, SL/SR) follows its front pair

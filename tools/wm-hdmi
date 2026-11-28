@@ -12,28 +12,32 @@ hdmi=$(printf '%s\n' "$ports" | grep -i 'hdmi' | grep -i "$want") || true
 [ -n "$hdmi" ] || { echo "No HDMI output ports found${want:+ matching '$want'}. Check the card profile (for example pactl list cards short, then pactl set-card-profile <card> <profile> with a surround profile)." >&2; exit 1; }
 nodes=$(printf '%s\n' "$hdmi" | sed 's/:[^:]*$//' | sort -u)
 first=1
-for node in $nodes; do
+tmp=$(mktemp) || { echo "mktemp failed" >&2; exit 1; }
+trap 'rm -f "$tmp"' EXIT
+printf '%s\n' "$nodes" > "$tmp"
+while IFS= read -r node; do
+  [ -n "$node" ] || continue
   has() { printf '%s\n' "$hdmi" | grep -F "$node:" | grep -E "playback_($1)\$" | head -n 1; }
   FL=$(has FL); FR=$(has FR); FC=$(has FC); LFE=$(has LFE); SL=$(has 'RL|SL'); SR=$(has 'RR|SR')
   echo "Sink: $node"
   if [ -n "$FL" ] && [ -n "$FR" ] && [ -n "$FC" ] && [ -n "$LFE" ] && [ -n "$SL" ] && [ -n "$SR" ]; then
     echo "  5.1 ports: FL FR FC LFE and surround found. For the \"System out 5.1\" output:"
-    cmds="pw-link \"whiskermix:System out 5.1 FL/FR L\" \"$FL\"
-pw-link \"whiskermix:System out 5.1 FL/FR R\" \"$FR\"
-pw-link \"whiskermix:System out 5.1 FC/LFE L\" \"$FC\"
-pw-link \"whiskermix:System out 5.1 FC/LFE R\" \"$LFE\"
-pw-link \"whiskermix:System out 5.1 SL/SR L\" \"$SL\"
-pw-link \"whiskermix:System out 5.1 SL/SR R\" \"$SR\""
+    set -- "whiskermix:System out 5.1 FL/FR L" "$FL" "whiskermix:System out 5.1 FL/FR R" "$FR" "whiskermix:System out 5.1 FC/LFE L" "$FC" \
+           "whiskermix:System out 5.1 FC/LFE R" "$LFE" "whiskermix:System out 5.1 SL/SR L" "$SL" "whiskermix:System out 5.1 SL/SR R" "$SR"
   elif [ -n "$FL" ] && [ -n "$FR" ]; then
     echo "  stereo ports only (this card profile is not surround). For the \"System out\" output:"
-    cmds="pw-link \"whiskermix:System out L\" \"$FL\"
-pw-link \"whiskermix:System out R\" \"$FR\""
+    set -- "whiskermix:System out L" "$FL" "whiskermix:System out R" "$FR"
   else
     echo "  ports found but no FL/FR pair; skipped."; continue
   fi
-  printf '%s\n' "$cmds" | sed 's/^/    /'
-  if [ "$apply" = 1 ] && [ "$first" = 1 ]; then
-    echo "  applying..."; printf '%s\n' "$cmds" | while IFS= read -r c; do eval "$c" || echo "    failed: $c" >&2; done; first=0
-  fi
-done
+  # the pairs are passed to pw-link as plain arguments: a port name is never run as shell text
+  do_apply=0; [ "$apply" = 1 ] && [ "$first" = 1 ] && do_apply=1
+  [ "$do_apply" = 1 ] && echo "  applying..."
+  while [ $# -ge 2 ]; do
+    printf '    pw-link "%s" "%s"\n' "$1" "$2"
+    if [ "$do_apply" = 1 ]; then pw-link "$1" "$2" || echo "    failed: $1 -> $2" >&2; fi
+    shift 2
+  done
+  [ "$do_apply" = 1 ] && first=0
+done < "$tmp"
 [ "$apply" = 1 ] || echo "(printed only; run again with --apply to create the links)"

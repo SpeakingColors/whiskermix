@@ -101,7 +101,7 @@ public:
     const KeyMap& map() const { return map_; }
 
     // Adds an already open file descriptor that delivers struct input_event records (used by tests and by openDevices). Takes ownership.
-    bool addFd(int fd) { if (fd < 0) return false; fds_.push_back(fd); return true; }
+    bool addFd(int fd) { if (fd < 0) return false; fds_.push_back(fd); paths_.push_back(""); return true; }
     int deviceCount() const { return int(fds_.size()); }
     int denied() const { return denied_; }   // devices that could not be opened for lack of permission
 
@@ -122,7 +122,7 @@ public:
             bool any = false; for (const auto& kv : map_.byCode) if (kv.first < KEY_MAX && (keys[kv.first / 8] & (1 << (kv.first % 8)))) any = true;
             const bool nameOk = filter_.empty() || std::string(name).find(filter_) != std::string::npos;
             if (!any || !nameOk) { ::close(fd); known_.insert(path); continue; }   // not a device we want; do not look again
-            known_.insert(path); fds_.push_back(fd); ++added;
+            known_.insert(path); fds_.push_back(fd); paths_.push_back(path); ++added;
         }
         closedir(d);
         return added;
@@ -142,11 +142,14 @@ public:
                     if (!c.empty()) out.push_back(c);
                 }
             }
-            if (dead) { ::close(fds_[i]); fds_.erase(fds_.begin() + long(i)); known_.clear(); } else ++i;   // a removed device can come back: look again
+            if (dead) {   // a removed device can come back under the same path: forget only that path, the others stay open once
+                ::close(fds_[i]); known_.erase(paths_[i]); fds_.erase(fds_.begin() + long(i)); paths_.erase(paths_.begin() + long(i));
+                for (auto it = known_.begin(); it != known_.end();) { bool open = false; for (const auto& pth : paths_) open = open || pth == *it; if (!open) it = known_.erase(it); else ++it; }   // devices skipped earlier are looked at again too
+            } else ++i;
         }
         return out;
     }
-    void closeAll() { for (int fd : fds_) ::close(fd); fds_.clear(); known_.clear(); }
+    void closeAll() { for (int fd : fds_) ::close(fd); fds_.clear(); paths_.clear(); known_.clear(); }
 #else
     int openDevices() { return 0; }
     std::vector<std::string> poll() { return {}; }
@@ -154,7 +157,7 @@ public:
 #endif
 
 private:
-    KeyMap map_; std::string filter_; std::vector<int> fds_; int denied_ = 0;
+    KeyMap map_; std::string filter_; std::vector<int> fds_; std::vector<std::string> paths_; int denied_ = 0;   // paths_[i] = device path of fds_[i] ("" for addFd)
 #ifdef __linux__
     std::set<std::string> known_;
 #endif
