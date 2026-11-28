@@ -59,6 +59,12 @@ inline int pulseAdatChannel(int hw, int hz) {
 // Index of the Pulse source block (the `col` of command 11) that holds this ADAT channel, 2 = ADAT IN 1-8. -1 if unknown.
 inline int pulseSourceBlock(int hw, int hz) { const int c = pulseAdatChannel(hw, hz); return c < 0 ? -1 : 2 + c / 8; }
 
+
+inline std::string shellQuote(const std::string& s) {
+    std::string o = "'";
+    for (char c : s) { if (c == '\'') o += "'\\''"; else o.push_back(c); }
+    return o + "'";
+}
 // ---- clock ----------------------------------------------------------------------------------------------------------
 enum class ClockMaster { Digiface = 0, Pulse = 1 };
 struct ClockPlan {
@@ -68,6 +74,7 @@ struct ClockPlan {
     wm::pulse16::Clock pulseClock = wm::pulse16::Clock::Adat;
     bool sendPulseRate = false;       // write the Pulse master rate (command 01 02); only valid when the Pulse is master
     wm::pulse16::Rate pulseRate = wm::pulse16::Rate::k48;
+    int digifaceSyncSource = 0;       // the Digiface "Sync Source" control: 0 = Internal, 1 to 4 = follow ADAT/S/PDIF input 1 to 4 (names from the Linux kernel patch, below)
 };
 inline bool pulseRateFor(int hz, wm::pulse16::Rate& r) {
     using R = wm::pulse16::Rate;
@@ -75,29 +82,38 @@ inline bool pulseRateFor(int hz, wm::pulse16::Rate& r) {
                   case 96000: r = R::k96; return true; case 176400: r = R::k176_4; return true; case 192000: r = R::k192; return true; }
     return false;
 }
-// Only one device may be master. Digiface leads: the audio system picks the rate, the Pulse follows ADAT.
-// Pulse leads: the Pulse generates the rate and the audio system must be opened at the same rate (the Digiface follows its ADAT input;
-// WhiskerMix cannot set the Digiface clock source from Linux, that part is UNTESTED and may need the vendor mixer once).
-inline ClockPlan planClock(ClockMaster m, int hz) {
+// Only one device may be master. Digiface leads: the audio system picks the rate, the Digiface uses its internal clock and the Pulse follows ADAT.
+// Pulse leads: the Pulse generates the rate, the Digiface follows the ADAT input the Pulse is plugged into (adatPort, 1 to 4), and the audio
+// system must be opened at the same rate. The Digiface side is set through the ALSA control "Sync Source" that the Linux kernel driver adds
+// (enum Internal, Input 1, Input 2, Input 3, Input 4; read-write; source: kernel patch "ALSA: usb-audio: Add mixer quirk for RME Digiface USB",
+// Sept 2024). tools/wm-digiface-clock sets it. UNTESTED on the owner's hardware.
+inline ClockPlan planClock(ClockMaster m, int hz, int adatPort = 1) {
     ClockPlan p; wm::pulse16::Rate r;
     if (rateClass(hz) == RateClass::Unsupported || !pulseRateFor(hz, r)) { p.note = "Sample rate not supported by both units (44.1 to 192 kHz)."; return p; }
+    if (adatPort < 1 || adatPort > 4) { p.note = "The Digiface has four optical inputs (1 to 4)."; return p; }
     p.ok = true; p.sendPulseClock = true;
     if (m == ClockMaster::Digiface) {
-        p.pulseClock = wm::pulse16::Clock::Adat;
-        p.note = "Digiface is master at the audio system rate; the Pulse follows ADAT. The Pulse shows no lock until the Digiface sends ADAT.";
+        p.pulseClock = wm::pulse16::Clock::Adat; p.digifaceSyncSource = 0;
+        p.note = "Digiface is master at the audio system rate (Sync Source: Internal); the Pulse follows ADAT. The Pulse shows no lock until the Digiface sends ADAT.";
     } else {
-        p.pulseClock = wm::pulse16::Clock::Master; p.sendPulseRate = true; p.pulseRate = r;
-        p.note = "Pulse is master at the chosen rate; open the audio system at the same rate and set the Digiface to follow its ADAT input.";
+        p.pulseClock = wm::pulse16::Clock::Master; p.sendPulseRate = true; p.pulseRate = r; p.digifaceSyncSource = adatPort;
+        p.note = "Pulse is master at the chosen rate; the Digiface follows optical input " + std::to_string(adatPort) + " (Sync Source: Input " + std::to_string(adatPort) + "); open the audio system at the same rate.";
     }
     return p;
 }
+// The amixer command that sets the Digiface "Sync Source" (card = number or card id as amixer takes it). Index order is the kernel's:
+// Internal = 0, Input 1 = 1, ... Input 4 = 4. Empty when the index is out of range.
+inline std::string digifaceSyncCommand(const std::string& card, int syncSource) {
+    if (syncSource < 0 || syncSource > 4 || card.empty()) return "";
+    return "amixer -c " + shellQuote(card) + " cset name='Sync Source' " + std::to_string(syncSource);
+}
+// Output format of optical output 1 to 4: ADAT (0) or S/PDIF (1), the kernel's "Output N Format" controls.
+inline std::string digifaceFormatCommand(const std::string& card, int output, bool spdif) {
+    if (output < 1 || output > 4 || card.empty()) return "";
+    return "amixer -c " + shellQuote(card) + " cset name='Output " + std::to_string(output) + " Format' " + (spdif ? "1" : "0");
+}
 
 // ---- PipeWire links --------------------------------------------------------------------------------------------------
-inline std::string shellQuote(const std::string& s) {
-    std::string o = "'";
-    for (char c : s) { if (c == '\'') o += "'\\''"; else o.push_back(c); }
-    return o + "'";
-}
 inline std::string pwLink(const std::string& outPort, const std::string& inPort) { return "pw-link " + shellQuote(outPort) + " " + shellQuote(inPort); }
 inline std::string pwUnlink(const std::string& outPort, const std::string& inPort) { return "pw-link -d " + shellQuote(outPort) + " " + shellQuote(inPort); }
 
