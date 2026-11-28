@@ -77,7 +77,7 @@ public:
 
     // Returns the number of USB transfers made.
     int sync(const wm::mixer::Mixer& m) {
-        int n = 0;
+        int n = 0; failed_ = false;
         const auto& st = m.state();
         // 1. stereo link / M/S bursts per strip, only when the mode changes after the first sync (what the device
         //    has at start is unknown, so the first sync records the mode and sends no burst)
@@ -127,12 +127,15 @@ public:
             for (const auto& x : outputVolume(bus.hwFirst, bus.stereo, db)) {
                 auto it = ctl_.find(x.index);
                 if (it != ctl_.end() && it->second == x.value) continue;
-                if (tr_->controlOut(x)) ++n;
-                ctl_[x.index] = x.value;
+                if (tr_->controlOut(x)) { ++n; ctl_[x.index] = x.value; }   // remembered only when it really went out
+                else failed_ = true;
             }
         }
+        if (failed_) invalidate();   // something did not reach the device: send everything again next time
         return n;
     }
+    // True when the last sync() had a transfer that failed (device unplugged, stalled or held by another driver).
+    bool failed() const { return failed_; }
 
     // Last gains written per strip (hardware channel key), for tests and the activity log.
     struct Desired { int hw; bool stereo, playback; uint16_t l, r; bool phaseL, phaseR;
@@ -143,11 +146,11 @@ public:
 private:
     static int key(const wm::mixer::Channel& c) { return (c.playback ? 1000 : 0) + c.hwFirst; }
     static uint8_t slotOf(const wm::mixer::Channel& c) { return c.playback ? kPlaybackSlot : kInputSlot; }
-    void send(const std::vector<Word>& w) { tr_->bulkOut(pack(w)); }
+    void send(const std::vector<Word>& w) { if (!tr_->bulkOut(pack(w))) failed_ = true; }
     Transport* tr_;
     std::vector<int> mons_;   // monitor buses in order A, B, C, ...
     int monSel_ = 0;          // which of them plays
-    bool mono_ = false;
+    bool mono_ = false, failed_ = false;
     int monoSent_ = 0;   // mono is assumed off at start; nothing is sent until it is switched
     std::map<int, Desired> strips_;
     std::map<uint16_t, int> ctl_;

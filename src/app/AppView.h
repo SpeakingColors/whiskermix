@@ -56,8 +56,10 @@ public:
         settingsView.clockStatus = [this] { return clockNote; };
         mixerView.onOpenFx = [this] { tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
+        portsIn = int(mx.state().channels.size()); portsBus = int(mx.state().buses.size());   // the audio ports that exist at start
         mixerView.addOutputPair = [this](int hw) { return addOutputPair(hw); };
         mixerView.addSurroundOutput = [this] { return addSurroundOutput(); };
+        mixerView.onRecallSnap = [this](const std::string& n) { recallSnap(n); };
         mixerView.onTestNoise = [this](bool on) { eng.setTestNoise(on); };
         mixerView.testNoiseOn = [this] { return eng.testNoiseOn(); };
         mixerView.onUndo = [this] { doUndo(); }; mixerView.onRedo = [this] { doRedo(); }; mixerView.onOpenRouting = [this] { tabs.setCurrentTabIndex(2); }; mixerView.onOpenReverb = [this] { tabs.setCurrentTabIndex(3); };
@@ -256,7 +258,7 @@ private:
         if (int(mx.state().buses.size()) >= int(wm::engine::kMaxBuses)) return -1;
         // hw < 0: a software output (for example the HDMI sink of the graphics card); it gets PipeWire ports to link to that sink
         const std::string n = hw < 0 ? "System out" : hw >= 32 ? "PH" : "ADAT " + std::to_string(hw + 1) + "/" + std::to_string(hw + 2);
-        mx.addBus(n, hw, true); mx.state().buses.back().volumeDb = wm::mixer::kNewOutputDb; rt.addOutput(); if (onBusAdded) onBusAdded(n);
+        mx.addBus(n, hw, true); mx.state().buses.back().volumeDb = wm::mixer::kNewOutputDb; rt.addOutput(); ensurePorts();
         eng.sync(); settingsView.rebuild();
         return int(mx.state().buses.size()) - 1;
     }
@@ -301,19 +303,26 @@ private:
     int addSurroundOutput() {
         if (int(mx.state().buses.size()) + 3 > int(wm::engine::kMaxBuses)) return -1;
         const int front = int(mx.state().buses.size());
-        for (int k = 0; k < 3; ++k) { mx.addBus(wm::mixer::kSurroundNames[k], -1, true, k ? front : -1); mx.state().buses.back().volumeDb = wm::mixer::kNewOutputDb; rt.addOutput(); if (onBusAdded) onBusAdded(wm::mixer::kSurroundNames[k]); }
+        for (int k = 0; k < 3; ++k) { mx.addBus(wm::mixer::kSurroundNames[k], -1, true, k ? front : -1); mx.state().buses.back().volumeDb = wm::mixer::kNewOutputDb; rt.addOutput(); }
+        ensurePorts();
         eng.sync(); settingsView.rebuild();
         return front;
     }
     void addChannel() {
         if (mx.state().channels.size() >= wm::engine::kMaxChannels) return;
         mx.addChannel(); rt.addInput();
-        if (onChannelAdded) onChannelAdded(mx.state().channels.back().name);   // app tells PipeWire to add a port
+        ensurePorts();   // app tells PipeWire to add a port
         rt.set(int(mx.state().channels.size()) - 1, 0, 0.0f);   // to bus 1
         eng.sync();
         mixerView.refreshAll(); settingsView.rebuild(); resized();
     }
-    void apply(const wm::mixer::Workspace& w) { mx.state() = w.state; rt = w.routing; last = sig(); mixerView.refreshAll(); settingsView.rebuild(); reverb.refresh(); syncFx(); fxPage.repaint(); }
+    // Every channel and bus needs its audio ports. After anything that can bring in more of them (load, undo, snapshot recall, Assign) this adds the
+    // missing ones, so an output added earlier (for example System out for HDMI) has its ports again after a restart.
+    void ensurePorts() {
+        for (; portsIn < int(mx.state().channels.size()); ++portsIn) if (onChannelAdded) onChannelAdded(mx.state().channels[size_t(portsIn)].name);
+        for (; portsBus < int(mx.state().buses.size()); ++portsBus) if (onBusAdded) onBusAdded(mx.state().buses[size_t(portsBus)].name);
+    }
+    void apply(const wm::mixer::Workspace& w) { mx.state() = w.state; rt = w.routing; rt.resize(int(mx.state().channels.size()), int(mx.state().buses.size())); ensurePorts(); last = sig(); mixerView.refreshAll(); settingsView.rebuild(); reverb.refresh(); syncFx(); fxPage.repaint(); }
     void timerCallback() override {
         eng.sync();   // hand the latest edits to the audio thread
         {   // commands from tools/wm-monitor (the pipe) and from mapped keys (key listener): monitor select, volume, mute, dim, link
@@ -368,7 +377,7 @@ private:
     void recallSnap(const std::string& name) {
         auto before = current();
         if (mx.recall(name)) {
-            rt.resize(int(mx.state().channels.size()), int(mx.state().buses.size()));
+            rt.resize(int(mx.state().channels.size()), int(mx.state().buses.size())); ensurePorts();
             undo.push(before); last = sig(); mixerView.refreshAll(); settingsView.rebuild(); reverb.refresh(); syncFx(); fxPage.repaint();
         }
     }
@@ -384,10 +393,8 @@ private:
         if (!wm::mixer::settings().loadAutosaveOnStart) return;
         auto f = dataDir().getChildFile("autosave.wmix"); if (!f.existsAsFile()) return;
         wm::mixer::State s = mx.state(); wm::mixer::RoutingMatrix keep = rt;
-        size_t before = mx.state().channels.size();
         if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) {
-            apply({s, rt});
-            for (size_t i = before; i < s.channels.size(); ++i) if (onChannelAdded) onChannelAdded(s.channels[i].name);
+            apply({s, rt});   // apply() adds the audio ports of channels and buses the file brings in
             eng.sync(); midi.refresh();
         } else rt = keep;
     }
@@ -405,6 +412,7 @@ private:
     }
     wmkeys::KeyListener keys{wmkeys::loadKeyMap()};   // mapped keys (volume keys by default; ~/.config/whiskermix/keys.conf changes them)
     int keyScan = 0;
+    int portsIn = 0, portsBus = 0;   // how many channel and bus port sets were asked for so far
     int lastClockKey = -1; juce::String clockNote;   // clock master setting last applied, and what happened
     wmctl::ControlFifo control;   // command pipe for keyboard shortcuts (see docs/MANUAL.md, Monitor outputs)
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; MockMixerView mixerView; MockRoutingView routing; ReverbView reverb; wm::engine::AudioEngine& eng;

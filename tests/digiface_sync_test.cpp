@@ -138,5 +138,18 @@ int main() {
     CHECK(!t.bulk.empty() && !t.control.empty());
 
     std::puts("digiface sync + layout: passed");
+        {   // a transfer that fails is not remembered as sent: everything goes out again once the device answers
+        struct Flaky : wm::digiface::Transport { bool ok = false; int bulk = 0, ctl = 0;
+            bool bulkOut(const std::vector<uint8_t>&) override { ++bulk; return ok; } bool controlOut(const wm::digiface::ControlWrite&) override { ++ctl; return ok; } } fl;
+        wm::mixer::Mixer mf(2, 1); mf.state().channels[0].hwFirst = 0; mf.state().channels[1].hwFirst = 1; mf.state().buses[0].hwFirst = 0; mf.state().buses[0].volumeDb = -20.0f;
+        wm::digiface::Sync sf(fl); sf.sync(mf); CHECK(sf.failed() && sf.outputs().empty());
+        const int b1 = fl.bulk, c1 = fl.ctl; sf.sync(mf); CHECK(sf.failed() && fl.bulk > b1 && fl.ctl > c1);     // tried again, nothing was cached
+        fl.ok = true; sf.sync(mf); CHECK(!sf.failed() && !sf.outputs().empty());
+        const int b2 = fl.bulk, c2 = fl.ctl; sf.sync(mf); CHECK(fl.bulk == b2 && fl.ctl == c2);                  // now it is remembered: no repeats
+    }
+    {   // a new stereo bus may not land on channels another bus already uses
+        wm::mixer::State st; st.buses.resize(3); st.buses[0].hwFirst = 0; st.buses[0].stereo = true; st.buses[1].hwFirst = 14; st.buses[1].stereo = false; st.buses[2].hwFirst = 15; st.buses[2].stereo = false;
+        CHECK(!wm::mixer::hwPairFree(st, 14) && !wm::mixer::hwPairFree(st, 0) && wm::mixer::hwPairFree(st, 2) && wm::mixer::hwPairFree(st, 12) && wm::mixer::hwPairFree(st, 16));
+    }
     return 0;
 }

@@ -59,6 +59,9 @@ private:
             sync.setMainMono(a >= 0 && bs[size_t(a)].mono);
         }
         const int n = sync.sync(mx);
+        if (live() && sync.failed()) {   // writes did not reach the device: after three bad rounds in a row let go of it and look for it again
+            if (++failStreak >= 3) { failStreak = 0; sync.setTransport(dry); liveTr.reset(); reason = "connection lost, looking for the device again"; }
+        } else failStreak = 0;
         count += n;
         if (tick % 50 == 0) { perSecond = count; count = 0; }
     }
@@ -71,7 +74,7 @@ private:
 #endif
     wm::digiface::Sync sync;
     std::string reason;
-    int tick = 0, count = 0, perSecond = 0;
+    int tick = 0, count = 0, perSecond = 0, failStreak = 0;
 };
 
 }  // namespace wmui

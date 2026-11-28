@@ -73,6 +73,9 @@ public:
 
     // Audio thread. in[c] = nframes of channel c. out[2*b], out[2*b+1] = bus b left and right.
     void process(const float* const* in, float* const* out, int n) { processSnap(snaps_.acquire(), in, out, n); }
+    // Like process(), with an own right input per strip: inR[c] is the right side of strip c when that strip is stereo (ignored for mono strips).
+    // Use this when every strip has its own left and right port, so a stereo strip never borrows the next strip as its right side.
+    void processStereo(const float* const* in, const float* const* inR, float* const* out, int n) { processSnap(snaps_.acquire(), in, out, n, inR); }
     // Same, but builds the channel inputs itself: hardware strips read device input hwFirst, software playback strips read
     // virtual channel hwFirst from the feed, anything else is silence. dev[i] = nframes of device input i.
     void processMapped(const float* const* dev, int nDev, VirtualFeed& vf, float* const* out, int n) {

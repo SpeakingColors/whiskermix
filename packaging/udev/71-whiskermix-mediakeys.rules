@@ -1,5 +1,6 @@
-# Optional: lets the logged-in user read media-key devices (volume, mute, play keys that a keyboard exposes as a separate
-# "consumer control" device), so WhiskerMix's key listener works without adding the user to the input group.
-# It does NOT match typing keyboards (ID_INPUT_KEYBOARD), only key devices without the letter keys.
+# Optional: lets the logged-in user read the media-key device of a USB or Bluetooth keyboard (volume, mute, play keys that
+# a keyboard exposes as a separate "consumer control" device), so WhiskerMix's key listener works without adding the user
+# to the input group. It does NOT match typing keyboards (ID_INPUT_KEYBOARD), and not built-in devices such as the power
+# button or the lid switch (only USB and Bluetooth devices).
 # Untested on the owner's keyboard: if the media keys come from the main keyboard device, this rule has no effect.
-SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_KEY}=="1", ENV{ID_INPUT_KEYBOARD}!="1", TAG+="uaccess"
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_BUS}=="usb|bluetooth", ENV{ID_INPUT_KEY}=="1", ENV{ID_INPUT_KEYBOARD}!="1", TAG+="uaccess"
