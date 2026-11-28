@@ -40,4 +40,8 @@ Ferrofish: the SysEx protocol is not documented but not restricted, and Ferrofis
 - [x] 5.1 System out for the HDMI output (three stereo buses that follow one monitor) and `tools/wm-hdmi`.
 - [x] Key listener with a key map file (works in Gaming Mode too; simulated events only).
 - [x] `tools/wm-digiface-clock` (Sync Source, output format) from the kernel's ALSA controls; not yet called from Settings.
-- [ ] Call the clock tool from the Settings page; per-monitor trim.
+- [x] Clock master setting sets the Digiface (native ALSA) and the Pulse.
+- [x] `wm-doctor` (check and repair), installer sets up tools, rules, optional 48 kHz, Pro Audio profile.
+- [x] Flatpak manifest with a CI build job (not yet run with the hardware).
+- [x] Independent code review: state file hardening, engine safety, stereo strips on Linux, Digiface write failures, and more (see git log).
+- [ ] Per-monitor trim; Pulse 16 backend, MIDI hub and plugins were not part of the review.

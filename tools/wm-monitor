@@ -4,7 +4,7 @@
 # Meant to be bound to keyboard shortcuts (for example KDE System Settings, Shortcuts, Custom Shortcuts).
 set -u
 [ $# -ge 1 ] && [ $# -le 2 ] || { echo "usage: wm-monitor next|prev|a|b|c|d|vol+ [dB]|vol- [dB]|mute|dim|link" >&2; exit 2; }
-if [ -n "${XDG_RUNTIME_DIR:-}" ]; then fifo="$XDG_RUNTIME_DIR/whiskermix.control"; else fifo="/tmp/whiskermix-$(id -u).control"; fi
+if [ -n "${XDG_RUNTIME_DIR:-}" ]; then fifo="$XDG_RUNTIME_DIR/whiskermix/control"; else fifo="/tmp/whiskermix-$(id -u)/control"; fi
 [ -p "$fifo" ] || { echo "WhiskerMix is not running (no $fifo)" >&2; exit 1; }
 # timeout: if the file is a stale pipe with no app behind it, give up instead of hanging
 timeout 1 sh -c 'printf "%s\n" "$1" > "$2"' wm-monitor "$*" "$fifo" || { echo "could not send (is WhiskerMix running?)" >&2; exit 1; }

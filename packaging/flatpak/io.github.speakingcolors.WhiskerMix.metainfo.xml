@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.speakingcolors.WhiskerMix</id>
+  <name>WhiskerMix</name>
+  <summary>Mixer and MIDI hub for RME Digiface USB</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>AGPL-3.0-or-later</project_license>
+  <developer id="io.github.speakingcolors"><name>Studio 87</name></developer>
+  <description>
+    <p>WhiskerMix is a mixer, routing and monitor controller for the RME Digiface USB with a Ferrofish Pulse 16 on ADAT, made for Linux with PipeWire. This is a test build: it has not been checked on every setup.</p>
+  </description>
+  <launchable type="desktop-id">io.github.speakingcolors.WhiskerMix.desktop</launchable>
+  <url type="homepage">https://github.com/SpeakingColors/whiskermix</url>
+  <content_rating type="oars-1.1"/>
+</component>

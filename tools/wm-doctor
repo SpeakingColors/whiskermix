@@ -1,0 +1,61 @@
+#!/bin/sh
+# Checks everything WhiskerMix needs on this computer and says what is wrong in plain words.
+# Usage: wm-doctor          report only, changes nothing
+#        wm-doctor --fix    also repairs what it can: installs the Digiface USB rule (sudo) and runs wm-setup-audio
+# Each line starts with ok, FIX (something to repair) or note (information). Exit code = number of FIX lines (0 = all good).
+set -u
+fix=0; [ "${1:-}" = "--fix" ] && fix=1
+problems=0
+ok() { echo "ok    $1"; }; bad() { echo "FIX   $1"; problems=$((problems + 1)); }; note() { echo "note  $1"; }
+self="$(cd "$(dirname "$0")" && pwd)"
+rules_dir="${WM_RULES_DIR:-/etc/udev/rules.d}"; sys_usb="${WM_SYS_USB:-/sys/bus/usb/devices}"; cards="${WM_PROC_CARDS:-/proc/asound/cards}"
+rule_src=""; for c in "$HOME/.local/opt/whiskermix/udev/70-whiskermix-digiface.rules" "$self/../packaging/udev/70-whiskermix-digiface.rules" "$self/../udev/70-whiskermix-digiface.rules"; do [ -f "$c" ] && { rule_src="$c"; break; }; done
+
+echo "== Digiface USB"
+if [ -f "$rules_dir/70-whiskermix-digiface.rules" ]; then ok "USB rule is installed"
+elif [ "$fix" = 1 ] && [ -n "$rule_src" ]; then
+  if sudo cp "$rule_src" "$rules_dir/" && sudo udevadm control --reload-rules && sudo udevadm trigger; then ok "USB rule installed now (replug the Digiface)"; else bad "could not install the USB rule (sudo cp $rule_src $rules_dir/)"; fi
+else bad "USB rule missing: WhiskerMix cannot send mixer settings to the Digiface. Run wm-doctor --fix"; fi
+dev=""
+for d in "$sys_usb"/*; do
+  [ -r "$d/idVendor" ] && [ -r "$d/idProduct" ] || continue
+  v=$(cat "$d/idVendor" 2>/dev/null); p=$(cat "$d/idProduct" 2>/dev/null)
+  if [ "$v" = "2a39" ] && { [ "$p" = "3f8c" ] || [ "$p" = "3fa0" ]; }; then dev="$d"; break; fi
+done
+if [ -n "$dev" ]; then
+  ok "Digiface USB is plugged in (2a39:$p)"
+  bus=$(cat "$dev/busnum" 2>/dev/null); num=$(cat "$dev/devnum" 2>/dev/null)
+  if [ -n "$bus" ] && [ -n "$num" ]; then
+    node=$(printf '/dev/bus/usb/%03d/%03d' "$bus" "$num")
+    if [ -w "$node" ]; then ok "you may write to the Digiface ($node)"; else bad "no write access to $node: install the USB rule (wm-doctor --fix), then replug the Digiface"; fi
+  fi
+else note "Digiface USB not plugged in (or in another mode); plug it in and run wm-doctor again"; fi
+if grep -qi digiface "$cards" 2>/dev/null; then
+  ok "the kernel sound driver sees the Digiface"
+  if command -v wm-digiface-clock >/dev/null 2>&1 || [ -x "$self/wm-digiface-clock" ]; then
+    t="wm-digiface-clock"; command -v "$t" >/dev/null 2>&1 || t="$self/wm-digiface-clock"
+    src=$("$t" status 2>/dev/null | sed -n 's/^Sync Source  *//p' | head -n 1)
+    case "$src" in 0) ok "clock: the Digiface is master (Internal)" ;; 1|2|3|4) ok "clock: the Digiface follows input $src" ;; *) note "clock source could not be read (older kernel without the Digiface mixer controls?)" ;; esac
+  fi
+elif [ -n "$dev" ]; then bad "the Digiface is plugged in but the kernel sound driver does not show it: this kernel may be too old for it (uname -r: $(uname -r))"; fi
+
+echo "== Audio system"
+t="wm-setup-audio"; command -v "$t" >/dev/null 2>&1 || t="$self/wm-setup-audio"
+if [ -x "$t" ] || command -v "$t" >/dev/null 2>&1; then
+  if [ "$fix" = 1 ]; then out=$("$t" 2>&1); else out=$("$t" --check 2>&1); fi
+  printf '%s\n' "$out" | while IFS= read -r l; do case "$l" in "  ok: "*) echo "ok    ${l#  ok: }" ;; "  note: "*) echo "note  ${l#  note: }" ;; esac; done
+  printf '%s\n' "$out" | grep -q "PipeWire is not running" && { echo "FIX   PipeWire is not running: WhiskerMix has no audio without it"; problems=$((problems + 1)); }
+else note "wm-setup-audio not found next to wm-doctor"; fi
+if command -v pw-metadata >/dev/null 2>&1; then
+  rate=$(pw-metadata -n settings 2>/dev/null | sed -n "s/.*clock\.rate.*value:'\([0-9]*\)'.*/\1/p" | head -n 1)
+  [ -n "$rate" ] && note "PipeWire rate: $rate Hz (set the same rate on the Digiface and the Ferrofish)"
+fi
+
+echo "== Keys"
+n=0; for e in /dev/input/event*; do [ -r "$e" ] && n=$((n + 1)); done
+if [ "$n" -gt 0 ]; then ok "the key listener can read $n input device(s)"; else note "no readable input devices: the key listener cannot see keys. Use the media-key rule from the installer, or bind keys to wm-monitor in your desktop"; fi
+if [ -n "${XDG_RUNTIME_DIR:-}" ] && [ -p "$XDG_RUNTIME_DIR/whiskermix/control" ]; then ok "WhiskerMix is running (wm-monitor can reach it)"; else note "WhiskerMix is not running right now"; fi
+
+echo
+if [ "$problems" = 0 ]; then echo "All checks passed."; else echo "$problems thing(s) to fix (lines starting with FIX)."; fi
+exit "$problems"

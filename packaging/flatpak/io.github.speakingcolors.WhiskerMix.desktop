@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=WhiskerMix
+Comment=Mixer and MIDI hub for RME Digiface USB
+Exec=WhiskerMix
+Icon=io.github.speakingcolors.WhiskerMix
+Categories=AudioVideo;Audio;Mixer;
