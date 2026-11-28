@@ -34,3 +34,6 @@ Standalone studio hub: TotalMix-style mixer for the RME Digiface USB, MIDI hub, 
 
 ## Notes
 Ferrofish: the SysEx protocol is not documented but not restricted, and Ferrofish is fine with a Linux control panel.
+- [x] Monitor outputs A, B, C, ... (customizable list, one plays at a time, Digiface hardware writes, software System out for HDMI). Core tested; app screens not built here; untested on hardware.
+- [ ] Key control for the monitors (media keys, F-keys) through a small input listener that calls `applyMonitorCmd`.
+- [ ] Per-monitor level trim and calibration.

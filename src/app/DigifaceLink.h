@@ -53,10 +53,10 @@ private:
             tryOpen();
 #endif
         }
-        {   // Mono and Speaker B come from the control room buses (first = Main, second = Speaker B)
-            auto& bs = mx.state().buses; const int a = wm::mixer::crMainIndex(mx.state()), b2 = wm::mixer::crAltIndex(mx.state());
-            sync.setMainBuses(a, b2);
-            sync.setMainMono(a >= 0 && bs[size_t(a)].mono); sync.setSpeakerB(b2 >= 0 && bs[size_t(b2)].solo);
+        {   // Mono comes from the Main (A) control room bus; the monitor list (A, B, C, ...) and the selected one decide what plays
+            auto& bs = mx.state().buses; const int a = wm::mixer::crMainIndex(mx.state());
+            sync.setMonitors(wm::mixer::monitorBuses(mx.state()), wm::mixer::monitorSelected(mx.state()));
+            sync.setMainMono(a >= 0 && bs[size_t(a)].mono);
         }
         const int n = sync.sync(mx);
         count += n;
