@@ -14,10 +14,10 @@ static uint8_t flagAt(const std::vector<uint8_t>& b, int i) { return b[size_t(4 
 int main() {
     // Layout: the user's TotalMix setup
     auto l = studioLayout();
-    CHECK(countRow(l, Row::HardwareInput) == 11 && countRow(l, Row::SoftwarePlayback) == 9);
-    CHECK(countRow(l, Row::HardwareOutput) == 8 && countRow(l, Row::ControlRoom) == 2);
+    CHECK(countRow(l, Row::HardwareInput) == 11 && countRow(l, Row::SoftwarePlayback) == 10);
+    CHECK(countRow(l, Row::HardwareOutput) == 10 && countRow(l, Row::ControlRoom) == 2);
     auto b = buildFromLayout(l);
-    CHECK(b.mixer.state().channels.size() == 20 && b.mixer.state().buses.size() == 10);
+    CHECK(b.mixer.state().channels.size() == 21 && b.mixer.state().buses.size() == 12);
     CHECK(b.mixer.state().channels[0].name == "SYNTH" && b.mixer.state().channels[0].stereoLinked && b.mixer.state().channels[0].hwFirst == 0);
     CHECK(b.mixer.state().channels[1].name == "B1" && b.mixer.state().channels[1].hwFirst == 2 && !b.mixer.state().channels[1].playback);
     CHECK(b.mixer.state().channels[11].name == "COMPUTER" && b.mixer.state().channels[11].gainDb == 0.0f && b.mixer.state().channels[11].playback);

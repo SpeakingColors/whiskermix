@@ -15,7 +15,8 @@ case $os in
     cp "$b/WhiskerMix_artefacts/"*/WhiskerMix "$d/app/"
     for p in ShimmerDelay ShimmerReverb; do cp "$b/${p}_artefacts/"*/Standalone/$p "$d/app/" ; done
     cp "$root/packaging/udev/"* "$d/udev/"
-    mkdir -p "$d/tools"; for t in wm-doctor wm-monitor wm-hdmi wm-digiface-clock wm-setup-audio wm-hw-routing.sh wm-diagnose.sh; do cp "$root/tools/$t" "$d/tools/"; done; chmod +x "$d/tools/"*
+    mkdir -p "$d/tools"; mkdir -p "$d/pipewire" "$d/systemd"; cp "$root/packaging/pipewire/"* "$d/pipewire/"; cp "$root/packaging/systemd/"* "$d/systemd/"
+    for t in wm-doctor wm-links wm-monitor wm-hdmi wm-digiface-clock wm-setup-audio wm-hw-routing.sh wm-diagnose.sh; do cp "$root/tools/$t" "$d/tools/"; done; chmod +x "$d/tools/"*
     cp "$root/packaging/linux-install.sh" "$d/install.sh"; cp "$root/packaging/linux-uninstall.sh" "$d/uninstall.sh"
     chmod +x "$d/install.sh" "$d/uninstall.sh" "$d/app/"* ;;
   windows)

@@ -1,0 +1,85 @@
+#!/bin/sh
+# Keeps devices connected to WhiskerMix by rules, so streaming, calls and Bluetooth devices stay wired up.
+# Usage: wm-links init      write the default rules to ~/.config/whiskermix/links.conf (never overwrites)
+#        wm-links apply     make every link the rules ask for (safe to repeat)
+#        wm-links watch     do "apply" every few seconds (for devices that come and go, such as Bluetooth)
+#        wm-links list      show the device names you can use in rules
+# A rule is one line:  SOURCE -> DESTINATION
+#   node:TEXT     a device or app whose PipeWire name contains TEXT (see wm-links list)
+#   strip:NAME    a WhiskerMix channel strip (input side)        bus:NAME   a WhiskerMix output (source side)
+# Examples:  node:whiskermix-chat -> strip:DISCORD      bus:STREAM -> node:whiskermix-stream
+#            bus:PH -> node:bluez_output                node:bluez_input -> strip:ART VC
+# Port names are read from pw-link; nothing is guessed, and names are never run as shell text.
+set -u
+conf="${WM_LINKS_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/whiskermix/links.conf}"
+cmd="${1:-}"
+need() { command -v pw-link >/dev/null 2>&1 || { echo "pw-link not found (is PipeWire installed?)" >&2; exit 1; }; }
+trim() { printf '%s' "$1" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+
+# Prints the port for one side of a rule. $1 = spec, $2 = out|in, $3 = L|R, $4 = file with the port list.
+port_for() {
+  kind=${1%%:*}; name=${1#*:}
+  case "$kind" in
+    strip) [ "$2" = in ] || return 1
+           if [ "$3" = L ]; then want="whiskermix:$name"; else want="whiskermix:$name R"; fi
+           grep -Fx -- "$want" "$4" | head -n 1 ;;
+    bus)   [ "$2" = out ] || return 1
+           grep -Fx -- "whiskermix:$name $3" "$4" | head -n 1 ;;
+    node)  # first matching node (not WhiskerMix itself); channel by the port's ending, a mono port serves both sides
+           node=$(grep -F -- "$name" "$4" | sed 's/:[^:]*$//' | grep -F -- "$name" | grep -v '^whiskermix$' | sort -u | head -n 1)
+           [ -n "$node" ] || return 1
+           if [ "$3" = L ]; then pat='_FL$'; else pat='_FR$'; fi
+           p=$(grep -F -- "$node:" "$4" | grep -E "$pat" | head -n 1)
+           [ -n "$p" ] || p=$(grep -F -- "$node:" "$4" | grep -E '_MONO$' | head -n 1)
+           [ -n "$p" ] && printf '%s\n' "$p" ;;
+    *) return 1 ;;
+  esac
+}
+
+apply() {
+  quiet=$1
+  [ -f "$conf" ] || { [ "$quiet" = 1 ] || echo "no rules file ($conf); run: wm-links init" >&2; return 1; }
+  outs=$(mktemp) || return 1; ins=$(mktemp) || { rm -f "$outs"; return 1; }; have=$(mktemp) || { rm -f "$outs" "$ins"; return 1; }
+  pw-link -o 2>/dev/null | sed 's/^[[:space:]]*//' > "$outs"; pw-link -i 2>/dev/null | sed 's/^[[:space:]]*//' > "$ins"
+  pw-link -l 2>/dev/null > "$have"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%%#*}; case "$line" in *"->"*) ;; *) continue ;; esac
+    src=$(trim "${line%%->*}"); dst=$(trim "${line#*->}")
+    [ -n "$src" ] && [ -n "$dst" ] || continue
+    for side in L R; do
+      a=$(port_for "$src" out "$side" "$outs") || a=""
+      b=$(port_for "$dst" in "$side" "$ins") || b=""
+      if [ -z "$a" ] || [ -z "$b" ]; then [ "$quiet" = 1 ] || echo "waiting  $src -> $dst ($side): $([ -z "$a" ] && echo "source not there" || echo "destination not there")"; continue; fi
+      # already linked? pw-link -l prints the output port on its own line followed by "  |-> input port" lines
+      if awk -v a="$a" -v b="$b" '$0==a{f=1;next} f&&/^[[:space:]]*\|->/{l=$0; sub(/^[[:space:]]*\|->[[:space:]]*/,"",l); if(l==b){found=1}} f&&!/^[[:space:]]/{f=0} END{exit !found}' "$have"; then
+        [ "$quiet" = 1 ] || echo "ok       $a -> $b"
+      elif pw-link "$a" "$b" 2>/dev/null; then echo "linked   $a -> $b"
+      else [ "$quiet" = 1 ] || echo "failed   $a -> $b"; fi
+    done
+  done < "$conf"
+  rm -f "$outs" "$ins" "$have"
+}
+
+case "$cmd" in
+  init)
+    if [ -f "$conf" ]; then echo "$conf already exists; left as it is"; exit 0; fi
+    mkdir -p "$(dirname "$conf")"
+    cat > "$conf" <<'R'
+# WhiskerMix link rules. One rule per line: SOURCE -> DESTINATION. Lines starting with # are notes.
+# What plays into the mixer:
+node:whiskermix-computer -> strip:COMPUTER
+node:whiskermix-chat -> strip:DISCORD
+# What other apps can record from the mixer:
+bus:STREAM -> node:whiskermix-stream
+bus:CHAT MIC -> node:whiskermix-mic
+# Bluetooth (remove the # and adjust; see "wm-links list" for the names when the device is connected):
+# bus:PH -> node:bluez_output
+# node:bluez_input -> strip:ART VC
+R
+    echo "wrote $conf" ;;
+  apply) need; apply 0 ;;
+  watch) need; while :; do apply 1; sleep "${WM_LINKS_EVERY:-3}"; done ;;
+  list)  need; echo "Devices and apps that can be a source (node:TEXT on the left of ->):"; pw-link -o 2>/dev/null | sed 's/^[[:space:]]*//; s/:[^:]*$//' | sort -u | sed 's/^/  /'
+         echo "Devices and apps that can be a destination (node:TEXT on the right of ->):"; pw-link -i 2>/dev/null | sed 's/^[[:space:]]*//; s/:[^:]*$//' | sort -u | sed 's/^/  /' ;;
+  *) sed -n 2,13p "$0" >&2; exit 2 ;;
+esac
