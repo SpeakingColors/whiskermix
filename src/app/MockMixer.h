@@ -322,6 +322,7 @@ class MockMixerView : public juce::Component, private juce::Timer {
 public:
     int selectedChannel = 0;
     std::function<void(int)> onSelect;
+    std::function<void(const std::string&)> onRecallSnap;   // recall with routing resize, ports and an undo step (AppView)
     std::function<void(bool)> onTestNoise;   // pink noise on the playing monitor (engine); level matching of the monitors
     std::function<bool()> testNoiseOn;
     void syncNoiseButton() { crNoise.setToggleState(testNoiseOn && testNoiseOn(), juce::dontSendNotification); }
@@ -517,7 +518,7 @@ private:
             for (int hw = 0; hw <= 32; hw += 2) {
                 if (hw > 30 && hw != 32) continue;
                 int bi = -1; for (size_t i = 0; i < bs.size(); ++i) if (bs[i].hwFirst == hw && bs[i].stereo) bi = int(i);
-                sub.addItem(role * 1000 + hw + 1, hwName(hw, true), true, bi >= 0 && bi == holder);
+                sub.addItem(role * 1000 + hw + 1, hwName(hw, true), bi >= 0 || wm::mixer::hwPairFree(mx.state(), hw), bi >= 0 && bi == holder);   // greyed out when a mono strip already uses one of the two channels
             }
             m.addSubMenu(names[role - 1], sub);
         }
@@ -535,6 +536,7 @@ private:
                 int bi = -1;
                 if (software) { for (size_t i = 0; i < b.size(); ++i) if (b[i].hwFirst < 0 && b[i].name == "System out") bi = int(i); }
                 else for (size_t i = 0; i < b.size(); ++i) if (b[i].hwFirst == hw && b[i].stereo) bi = int(i);
+                if (!surround && !software && bi < 0 && !wm::mixer::hwPairFree(mx.state(), hw)) { refreshAll(); return; }   // never two buses on one hardware channel
                 if (surround) { for (size_t i = 0; i < b.size(); ++i) if (b[i].name == wm::mixer::kSurroundNames[0]) bi = int(i); if (bi < 0 && addSurroundOutput) bi = addSurroundOutput(); }
                 else if (bi < 0 && addOutputPair) bi = addOutputPair(software ? -1 : hw);
                 if (bi >= 0) { auto& x = mx.state().buses[size_t(bi)]; x.controlRoom = true; x.crRole = role; x.solo = false; }
@@ -563,7 +565,7 @@ private:
             g.setColour(sel ? juce::Colour(0xff774bf9) : juce::Colour(0xff3a3e45)); g.fillRect(2, 3, 8, 8);
             g.setColour(mx_::ink); g.setFont(mx_::f(9.0f)); g.drawText(owner->snapNames[size_t(r)], 16, 0, w - 18, h, juce::Justification::centredLeft, true);
         }
-        void listBoxItemClicked(int r, const juce::MouseEvent&) override { if (owner && r < int(owner->snapNames.size())) { owner->mx.recall(owner->snapNames[size_t(r)]); owner->refreshAll(); } }
+        void listBoxItemClicked(int r, const juce::MouseEvent&) override { if (owner && r < int(owner->snapNames.size())) { if (owner->onRecallSnap) owner->onRecallSnap(owner->snapNames[size_t(r)]); else { owner->mx.recall(owner->snapNames[size_t(r)]); owner->refreshAll(); } } }
     };
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; wm::engine::AudioEngine& eng;
     MockRow rIn, rPb, rOut, rCr; MockSettings settings; MockFxPanel fxPanel;

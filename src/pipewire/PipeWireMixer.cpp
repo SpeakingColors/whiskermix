@@ -1,6 +1,7 @@
 // PipeWire adapter: exposes the engine as ONE filter node with mono inputs and stereo bus outputs.
 // Written against libpipewire-0.3 pw_filter API. NOT compiled or run yet (no PipeWire headers in the dev sandbox).
 // First build and test on Bazzite: see docs/FIRST_RUN.md.
+#include <cstring>
 #include <pipewire/pipewire.h>
 #include <pipewire/filter.h>
 #include <spa/param/audio/format-utils.h>
@@ -19,8 +20,10 @@ struct PipeWireMixer::Impl {
     pw_filter* filter = nullptr;
     // Fixed capacity: the process callback reads these while the main loop may add ports.
     Port* in[engine::kMaxChannels] = {};
+    Port* inR[engine::kMaxChannels] = {};      // right-side port of each strip (used when the strip is stereo)
     Port* out[engine::kMaxBuses * 2] = {};
     const float* inBuf[engine::kMaxChannels] = {};
+    const float* inBufR[engine::kMaxChannels] = {};
     float* outBuf[engine::kMaxBuses * 2] = {};
     std::atomic<int> nIn{0}, nOut{0};
     std::string pendingName;
@@ -34,19 +37,24 @@ static float gSink[kMaxQuantum];
 static void onProcess(void* ud, spa_io_position* pos) {
     auto* s = static_cast<PipeWireMixer::Impl*>(ud);
     uint32_t n = pos->clock.duration;
-    if (n > uint32_t(kMaxQuantum)) return;
     int ni = s->nIn.load(std::memory_order_acquire), no = s->nOut.load(std::memory_order_acquire);
+    if (n > uint32_t(kMaxQuantum)) {   // a block larger than we prepared for: play silence instead of leaving old data in the buffers
+        for (int o = 0; o < no; ++o) if (auto* b = static_cast<float*>(pw_filter_get_dsp_buffer(s->out[o], n))) std::memset(b, 0, size_t(n) * sizeof(float));
+        return;
+    }
     for (int i = 0; i < ni; ++i) {
         auto* b = static_cast<float*>(pw_filter_get_dsp_buffer(s->in[i], n));
         s->inBuf[i] = b ? b : gSilence;                       // unlinked input = silence
+        auto* r = s->inR[i] ? static_cast<float*>(pw_filter_get_dsp_buffer(s->inR[i], n)) : nullptr;
+        s->inBufR[i] = r ? r : gSilence;                      // a stereo strip with nothing on its right port: silence, never the next strip
     }
-    for (int i = ni; i < int(engine::kMaxChannels); ++i) s->inBuf[i] = gSilence;
+    for (int i = ni; i < int(engine::kMaxChannels); ++i) { s->inBuf[i] = gSilence; s->inBufR[i] = gSilence; }
     for (int o = 0; o < no; ++o) {
         auto* b = static_cast<float*>(pw_filter_get_dsp_buffer(s->out[o], n));
         s->outBuf[o] = b ? b : gSink;
     }
     for (int o = no; o < int(engine::kMaxBuses) * 2; ++o) s->outBuf[o] = gSink;
-    s->eng->process(s->inBuf, s->outBuf, int(n));
+    s->eng->processStereo(s->inBuf, s->inBufR, s->outBuf, int(n));
 }
 
 static const pw_filter_events kEvents = []{
@@ -60,7 +68,8 @@ static Port* addPort(PipeWireMixer::Impl* d, enum spa_direction dir, const std::
 static void addInputNow(PipeWireMixer::Impl* d, const std::string& name) {
     int i = d->nIn.load();
     if (i >= int(engine::kMaxChannels)) return;
-    d->in[i] = addPort(d, PW_DIRECTION_INPUT, name, "UNKNOWN");
+    d->in[i] = addPort(d, PW_DIRECTION_INPUT, name, "UNKNOWN");            // left side, or the whole signal of a mono strip (same name as before)
+    d->inR[i] = addPort(d, PW_DIRECTION_INPUT, name + " R", "UNKNOWN");    // right side, used when the strip is stereo
     d->nIn.store(i + 1, std::memory_order_release);
 }
 static void addBusNow(PipeWireMixer::Impl* d, const std::string& name) {

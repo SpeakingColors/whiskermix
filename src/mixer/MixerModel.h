@@ -183,6 +183,17 @@ template <class S> inline int fxReturnIndex(const S& st) {
     return st.buses.size() > 1 ? int(st.buses.size()) - 1 : -1;
 }
 
+// True when the hardware output pair hw, hw+1 can get a new stereo bus: no existing bus already uses either channel (a mono bus on one of
+// them, or a stereo bus that overlaps). Two buses on one hardware channel would overwrite each other's level forever.
+template <class S> inline bool hwPairFree(const S& st, int hw) {
+    for (const auto& b : st.buses) {
+        if (b.hwFirst < 0) continue;
+        const int lo = b.hwFirst, hi = b.hwFirst + (b.stereo ? 1 : 0);
+        if (lo <= hw + 1 && hi >= hw) return false;
+    }
+    return true;
+}
+
 // ---- Monitor outputs (speaker sets A, B, C, ...) ----------------------------------------------------------
 // Any number of control room buses can be monitor outputs, and which bus is which is the user's choice (Assign menu).
 // Roles: 1 = Main out (A), 2 = Main out B (B), 8 and up = C, D, E, ... Phones are 3..6 and Cue is 7, never monitors.

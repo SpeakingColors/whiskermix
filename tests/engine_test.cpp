@@ -267,6 +267,19 @@ int main() {
         mixer::State back; CHECK(mixer::fromJson(mixer::toJson(m9.state()), back) && mixer::fxReturnIndex(back) == 1);
         mixer::Mixer one(1, 1); CHECK(mixer::fxReturnIndex(one.state()) == -1);
     }
+    {   // own left and right inputs per strip: a stereo strip never takes the next strip as its right side, and that next strip still plays
+        mixer::Mixer mA(2, 1); mixer::RoutingMatrix rA(2, 1);
+        mA.state().channels[0].stereoLinked = true; rA.set(0, 0, 0.0f); rA.set(1, 0, 0.0f);
+        mA.state().channels[0].gainDb = -120.0f;                               // the stereo strip is down
+        engine::AudioEngine eA(mA, rA); eA.prepare(256);
+        std::vector<float> l0(256, 0.0f), r0(256, 0.0f), l1(256, 0.5f), sil(256, 0.0f), oL(256), oR(256);
+        const float* inL[2] = {l0.data(), l1.data()}; const float* inRr[2] = {r0.data(), sil.data()}; float* op[2] = {oL.data(), oR.data()};
+        eA.sync(); for (int i = 0; i < 60; ++i) eA.processStereo(inL, inRr, op, 256);
+        CHECK(std::fabs(oL[255]) > 0.1f && std::fabs(oR[255]) > 0.1f);         // the mono strip after it is heard on both sides
+        mA.state().channels[0].gainDb = 0.0f; mA.state().channels[1].gainDb = -120.0f; std::fill(r0.begin(), r0.end(), 0.25f);
+        eA.sync(); for (int i = 0; i < 60; ++i) eA.processStereo(inL, inRr, op, 256);
+        CHECK(std::fabs(oL[255]) < 1e-3f && std::fabs(oR[255]) > 0.05f);       // the stereo strip's right side comes from its own right input
+    }
     if (!fails) std::puts("engine_test: all passed");
     return fails ? 1 : 0;
 }
