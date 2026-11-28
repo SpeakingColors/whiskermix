@@ -26,6 +26,7 @@ struct PipeWireMixer::Impl {
     const float* inBufR[engine::kMaxChannels] = {};
     float* outBuf[engine::kMaxBuses * 2] = {};
     std::atomic<int> nIn{0}, nOut{0};
+    std::atomic<bool> connected{false};   // true only after the filter is connected to PipeWire; ports can be added only then
     std::string pendingName;
     bool pendingIsBus = false;
 };
@@ -96,7 +97,9 @@ bool PipeWireMixer::start(engine::AudioEngine& eng, const std::vector<std::strin
     if (!d_->filter) return false;
     for (auto& n : inNames) addInputNow(d_, n);
     for (auto& n : busNames) addBusNow(d_, n);
-    return pw_filter_connect(d_->filter, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) >= 0;
+    const bool ok = pw_filter_connect(d_->filter, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) >= 0;
+    d_->connected.store(ok);
+    return ok;
 }
 
 // Add a port while running. Must run on the PipeWire main loop thread, so it is queued with pw_loop_invoke.
@@ -106,12 +109,12 @@ static int invokeAdd(spa_loop*, bool, uint32_t, const void*, size_t, void* ud) {
     return 0;
 }
 void PipeWireMixer::addInput(const std::string& name) {
-    if (!d_->loop) return;
+    if (!d_->loop || !d_->filter || !d_->connected.load()) return;   // no PipeWire connection: nothing to add a port to (adding one would crash)
     d_->pendingName = name; d_->pendingIsBus = false;
     pw_loop_invoke(pw_main_loop_get_loop(d_->loop), invokeAdd, 0, nullptr, 0, true, d_);
 }
 void PipeWireMixer::addBus(const std::string& name) {
-    if (!d_->loop) return;
+    if (!d_->loop || !d_->filter || !d_->connected.load()) return;   // no PipeWire connection: nothing to add a port to (adding one would crash)
     d_->pendingName = name; d_->pendingIsBus = true;
     pw_loop_invoke(pw_main_loop_get_loop(d_->loop), invokeAdd, 0, nullptr, 0, true, d_);
 }
@@ -119,6 +122,7 @@ void PipeWireMixer::addBus(const std::string& name) {
 void PipeWireMixer::run() { pw_main_loop_run(d_->loop); }          // blocks; call from a worker thread
 void PipeWireMixer::quit() { if (d_->loop) pw_main_loop_quit(d_->loop); }
 void PipeWireMixer::stop() {
+    d_->connected.store(false);
     if (d_->filter) { pw_filter_destroy(d_->filter); d_->filter = nullptr; }
     if (d_->loop) { pw_main_loop_destroy(d_->loop); d_->loop = nullptr; }
 }

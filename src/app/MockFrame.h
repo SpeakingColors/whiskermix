@@ -3,6 +3,7 @@
 // window scales with the aspect kept; a click on a wood cheek or the 100% button returns to 100%.
 // Numbers come from the mockup page measured in a browser (tools/mockup_measure.py).
 #pragma once
+#include "BinaryData.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "AppView.h"
 #include "MockKit.h"
@@ -81,13 +82,24 @@ public:
     }
     juce::MouseCursor getMouseCursor() override { return juce::MouseCursor::NormalCursor; }
 private:
+    // Wood cheeks: the walnut images shared with cat-ui (one image per side, stretched to the cheek, thin dark edge). The outer corners are rounded.
+    static const juce::Image& woodImage(bool left) {
+        static const juce::Image l = juce::ImageFileFormat::loadFrom(BinaryData::woodleft_jpg, size_t(BinaryData::woodleft_jpgSize));
+        static const juce::Image r = juce::ImageFileFormat::loadFrom(BinaryData::woodright_jpg, size_t(BinaryData::woodright_jpgSize));
+        return left ? l : r;
+    }
     static void wood(juce::Graphics& g, int x, bool left) {
         juce::Path clip; clip.addRoundedRectangle(float(x), 0.0f, float(mock::kCheek), float(mock::kH), 6.0f, 6.0f, left, !left, left, !left);
         juce::Graphics::ScopedSaveState s(g); g.reduceClipRegion(clip);
-        static const juce::uint32 col[4] = {0xff5b3a22, 0xff6e4729, 0xff4e3120, 0xff77502f}; static const int len[4] = {3, 4, 2, 5};
-        for (int px = 0, k = 0; px < mock::kCheek + 14; ) { g.setColour(juce::Colour(col[k])); g.fillRect(x + px, 0, len[k], mock::kH); px += len[k]; k = (k + 1) % 4; }
-        juce::ColourGradient sh(juce::Colours::black.withAlpha(0.6f), left ? float(x + mock::kCheek) : float(x), 0, juce::Colours::transparentBlack, left ? float(x + mock::kCheek - 8) : float(x + 8), 0, false);
-        g.setGradientFill(sh); g.fillRect(x, 0, mock::kCheek, mock::kH);
+        const juce::Rectangle<int> r(x, 0, mock::kCheek, mock::kH);
+        const auto& img = woodImage(left);
+        if (img.isValid()) g.drawImage(img, r.toFloat(), juce::RectanglePlacement::stretchToFit);
+        else {   // the images could not be read: plain walnut colours
+            juce::ColourGradient cg(juce::Colour(0xff3d2210), float(x), 0.0f, juce::Colour(0xff3d2210), float(x + mock::kCheek), 0.0f, false);
+            cg.addColour(0.4, juce::Colour(0xff7b4a26)); cg.addColour(0.75, juce::Colour(0xff5a3419));
+            g.setGradientFill(cg); g.fillRect(r);
+        }
+        g.setColour(juce::Colours::black.withAlpha(0.6f)); g.strokePath(clip, juce::PathStrokeType(2.0f));   // 1 px inside the clip
     }
     AppView& app; int page = 0, pct = 100; int tabW[5] = {};
     juce::OwnedArray<MockButton> tabsBtn, quick; MockButton sizeB, infoB, gearB, wsB, saveB, loadB, undoB, redoB;

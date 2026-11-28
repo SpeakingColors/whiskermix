@@ -4,7 +4,8 @@ WhiskerMix for Linux
    (add --yes to accept the optional steps without questions)
    It copies the app to ~/.local/opt/whiskermix, the Shimmer plugins (VST3) to ~/.vst3 and the wm-* tools to ~/.local/bin,
    adds a menu entry, and installs the Digiface USB rule (asks for sudo once) so the app can reach the interface without root.
-   Optional steps it asks about: a rule so the key listener can read media keys (volume, mute), and fixing PipeWire at 48 kHz.
+   Optional steps it asks about: a rule so the key listener can read media keys (volume, mute), fixing PipeWire at 48 kHz,
+   and the virtual devices for streaming and calls (WhiskerMix Stream, Mic, Computer, Chat) with the service that keeps them linked.
    At the end it checks the audio system and switches the Digiface to the "Pro Audio" profile if it is plugged in.
 2. Unplug and replug the Digiface USB, run  wm-doctor --fix  once more, then start "WhiskerMix" from your menu.
    wm-doctor checks everything (USB rule, access to the Digiface, kernel driver, clock, PipeWire, key access) and
@@ -14,7 +15,7 @@ Audio system: WhiskerMix uses PipeWire (default on Bazzite, Fedora, Ubuntu 24.04
 JACK apps, so there is nothing to configure for them; wm-setup-audio --check reports whether both are present.
 Also needs libusb-1.0 (installed on most systems).
 
-Tools: wm-doctor (check and repair), wm-setup-audio (audio check and Pro Audio profile), wm-monitor (monitor keys), wm-hdmi (HDMI links, stereo or 5.1),
+Tools: wm-doctor (check and repair), wm-links (links for streaming, calls and Bluetooth), wm-setup-audio (audio check and Pro Audio profile), wm-monitor (monitor keys), wm-hdmi (HDMI links, stereo or 5.1),
 wm-digiface-clock (clock source and output format), wm-hw-routing.sh and wm-diagnose.sh (read-only reports).
 Manual: WhiskerMix-manual.pdf. Uninstall: sh uninstall.sh. A Flatpak manifest is in packaging/flatpak (built in CI; the USB rule still has to be installed on the host once).
 The installer and tools were tested with stand-in commands, not yet on a real Bazzite system with the hardware.

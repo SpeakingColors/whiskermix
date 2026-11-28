@@ -45,3 +45,7 @@ Ferrofish: the SysEx protocol is not documented but not restricted, and Ferrofis
 - [x] Flatpak manifest with a CI build job (not yet run with the hardware).
 - [x] Independent code review: state file hardening, engine safety, stereo strips on Linux, Digiface write failures, and more (see git log).
 - [ ] Per-monitor trim; Pulse 16 backend, MIDI hub and plugins were not part of the review.
+- [x] Streaming, calls and Bluetooth: virtual devices (Stream, Mic, Computer, Chat), DISCORD strip, STREAM and CHAT MIC outputs, `wm-links` rules with a user service. Stand-in tests only.
+- [x] Walnut wood cheeks (same images as cat-ui) in the app and the standalone mockup; A, B, C monitor buttons in the control room.
+- [ ] The app screens are not pixel-identical to the standalone mockup (the mockup has an FX tab, Recall, Talkback, Ext. input, Mute FX and "Main fed by" in the control room, and a different sidebar style). Port or retire those parts.
+

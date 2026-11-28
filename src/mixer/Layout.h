@@ -42,7 +42,7 @@ inline std::vector<StripDef> studioLayout() {
         {"FX 3D", R::HardwareInput, true, Grey, off, "🌀", 12},
         {"PREAMP", R::HardwareInput, false, Red, off, "🎤", 14},
         {"ART VC", R::HardwareInput, false, Orange, off, "🎙️", 15},
-        // software playback (9 strips)
+        // software playback (10 strips)
         {"COMPUTER", R::SoftwarePlayback, true, Grey, 0.0f, "🖥", 0},
         {"BROWSER", R::SoftwarePlayback, true, Grey, 0.0f, "🌐", 2},
         {"ADAT 5/6", R::SoftwarePlayback, true, Grey, off, "", 4},
@@ -52,7 +52,8 @@ inline std::vector<StripDef> studioLayout() {
         {"ADAT 13/14", R::SoftwarePlayback, true, Grey, off, "", 12},
         {"ADAT 15/16", R::SoftwarePlayback, true, Grey, off, "", 14},
         {"PH", R::SoftwarePlayback, true, Grey, off, "🎧", 32},
-        // hardware outputs (8 strips)
+        {"DISCORD", R::SoftwarePlayback, true, Grey, 0.0f, "💬", -1},   // software only (no Digiface channel): what the "WhiskerMix Chat" device plays, see docs (Streaming and chat)
+        // outputs (10 strips: 8 on the Digiface, 2 software)
         {"ADAT 5/6", R::HardwareOutput, true, Grey, 0.0f, "", 4},
         {"ADAT 7/8", R::HardwareOutput, true, Grey, 0.0f, "", 6},
         {"EXCITER", R::HardwareOutput, true, Purple, 0.0f, "✨", 8},
@@ -60,6 +61,10 @@ inline std::vector<StripDef> studioLayout() {
         {"FX 3D", R::HardwareOutput, true, Grey, 0.0f, "🌀", 12},
         {"INSERT", R::HardwareOutput, false, Red, 0.0f, "", 14},
         {"PREAMP", R::HardwareOutput, false, Orange, 0.0f, "🎤", 15},
+        // software outputs (no Digiface channel): they feed the "WhiskerMix Stream" and "WhiskerMix Mic" devices other apps can record from.
+        // Nothing is routed to them at first. They sit before PH so that PH stays the last output (the FX return).
+        {"STREAM", R::HardwareOutput, true, Grey, 0.0f, "📡", -1},
+        {"CHAT MIC", R::HardwareOutput, true, Grey, 0.0f, "🎙️", -1},
         {"PH", R::HardwareOutput, true, Grey, -10.0f, "🎧", 32},
         // control room (2 strips): Main is bus 0 (the mix every strip plays to), iLoud Micro is Speaker B (bus 1)
         {"Main", R::ControlRoom, true, Grey, -42.1f, "🔊", 0},

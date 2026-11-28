@@ -1,6 +1,6 @@
 #!/bin/sh
 # WhiskerMix installer (Linux, per user). Usage: sh install.sh [--yes]
-#   --yes  answer yes to the optional steps (48 kHz PipeWire setting, media-key rule) without asking
+#   --yes  answer yes to the optional steps (48 kHz PipeWire setting, media-key rule, virtual devices) without asking
 # What it does: copies the app to ~/.local/opt/whiskermix, the Shimmer plugins to ~/.vst3, the wm-* tools to ~/.local/bin,
 # adds a menu entry, installs the Digiface USB rule (sudo once), and then checks the audio system (PipeWire, which also
 # serves PulseAudio and JACK apps) and switches the Digiface to the Pro Audio profile if it is plugged in.
@@ -43,6 +43,17 @@ context.properties = {
 }
 P
   systemctl --user restart pipewire pipewire-pulse wireplumber 2>/dev/null || echo "Note: could not restart PipeWire; log out and in again to apply the 48 kHz setting."
+fi
+if [ -f "$here/pipewire/20-whiskermix-devices.conf" ] && ask "Add the WhiskerMix virtual devices (Stream and Mic for other apps to record, Computer and Chat for apps to play to) and keep them linked? Audio restarts for a moment."; then
+  mkdir -p "$HOME/.config/pipewire/pipewire.conf.d" "$HOME/.config/systemd/user"
+  cp "$here/pipewire/20-whiskermix-devices.conf" "$HOME/.config/pipewire/pipewire.conf.d/"
+  [ -x "$bin/wm-links" ] && "$bin/wm-links" init
+  if [ -f "$here/systemd/whiskermix-links.service" ]; then
+    cp "$here/systemd/whiskermix-links.service" "$HOME/.config/systemd/user/"
+    systemctl --user daemon-reload 2>/dev/null || true
+    systemctl --user restart pipewire pipewire-pulse wireplumber 2>/dev/null || echo "Note: could not restart PipeWire; log out and in again to get the virtual devices."
+    systemctl --user enable --now whiskermix-links.service 2>/dev/null || echo "Note: could not start the link service; run: wm-links watch"
+  fi
 fi
 if [ -x "$bin/wm-doctor" ]; then "$bin/wm-doctor" --fix || true; elif [ -x "$bin/wm-setup-audio" ]; then "$bin/wm-setup-audio" || true; fi
 echo "Done. Replug the Digiface, run wm-doctor --fix once more, then start WhiskerMix from your menu."

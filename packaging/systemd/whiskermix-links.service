@@ -1,0 +1,11 @@
+[Unit]
+Description=WhiskerMix links (keeps the virtual devices, Bluetooth and other devices connected to the mixer)
+After=pipewire.service wireplumber.service
+
+[Service]
+ExecStart=%h/.local/bin/wm-links watch
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target
