@@ -23,6 +23,12 @@ int main() {
     auto b = planClock(ClockMaster::Pulse, 96000);
     CHECK(b.ok && b.pulseClock == wm::pulse16::Clock::Master && b.sendPulseRate && b.pulseRate == wm::pulse16::Rate::k96);
     CHECK(!planClock(ClockMaster::Pulse, 64000).ok && !planClock(ClockMaster::Digiface, 32000).ok);
+    CHECK(a.digifaceSyncSource == 0 && b.digifaceSyncSource == 1);                                   // Pulse leads: the Digiface follows input 1 by default
+    CHECK(planClock(ClockMaster::Pulse, 48000, 3).digifaceSyncSource == 3 && !planClock(ClockMaster::Pulse, 48000, 0).ok && !planClock(ClockMaster::Pulse, 48000, 5).ok);
+    CHECK(digifaceSyncCommand("Digiface", 0) == "amixer -c 'Digiface' cset name='Sync Source' 0" && digifaceSyncCommand("2", 4) == "amixer -c '2' cset name='Sync Source' 4");
+    CHECK(digifaceSyncCommand("2", 5).empty() && digifaceSyncCommand("2", -1).empty() && digifaceSyncCommand("", 1).empty());
+    CHECK(digifaceFormatCommand("2", 1, false) == "amixer -c '2' cset name='Output 1 Format' 0" && digifaceFormatCommand("2", 4, true) == "amixer -c '2' cset name='Output 4 Format' 1" && digifaceFormatCommand("2", 5, true).empty());
+    CHECK(digifaceSyncCommand("a'b", 1) == "amixer -c 'a'\\''b' cset name='Sync Source' 1");       // a card name cannot break out of the quotes
     CHECK(masterFromOpt(0) == ClockMaster::Digiface && masterFromOpt(1) == ClockMaster::Pulse);
     CHECK(rateFromOpt(96000.0f) == 96000 && rateFromOpt(1234.0f) == 48000 && rateFromOpt(-5.0f, 44100) == 44100);
     // links

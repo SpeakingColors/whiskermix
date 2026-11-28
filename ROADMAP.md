@@ -36,4 +36,8 @@ Standalone studio hub: TotalMix-style mixer for the RME Digiface USB, MIDI hub, 
 Ferrofish: the SysEx protocol is not documented but not restricted, and Ferrofish is fine with a Linux control panel.
 - [x] Monitor outputs A, B, C, ... (customizable list, one plays at a time, Digiface hardware writes, software System out for HDMI). Core tested; app screens not built here; untested on hardware.
 - [x] Key control for the monitors: command pipe plus `tools/wm-monitor`, bind keys in the desktop (tested without the app screens; not built or run here).
-- [ ] Per-monitor level trim and calibration (a pink-noise helper to match the monitors once).
+- [x] Pink-noise helper to match the monitor levels (engine test signal, five minute limit, noise button).
+- [x] 5.1 System out for the HDMI output (three stereo buses that follow one monitor) and `tools/wm-hdmi`.
+- [x] Key listener with a key map file (works in Gaming Mode too; simulated events only).
+- [x] `tools/wm-digiface-clock` (Sync Source, output format) from the kernel's ALSA controls; not yet called from Settings.
+- [ ] Call the clock tool from the Settings page; per-monitor trim.

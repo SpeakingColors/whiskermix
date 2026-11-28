@@ -1,0 +1,36 @@
+#!/bin/sh
+# Sets or shows the clock of an RME Digiface USB through the ALSA controls the Linux kernel driver provides
+# ("Sync Source", "Output N Format", "Current Sync Source", "System Rate", "Current Rate", "Input N Sync").
+# Usage: wm-digiface-clock status
+#        wm-digiface-clock internal              the Digiface is clock master
+#        wm-digiface-clock input N               follow optical input N (1 to 4), for example the Ferrofish as master
+#        wm-digiface-clock format N adat|spdif   optical output N (1 to 4) sends ADAT or S/PDIF
+# Add --card X (card number or id) to pick the card; otherwise the first card with "Digiface" in /proc/asound/cards is used.
+# The control names come from the kernel patch for this device; they were not run on a real Digiface from this script yet.
+set -u
+card=""; args=""
+while [ $# -gt 0 ]; do case "$1" in --card) shift; card="${1:-}" ;; *) args="$args $1" ;; esac; shift || break; done
+set -- $args
+cmd="${1:-}"
+command -v amixer >/dev/null 2>&1 || { echo "amixer not found (alsa-utils)" >&2; exit 1; }
+if [ -z "$card" ]; then
+  cards="${WM_PROC_CARDS:-/proc/asound/cards}"
+  card=$(sed -n 's/^[[:space:]]*\([0-9][0-9]*\)[[:space:]].*[Dd][Ii][Gg][Ii][Ff][Aa][Cc][Ee].*/\1/p' "$cards" 2>/dev/null | head -n 1)
+  [ -n "$card" ] || { echo "No Digiface USB found in $cards. Is it plugged in, and is your kernel new enough? The Digiface driver patch dates from 2024." >&2; exit 1; }
+fi
+set_ctl() { amixer -c "$card" cset name="$1" "$2" >/dev/null || { echo "could not set '$1' (does this kernel have the Digiface mixer controls?)" >&2; exit 1; }; echo "set '$1' = $3"; }
+case "$cmd" in
+  status)
+    for n in "Sync Source" "Current Sync Source" "System Rate" "Current Rate" "Input 1 Sync" "Input 2 Sync" "Input 3 Sync" "Input 4 Sync" "Output 1 Format" "Output 2 Format" "Output 3 Format" "Output 4 Format"; do
+      v=$(amixer -c "$card" cget name="$n" 2>/dev/null | sed -n 's/^[[:space:]]*: values=//p' | head -n 1)
+      printf '%-20s %s\n' "$n" "${v:-(not available)}"
+    done
+    echo "(values are the control's index; Sync Source: 0 Internal, 1 to 4 Input 1 to 4; Output Format: 0 ADAT, 1 S/PDIF)" ;;
+  internal) set_ctl "Sync Source" 0 Internal ;;
+  input)
+    case "${2:-}" in 1|2|3|4) set_ctl "Sync Source" "$2" "Input $2" ;; *) echo "usage: wm-digiface-clock input 1|2|3|4" >&2; exit 2 ;; esac ;;
+  format)
+    case "${2:-}" in 1|2|3|4) ;; *) echo "usage: wm-digiface-clock format 1|2|3|4 adat|spdif" >&2; exit 2 ;; esac
+    case "${3:-}" in adat) set_ctl "Output $2 Format" 0 ADAT ;; spdif) set_ctl "Output $2 Format" 1 "S/PDIF" ;; *) echo "usage: wm-digiface-clock format 1|2|3|4 adat|spdif" >&2; exit 2 ;; esac ;;
+  *) sed -n 2,10p "$0" >&2; exit 2 ;;
+esac
