@@ -229,7 +229,7 @@ template <class S> inline int stepMonitor(S& st, int dir) {
     return k;
 }
 // Commands for the selected monitor, meant for keyboard media keys and other controllers.
-enum class MonitorCmd { Next, Prev, SelectA, SelectB, SelectC, SelectD, VolumeUp, VolumeDown, MuteToggle, DimToggle };
+enum class MonitorCmd { Next, Prev, SelectA, SelectB, SelectC, SelectD, VolumeUp, VolumeDown, MuteToggle, DimToggle, LinkToggle };
 // Applies one command. volumeStepDb is used by VolumeUp/VolumeDown. Volume stays between -120 and 0 dB. Returns true when something changed.
 template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volumeStepDb = 2.0f) {
     const auto v = monitorBuses(st);
@@ -253,6 +253,7 @@ template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volume
         }
         case MonitorCmd::MuteToggle: sel.mute = !sel.mute; return true;
         case MonitorCmd::DimToggle: sel.dim = !sel.dim; return true;
+        case MonitorCmd::LinkToggle: { bool all = true; for (int i : v) all = all && st.buses[size_t(i)].link; for (int i : v) st.buses[size_t(i)].link = !all; return true; }
     }
     return false;
 }

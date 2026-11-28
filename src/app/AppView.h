@@ -16,6 +16,8 @@
 #include "../mixer/MidiHub.h"
 #include "../mixer/Settings.h"
 #include "../mixer/UndoStack.h"
+#include "../mixer/MonitorControl.h"
+#include "ControlFifo.h"
 #include "../mixer/StateJson.h"
 
 namespace wmui {
@@ -264,6 +266,10 @@ private:
     void apply(const wm::mixer::Workspace& w) { mx.state() = w.state; rt = w.routing; last = sig(); mixerView.refreshAll(); settingsView.rebuild(); reverb.refresh(); syncFx(); fxPage.repaint(); }
     void timerCallback() override {
         eng.sync();   // hand the latest edits to the audio thread
+        for (const auto& line : control.poll()) {   // commands from tools/wm-monitor (keyboard shortcuts): monitor select, volume, mute, dim, link
+            wm::mixer::ParsedMonitorCmd pc;
+            if (wm::mixer::parseMonitorCmd(line, pc) && wm::mixer::applyMonitorCmd(mx.state(), pc.cmd, pc.stepDb)) { eng.sync(); mixerView.refreshAll(); }
+        }
         if (++ticks >= 1800) { ticks = 0; if (wm::mixer::settings().autosave) autosave(); }
         if (ticks % 15 == 0) settingsView.repaint();
         if (ticks % 15 == 0 && digifaceStatus) { auto t = juce::String(digifaceStatus()); if (t != dfLabel.getText()) dfLabel.setText(t, juce::dontSendNotification); }
@@ -341,6 +347,7 @@ private:
             wm::mixer::State s = mx.state(); wm::mixer::RoutingMatrix keep = rt;
             if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) { undo.push(current()); apply({s, rt}); if (onWorkspaceLoaded) onWorkspaceLoaded(); } });
     }
+    wmctl::ControlFifo control;   // command pipe for keyboard shortcuts (see docs/MANUAL.md, Monitor outputs)
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; MockMixerView mixerView; MockRoutingView routing; ReverbView reverb; wm::engine::AudioEngine& eng;
     wm::mixer::MidiHub hub; MidiView midi; PulseView pulse; PulseHost pulseHost{pulse, pulseVp}; juce::Viewport pulseVp; SettingsView settingsView; std::unique_ptr<juce::TooltipWindow> tipWin; int ticks = 0;
     juce::TabbedComponent tabs{juce::TabbedButtonBar::TabsAtTop};
