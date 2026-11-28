@@ -1,5 +1,7 @@
 #!/bin/sh
 rm -rf "$HOME/.local/opt/whiskermix" "$HOME/.vst3/ShimmerDelay.vst3" "$HOME/.vst3/ShimmerReverb.vst3" \
   "$HOME/.local/share/applications/whiskermix.desktop" "$HOME/.local/share/icons/whiskermix.svg"
-sudo rm -f /etc/udev/rules.d/70-whiskermix-digiface.rules
-echo "WhiskerMix removed."
+for t in wm-monitor wm-hdmi wm-digiface-clock wm-setup-audio wm-hw-routing.sh wm-diagnose.sh; do rm -f "$HOME/.local/bin/$t"; done
+rm -f "$HOME/.config/pipewire/pipewire.conf.d/10-whiskermix-rate.conf"
+sudo rm -f /etc/udev/rules.d/70-whiskermix-digiface.rules /etc/udev/rules.d/71-whiskermix-mediakeys.rules
+echo "WhiskerMix removed. Your settings in ~/.config/whiskermix were kept."

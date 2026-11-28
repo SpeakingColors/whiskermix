@@ -1,0 +1,41 @@
+#!/bin/sh
+# Checks the audio system for WhiskerMix and switches the Digiface USB to the PipeWire "Pro Audio" profile, so every
+# channel is its own port. Usage: wm-setup-audio [--check]    (--check only reports, changes nothing)
+# PipeWire already provides the PulseAudio and JACK interfaces on Bazzite, Fedora and most current systems; this
+# script reports whether they are there, it does not install or configure them.
+set -u
+check=0; [ "${1:-}" = "--check" ] && check=1
+ok() { echo "  ok: $1"; }; note() { echo "  note: $1"; }
+echo "Audio system:"
+if command -v pw-cli >/dev/null 2>&1 && pw-cli info 0 >/dev/null 2>&1; then ok "PipeWire is running"; else note "PipeWire is not running or pw-cli is missing; WhiskerMix needs PipeWire"; fi
+if command -v pactl >/dev/null 2>&1 && pactl info 2>/dev/null | grep -qi "pipewire"; then ok "PulseAudio apps are served by PipeWire"; else note "PulseAudio interface on PipeWire not confirmed (pactl missing or another server)"; fi
+if command -v pw-jack >/dev/null 2>&1; then ok "JACK apps are served by PipeWire (pw-jack found)"; else note "pw-jack not found; JACK apps may need the pipewire-jack package"; fi
+command -v pw-dump >/dev/null 2>&1 && command -v wpctl >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || { note "pw-dump, wpctl or python3 missing: set the Digiface profile to Pro Audio by hand in your sound settings"; exit 0; }
+echo "Digiface USB:"
+found=$(pw-dump 2>/dev/null | python3 -I -c '
+import json, sys
+try: data = json.load(sys.stdin)
+except Exception: sys.exit(0)
+for o in data:
+    if not isinstance(o, dict) or o.get("type") != "PipeWire:Interface:Device": continue
+    info = o.get("info") or {}; props = info.get("props") or {}
+    text = " ".join(str(props.get(k, "")) for k in ("device.name", "device.description", "device.nick", "api.alsa.card.name", "device.product.name"))
+    if "digiface" not in text.lower(): continue
+    params = info.get("params") or {}
+    pro = [p.get("index") for p in params.get("EnumProfile", []) if isinstance(p, dict) and p.get("name") == "pro-audio"]
+    cur = [p.get("name") for p in params.get("Profile", []) if isinstance(p, dict)]
+    if not isinstance(o.get("id"), int) or not pro or not isinstance(pro[0], int): print("NOPRO", o.get("id"), "-", (cur or ["?"])[0]); continue
+    print("DEV", o["id"], pro[0], (cur or ["?"])[0])
+')
+[ -n "$found" ] || { note "no Digiface USB found by PipeWire (plug it in, then run wm-setup-audio again)"; exit 0; }
+printf '%s\n' "$found" | while read -r kind id idx cur; do
+  case "$kind" in
+    NOPRO) note "device $id has no Pro Audio profile (current: $cur)" ;;
+    DEV)
+      if [ "$cur" = "pro-audio" ]; then ok "device $id already uses the Pro Audio profile"
+      elif [ "$check" = 1 ]; then note "device $id uses '$cur'; run wm-setup-audio without --check to switch it to Pro Audio"
+      else case "$id$idx" in *[!0-9]*) note "unexpected device id"; continue ;; esac
+        if wpctl set-profile "$id" "$idx"; then ok "device $id switched to the Pro Audio profile"; else note "could not switch device $id (wpctl set-profile $id $idx failed)"; fi
+      fi ;;
+  esac
+done
