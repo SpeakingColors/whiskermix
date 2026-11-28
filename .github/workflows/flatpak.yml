@@ -1,0 +1,29 @@
+name: flatpak
+# Builds the Flatpak from packaging/flatpak and keeps the bundle as a build artifact. Build check only: nothing is published.
+on:
+  push:
+    branches: [main]
+    paths: ['src/**', 'CMakeLists.txt', 'packaging/flatpak/**', 'assets/**', '.github/workflows/flatpak.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      options: --privileged
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build
+        run: |
+          set -o pipefail
+          flatpak-builder --repo=repo --disable-rofiles-fuse --force-clean build-dir packaging/flatpak/io.github.speakingcolors.WhiskerMix.yml 2>&1 | tail -n 200
+          flatpak build-bundle repo WhiskerMix.flatpak io.github.speakingcolors.WhiskerMix
+          ls -l WhiskerMix.flatpak
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: WhiskerMix-flatpak
+          path: WhiskerMix.flatpak
+          retention-days: 14

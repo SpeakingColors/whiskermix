@@ -1,30 +1,53 @@
-# Draft Flatpak manifest. Untested. JUCE is fetched as a source so the build works offline.
+# Flatpak manifest for WhiskerMix. Built in CI (.github/workflows/flatpak.yml); not yet run on a real system with the hardware.
+# Build by hand:  flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.speakingcolors.WhiskerMix.yml
+#
+# What the sandbox is given, and why:
+#   x11 + ipc      the window (JUCE draws through X11; on Wayland this is XWayland)
+#   device=all     the Digiface over USB (mixer writes), its ALSA controls (clock), and /dev/input for the key listener
+#   pipewire-0     audio
+#   wireplumber    the channel-name rules WhiskerMix writes
+#   xdg-run/whiskermix   the command pipe that tools/wm-monitor on the host writes to
+# The Digiface USB rule (packaging/udev/70-whiskermix-digiface.rules) still has to be installed on the host once: a Flatpak
+# cannot install udev rules.
 app-id: io.github.speakingcolors.WhiskerMix
 runtime: org.freedesktop.Platform
 runtime-version: '24.08'
 sdk: org.freedesktop.Sdk
 command: WhiskerMix
 finish-args:
-  - --socket=wayland
-  - --socket=fallback-x11
-  - --device=dri
-  - --device=all            # raw USB for the Digiface (libusb)
+  - --socket=x11
+  - --share=ipc
+  - --device=all
   - --filesystem=xdg-run/pipewire-0
-  - --filesystem=xdg-config/wireplumber:create   # name-sync rules
+  - --filesystem=xdg-config/wireplumber:create
+  - --filesystem=xdg-run/whiskermix:create
 modules:
   - name: libusb
     buildsystem: autotools
+    config-opts:
+      - --disable-static
     sources:
-      - type: archive
-        url: https://github.com/libusb/libusb/releases/download/v1.0.27/libusb-1.0.27.tar.bz2
-        sha256: FILL_ME   # verify before first build
+      - type: git
+        url: https://github.com/libusb/libusb.git
+        tag: v1.0.27
   - name: whiskermix
     buildsystem: cmake-ninja
-    config-opts: [-DWM_BUILD_APP=ON]
+    builddir: true
+    no-make-install: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=Release
+      - -DWM_BUILD_APP=ON
+    post-install:
+      - install -Dm755 WhiskerMix_artefacts/*/WhiskerMix /app/bin/WhiskerMix
+      - install -Dm644 ../packaging/flatpak/io.github.speakingcolors.WhiskerMix.desktop /app/share/applications/io.github.speakingcolors.WhiskerMix.desktop
+      - install -Dm644 ../packaging/flatpak/io.github.speakingcolors.WhiskerMix.metainfo.xml /app/share/metainfo/io.github.speakingcolors.WhiskerMix.metainfo.xml
+      - install -Dm644 ../assets/whiskermix-logo.svg /app/share/icons/hicolor/scalable/apps/io.github.speakingcolors.WhiskerMix.svg
+      - install -Dm644 ../packaging/udev/70-whiskermix-digiface.rules /app/share/whiskermix/70-whiskermix-digiface.rules
+      - install -Dm644 ../LICENSE /app/share/licenses/io.github.speakingcolors.WhiskerMix/LICENSE
     sources:
       - type: dir
         path: ../..
       - type: git
         url: https://github.com/juce-framework/JUCE.git
-        tag: 8.0.12
+        branch: 8.0.16-security
         dest: third_party/JUCE

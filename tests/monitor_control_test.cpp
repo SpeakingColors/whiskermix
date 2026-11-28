@@ -44,6 +44,9 @@ int main() {
         CHECK(::access(path.c_str(), F_OK) == 0);
     }
     CHECK(::access(path.c_str(), F_OK) != 0);   // removed when the first instance ends
+    // the pipe's folder is made when missing (owner only), and a folder others can write to is refused
+    { const std::string sub = std::string(tmpl) + "/newdir/ctl"; { wmctl::ControlFifo f(sub); CHECK(f.active()); struct stat ds {}; CHECK(::stat((std::string(tmpl) + "/newdir").c_str(), &ds) == 0 && (ds.st_mode & 077) == 0); }
+      ::chmod((std::string(tmpl) + "/newdir").c_str(), 0777); { wmctl::ControlFifo f(sub); CHECK(!f.active()); } ::rmdir((std::string(tmpl) + "/newdir").c_str()); }
     // a pipe that other users could write to is not used
     { CHECK(::mkfifo(path.c_str(), 0666) == 0); ::chmod(path.c_str(), 0666); { wmctl::ControlFifo f(path); CHECK(!f.active()); } CHECK(::access(path.c_str(), F_OK) == 0); ::unlink(path.c_str()); }
     // a regular file at the path is left alone

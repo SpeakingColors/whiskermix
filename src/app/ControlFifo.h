@@ -14,12 +14,12 @@
 
 namespace wmctl {
 
-// Default location: $XDG_RUNTIME_DIR/whiskermix.control, else /tmp/whiskermix-<uid>.control.
+// Default location: $XDG_RUNTIME_DIR/whiskermix/control, else /tmp/whiskermix-<uid>/control. The folder is made with mode 0700.
 inline std::string defaultFifoPath() {
 #ifndef _WIN32
     const char* d = std::getenv("XDG_RUNTIME_DIR");
-    if (d && *d) return std::string(d) + "/whiskermix.control";
-    return "/tmp/whiskermix-" + std::to_string(unsigned(getuid())) + ".control";
+    if (d && *d) return std::string(d) + "/whiskermix/control";   // own folder, so a Flatpak can share just this folder with the host
+    return "/tmp/whiskermix-" + std::to_string(unsigned(getuid())) + "/control";
 #else
     return "";
 #endif
@@ -30,6 +30,15 @@ public:
     explicit ControlFifo(const std::string& path = defaultFifoPath()) : path_(path) {
 #ifndef _WIN32
         if (path_.empty()) return;
+        {   // the folder: make it (owner only) when missing; refuse a folder that is not ours or that others can write to
+            const size_t slash = path_.rfind('/');
+            if (slash != std::string::npos && slash > 0) {
+                const std::string dir = path_.substr(0, slash);
+                struct stat ds {};
+                if (lstat(dir.c_str(), &ds) != 0) { if (mkdir(dir.c_str(), 0700) != 0) return; if (lstat(dir.c_str(), &ds) != 0) return; }
+                if (!S_ISDIR(ds.st_mode) || ds.st_uid != getuid() || (ds.st_mode & 022) != 0) return;
+            }
+        }
         struct stat st {};
         if (lstat(path_.c_str(), &st) == 0) {                      // something is there already
             if (!S_ISFIFO(st.st_mode) || st.st_uid != getuid() || (st.st_mode & 077) != 0) return;   // not ours, or open to other users: leave it alone, do nothing

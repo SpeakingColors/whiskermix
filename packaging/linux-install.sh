@@ -11,6 +11,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 opt="$HOME/.local/opt/whiskermix"; bin="$HOME/.local/bin"
 mkdir -p "$opt" "$HOME/.vst3" "$HOME/.local/share/applications" "$HOME/.local/share/icons" "$bin"
 cp -r "$here/app/." "$opt/"
+mkdir -p "$opt/udev"; cp "$here/udev/"*.rules "$opt/udev/"   # kept so wm-doctor --fix can put the rule back
 cp -r "$here/plugins/." "$HOME/.vst3/"
 cp "$here/assets/whiskermix-logo.svg" "$HOME/.local/share/icons/whiskermix.svg"
 if [ -d "$here/tools" ]; then
@@ -43,5 +44,5 @@ context.properties = {
 P
   systemctl --user restart pipewire pipewire-pulse wireplumber 2>/dev/null || echo "Note: could not restart PipeWire; log out and in again to apply the 48 kHz setting."
 fi
-if [ -x "$bin/wm-setup-audio" ]; then "$bin/wm-setup-audio" || true; fi
-echo "Done. Replug the Digiface, then start WhiskerMix from your menu. Run wm-setup-audio again after plugging the Digiface in."
+if [ -x "$bin/wm-doctor" ]; then "$bin/wm-doctor" --fix || true; elif [ -x "$bin/wm-setup-audio" ]; then "$bin/wm-setup-audio" || true; fi
+echo "Done. Replug the Digiface, run wm-doctor --fix once more, then start WhiskerMix from your menu."

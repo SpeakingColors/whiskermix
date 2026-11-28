@@ -19,6 +19,7 @@
 #include "../mixer/MonitorControl.h"
 #include "ControlFifo.h"
 #include "KeyListener.h"
+#include "DigifaceAlsa.h"
 #include "../mixer/StateJson.h"
 
 namespace wmui {
@@ -281,24 +282,8 @@ private:
         if (!pulseLeads) pulseSent = pulse.applyClockPlan(plan);         // the Digiface is master, then the Pulse follows ADAT
         clockNote = dig + (pulseSent ? "; Pulse set" : "; Pulse not connected (set it on the Pulse page)");
     }
-    // Runs tools/wm-digiface-clock (Linux). Returns a short result for the Settings note.
-    juce::String setDigifaceClock(int syncSource) {
-#if JUCE_LINUX
-        juce::String tool = "wm-digiface-clock";
-        const juce::File local = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".local/bin/wm-digiface-clock");
-        if (local.existsAsFile()) tool = local.getFullPathName();
-        juce::StringArray args; args.add(tool);
-        if (syncSource <= 0) args.add("internal"); else { args.add("input"); args.add(juce::String(juce::jlimit(1, 4, syncSource))); }
-        juce::ChildProcess proc;
-        if (!proc.start(args)) return "Digiface: wm-digiface-clock not found (run the installer)";
-        const juce::String out = proc.readAllProcessOutput().trim();
-        proc.waitForProcessToFinish(3000);
-        return "Digiface: " + (out.isEmpty() ? juce::String("no answer") : out.upToFirstOccurrenceOf("\n", false, false));
-#else
-        juce::ignoreUnused(syncSource);
-        return "Digiface clock: set it in the RME driver on this system";
-#endif
-    }
+    // Sets the Digiface clock source through ALSA (Linux). Returns a short result for the Settings note.
+    juce::String setDigifaceClock(int syncSource) { return juce::String(wmalsa::setDigifaceSyncSource(syncSource)); }
     // A 5.1 output (front FL/FR, FC/LFE, SL/SR): three software buses, the last two follow the first. Returns the front bus index, or -1.
     int addSurroundOutput() {
         if (int(mx.state().buses.size()) + 3 > int(wm::engine::kMaxBuses)) return -1;
