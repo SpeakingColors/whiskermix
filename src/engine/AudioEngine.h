@@ -57,6 +57,14 @@ public:
         nc_ = 0; nb_ = 0;
     }
     // UI thread: publish the current mixer state to the audio thread (cheap; call after edits, e.g. every 16 ms).
+    // Pink noise on the playing monitor, to match the loudness of the monitors with a meter. The noise goes through the monitor's own volume, so
+    // each monitor is measured the way it is played. dbfs is the RMS level before the monitor volume (clamped to -60..-10 dBFS). It switches off by
+    // itself after five minutes and is never saved.
+    void setTestNoise(bool on, float dbfs = -20.0f) {
+        noiseDb_.store(std::min(-10.0f, std::max(-60.0f, dbfs)));
+        noiseLeft_.store(on ? static_cast<long long>(300.0 * sr_) : 0LL);
+    }
+    bool testNoiseOn() const { return noiseLeft_.load() > 0; }
     void sync() {
         auto& s = snaps_.writeSlot();
         s.state = mx_.state(); s.routing = rt_;
@@ -221,9 +229,16 @@ public:
         for (int k = 0; k < crCount; ++k) if (st.buses[size_t(mons[k])].solo) { crActive = mons[k]; break; }
         for (size_t b = 0; b < nb; ++b) {
             const auto& bus = st.buses[b];
-            bool isMon = false; for (int k = 0; k < crCount; ++k) isMon |= mons[k] == int(b);
-            const bool silenced = crCount > 1 && isMon && int(b) != crActive;
-            float v = (bus.mute || silenced) ? 0.0f : dbToLin(bus.volumeDb + (bus.dim ? bus.dimDb : 0.0f));
+            const int ref = wm::mixer::busReference(st, int(b));   // a 5.1 companion (FC/LFE, SL/SR) follows its front pair
+            const auto& rbus = st.buses[size_t(ref)];
+            bool isMon = false; for (int k = 0; k < crCount; ++k) isMon |= mons[k] == ref;
+            const bool silenced = crCount > 1 && isMon && ref != crActive;
+            float v = (rbus.mute || silenced) ? 0.0f : dbToLin(rbus.volumeDb + (rbus.dim ? rbus.dimDb : 0.0f));
+            if (int(b) == crActive && noiseLeft_.load(std::memory_order_relaxed) > 0) {   // test noise on the playing monitor, before its volume
+                const float amp = dbToLin(noiseDb_.load(std::memory_order_relaxed)); float *L = out[b * 2], *R = out[b * 2 + 1];
+                for (int i = 0; i < n; ++i) { L[i] += pinkL_.next() * amp; R[i] += pinkR_.next() * amp; }
+                noiseLeft_.fetch_sub(n);
+            }
             if (bus.mono) { float *L = out[b * 2], *R = out[b * 2 + 1]; for (int i = 0; i < n; ++i) { float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; } }
             if (bus.pan != 0.0f) { float *L = out[b * 2], *R = out[b * 2 + 1]; const float gl = bus.pan > 0 ? 1.0f - bus.pan : 1.0f, gr = bus.pan < 0 ? 1.0f + bus.pan : 1.0f; for (int i = 0; i < n; ++i) { L[i] *= gl; R[i] *= gr; } }
             if (bus.delayOn || bus.reverbOn) {
@@ -268,6 +283,7 @@ private:
     std::vector<ChannelChain> chainR_;
     std::vector<ChannelChain> chain_;
     std::unique_ptr<std::atomic<float>[]> fxIn_, fxOut_;
+    std::atomic<long long> noiseLeft_{0}; std::atomic<float> noiseDb_{-20.0f}; PinkNoise pinkL_{22222}, pinkR_{777};   // monitor test noise
     std::vector<ReverbUnit> rev_;
     std::vector<ShimmerDelay> dly_;
     std::vector<std::vector<float>> buf_;

@@ -49,6 +49,7 @@ struct Bus {
     int crRole = 0;             // control room: 1 = Main out, 2 = Main out B (Speaker B), 3..6 = Phones 1-4, 7 = Cue/PFL to, 0 = other
     int hwFirst = -1;           // Digiface hardware output (0-based); -1 = software only
     bool stereo = true;
+    int followOf = -1;          // 5.1 output: this bus is the FC/LFE or SL/SR pair of the 5.1 monitor whose front pair is bus N; it takes that bus's volume, mute, dim and monitor switching and carries its own signal
     // Bus effects (use a dedicated bus as an FX return): reverb/shimmer reverb and shimmer delay.
     bool reverbOn = false, delayOn = false;
     wm::engine::ReverbSettings reverb;
@@ -70,7 +71,7 @@ public:
         for (int i = 0; i < busCount; ++i) state_.buses[size_t(i)].name = "Bus " + std::to_string(i + 1);
     }
     State& state() { return state_; }
-    void addBus(const std::string& name, int hwFirst, bool stereo) { Bus b; b.name = name; b.hwFirst = hwFirst; b.stereo = stereo; state_.buses.push_back(b); }
+    void addBus(const std::string& name, int hwFirst, bool stereo, int followOf = -1) { Bus b; b.name = name; b.hwFirst = hwFirst; b.stereo = stereo; b.followOf = followOf; state_.buses.push_back(b); }
     const State& state() const { return state_; }
 
     int addChannel() {
@@ -256,6 +257,46 @@ template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volume
         case MonitorCmd::LinkToggle: { bool all = true; for (int i : v) all = all && st.buses[size_t(i)].link; for (int i : v) st.buses[size_t(i)].link = !all; return true; }
     }
     return false;
+}
+
+// ---- 5.1 outputs ------------------------------------------------------------------------------------------------
+// A 5.1 monitor (for example the HDMI output going to an AV receiver) is three stereo buses: front FL/FR (the monitor itself), centre and LFE
+// FC/LFE, surround SL/SR. The last two follow the first. Anything routed to them plays on those speakers; with nothing routed they are silent.
+inline const char* const kSurroundNames[3] = {"System out 5.1 FL/FR", "System out 5.1 FC/LFE", "System out 5.1 SL/SR"};
+// The bus whose volume, mute, dim and monitor state apply to bus i: its primary for a 5.1 companion, else i itself.
+template <class S> inline int busReference(const S& st, int i) {
+    const int f = st.buses[size_t(i)].followOf;
+    return (f >= 0 && f < int(st.buses.size()) && f != i && st.buses[size_t(f)].followOf < 0) ? f : i;
+}
+// Companions of bus i (the FC/LFE and SL/SR pairs), in bus order.
+template <class S> inline std::vector<int> surroundCompanions(const S& st, int i) {
+    std::vector<int> v;
+    for (size_t k = 0; k < st.buses.size(); ++k) if (int(k) != i && busReference(st, int(k)) == i) v.push_back(int(k));
+    return v;
+}
+// Makes followOf values safe after loading: out of range, self-references and chains are cleared.
+template <class S> inline void sanitizeBusGroups(S& st) {
+    for (size_t i = 0; i < st.buses.size(); ++i) {
+        int f = st.buses[i].followOf;
+        if (f < 0 || f >= int(st.buses.size()) || f == int(i) || st.buses[size_t(f)].followOf >= 0) st.buses[i].followOf = -1;
+    }
+    for (size_t i = 0; i < st.buses.size(); ++i) if (st.buses[i].followOf >= 0) { st.buses[i].controlRoom = false; st.buses[i].crRole = 0; st.buses[i].solo = false; }
+}
+// pw-link commands that connect the three pairs of a 5.1 monitor to the six ports of a sink. sinkPorts = the sink's ports in the order
+// FL, FR, FC, LFE, surround left, surround right, as full port names (read them with `pw-link -i`); they are not guessed here.
+inline std::vector<std::string> surroundLinkCommands(const std::vector<std::string>& busNames, const std::vector<std::string>& sinkPorts, const std::string& node = "whiskermix") {
+    std::vector<std::string> v;
+    if (busNames.size() != 3 || sinkPorts.size() != 6) return v;
+    for (size_t k = 0; k < 6; ++k) v.push_back("pw-link \"" + node + ":" + busNames[k / 2] + (k % 2 ? " R" : " L") + "\" \"" + sinkPorts[k] + "\"");
+    return v;
+}
+// Routing that sends playback strips straight to the three pairs of a 5.1 monitor (strip firstStrip to FL/FR, +1 to FC/LFE, +2 to SL/SR) at 0 dB,
+// for 5.1 material that arrives as three stereo playback strips. Returns the (strip, bus) pairs to set; the caller applies them.
+inline std::vector<std::pair<int, int>> surroundPassthrough(int firstStrip, int frontBus, const std::vector<int>& companions) {
+    std::vector<std::pair<int, int>> v;
+    if (companions.size() != 2) return v;
+    v.emplace_back(firstStrip, frontBus); v.emplace_back(firstStrip + 1, companions[0]); v.emplace_back(firstStrip + 2, companions[1]);
+    return v;
 }
 
 }  // namespace wm::mixer
