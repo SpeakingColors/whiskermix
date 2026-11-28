@@ -205,6 +205,15 @@ int main() {
         for (int blk = 0; blk < 60; ++blk) e5.processMapped(dp.data(), 16, vf, op.data(), 256);
         CHECK(std::fabs(o5[1][255]) < 0.005f);
     }
+    {   // three monitor outputs (A, B, C): only the selected one plays, the others are silent
+        mixer::Mixer m6(1, 3); mixer::RoutingMatrix r6(1, 3);
+        for (int b = 0; b < 3; ++b) { auto& bu = m6.state().buses[size_t(b)]; bu.controlRoom = true; bu.crRole = b == 0 ? 1 : b == 1 ? 2 : 8; r6.set(0, b, 0.0f); }
+        engine::AudioEngine e6(m6, r6); e6.prepare(256);
+        std::vector<std::vector<float>> in6(1, std::vector<float>(256, 0.5f)), out6(6, std::vector<float>(256));
+        auto run6 = [&]() { std::vector<const float*> ip{in6[0].data()}; std::vector<float*> op; for (auto& v : out6) op.push_back(v.data()); e6.sync(); for (int i = 0; i < 60; ++i) e6.process(ip.data(), op.data(), 256); };
+        run6(); CHECK(std::fabs(out6[0][255]) > 0.01f && std::fabs(out6[2][255]) < 1e-4f && std::fabs(out6[4][255]) < 1e-4f);   // A plays
+        mixer::selectMonitor(m6.state(), 2); run6(); CHECK(std::fabs(out6[0][255]) < 1e-4f && std::fabs(out6[2][255]) < 1e-4f && std::fabs(out6[4][255]) > 0.01f);   // C plays
+    }
     if (!fails) std::puts("engine_test: all passed");
     return fails ? 1 : 0;
 }

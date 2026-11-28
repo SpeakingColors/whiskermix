@@ -390,10 +390,10 @@ private:
         updateLit(); relayoutRows();
     }
     int crCount() { int n = 0; for (auto& b : mx.state().buses) if (b.controlRoom) ++n; return n; }
-    template <class F> void eachCr(F f) { for (auto& b : mx.state().buses) if (b.controlRoom && b.crRole <= 2) f(b); }
+    template <class F> void eachCr(F f) { for (auto& b : mx.state().buses) if (b.controlRoom && (b.crRole <= 2 || b.crRole >= 8)) f(b); }
     wm::mixer::Bus* cr0() { int i = wm::mixer::crMainIndex(mx.state()); return i >= 0 ? &mx.state().buses[size_t(i)] : nullptr; }
     void refreshStrips() { for (auto& s : strips) s->refresh(); settings.sync(); syncCr(); }
-    void syncCr() { auto* b = cr0(); bool has = b != nullptr; for (auto* x : {&crDim, &crMono}) x->setVisible(has); spkB.setVisible(wm::mixer::crAltIndex(mx.state()) >= 0); { int ai = wm::mixer::crAltIndex(mx.state()); if (ai >= 0) spkB.setToggleState(mx.state().buses[size_t(ai)].solo, juce::dontSendNotification); } dimKnob.setVisible(has); sidebar.showCr = has; if (has) { crDim.setToggleState(b->dim, juce::dontSendNotification); crMono.setToggleState(b->mono, juce::dontSendNotification); dimKnob.setValue(b->dimDb, juce::dontSendNotification); } sidebar.repaint(); }
+    void syncCr() { auto* b = cr0(); bool has = b != nullptr; for (auto* x : {&crDim, &crMono}) x->setVisible(has); { const int nm = int(wm::mixer::monitorBuses(mx.state()).size()), sel = wm::mixer::monitorSelected(mx.state()); spkB.setVisible(nm > 1); if (nm > 1) { spkB.setButtonText(juce::String("monitor ") + juce::String::charToString(wm::mixer::monitorLetter(sel))); spkB.setToggleState(sel != 0, juce::dontSendNotification); } } dimKnob.setVisible(has); sidebar.showCr = has; if (has) { crDim.setToggleState(b->dim, juce::dontSendNotification); crMono.setToggleState(b->mono, juce::dontSendNotification); dimKnob.setValue(b->dimDb, juce::dontSendNotification); } sidebar.repaint(); }
     void split(int c) {
         if (c < 0 || c >= int(mx.state().channels.size())) return;
         if (mx.state().channels[size_t(c)].stereoLinked) { if (mx.splitStereo(c)) rt.duplicateInput(c); }
@@ -451,9 +451,8 @@ private:
         for (auto* x : {&crDim, &crMono}) { x->fillOn = juce::Colour(0xffff9000); x->textOn = juce::Colours::black; x->fontSize = 10.0f; }
         dimKnob.setRange(-40.0, -3.0, 1.0); dimKnob.setDoubleClickReturnValue(true, -20.0); dimKnob.setTooltip("How far dim lowers the output, in dB (default -20; double-click resets)"); sidebar.addAndMakeVisible(dimKnob);
         dimKnob.onValueChange = [this] { float d = float(dimKnob.getValue()); eachCr([d](wm::mixer::Bus& b) { b.dimDb = d; }); sidebar.repaint(); };
-        b(spkB, "speaker B", "Switch the control room to the second output (only one plays at a time); click again for the first", [this] { int a = wm::mixer::crMainIndex(mx.state()), b2 = wm::mixer::crAltIndex(mx.state());
-            if (b2 < 0 || a < 0) return; bool on = !mx.state().buses[size_t(b2)].solo; eachCr([](wm::mixer::Bus& x) { x.solo = false; }); mx.state().buses[size_t(on ? b2 : a)].solo = true; refreshStrips(); });
-        b(assignB, juce::CharPointer_UTF8("Assign  \xE2\x96\xBE"), "Choose which outputs are Main out and Main out B, and which hardware channels they use", [this] { showAssignMenu(); });
+        b(spkB, "monitor A", "Switch to the next monitor output (A, B, C, ...); only one plays at a time", [this] { wm::mixer::stepMonitor(mx.state(), 1); refreshStrips(); });
+        b(assignB, juce::CharPointer_UTF8("Assign  \xE2\x96\xBE"), "Choose which outputs are the monitors (Main out A, B, C, ...), the phones and the cue, and which hardware channels or system output they use", [this] { showAssignMenu(); });
         spkB.fillOn = juce::Colour(0xffff9000); spkB.textOn = juce::Colours::black; spkB.fontSize = 10.0f;
         auto vo = [this](MockButton& x, const char* t, const char* tip) { x.setButtonText(t); x.setTooltip(tip); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.textCol = juce::Colours::white; x.fillOn = juce::Colours::white; x.textOn = juce::Colour(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.bold = true; sidebar.addAndMakeVisible(x); };
         vo(modeSub, "SUBMIX", "Routing mode SUBMIX: each output has its own mix (not wired to the engine yet)"); vo(modeFree, "FREE", "Routing mode FREE: routes are set freely in the matrix (not wired to the engine yet)");
@@ -494,12 +493,16 @@ private:
     // Any pair can be picked; a pair without a strip gets one, and the strip moves into the control room section.
     void showAssignMenu() {
         auto& bs = mx.state().buses; juce::PopupMenu m;
-        static const char* names[7] = {"Main Out", "Main Out B", "Phones 1", "Phones 2", "Phones 3", "Phones 4", "Cue/PFL to"};
-        for (int role = 1; role <= 7; ++role) {
+        static const char* names[10] = {"Main Out", "Main Out B", "Phones 1", "Phones 2", "Phones 3", "Phones 4", "Cue/PFL to", "Main Out C", "Main Out D", "Main Out E"};
+        for (int role = 1; role <= 10; ++role) {
             juce::PopupMenu sub; int holder = -1;
             for (size_t i = 0; i < bs.size(); ++i) if (bs[i].controlRoom && bs[i].crRole == role) holder = int(i);
             if (holder < 0 && (role == 1 || role == 2)) holder = role == 1 ? wm::mixer::crMainIndex(mx.state()) : wm::mixer::crAltIndex(mx.state());
             sub.addItem(role * 1000, "None", true, holder < 0);
+            if (role >= 8) {   // an extra monitor can also be a software output (HDMI or any PipeWire sink) instead of a Digiface pair
+                int sw = -1; for (size_t i = 0; i < bs.size(); ++i) if (bs[i].hwFirst < 0 && bs[i].controlRoom && bs[i].crRole == role) sw = int(i);
+                sub.addItem(role * 1000 + 999, "System out (HDMI / PipeWire)", true, sw >= 0);
+            }
             for (int hw = 0; hw <= 32; hw += 2) {
                 if (hw > 30 && hw != 32) continue;
                 int bi = -1; for (size_t i = 0; i < bs.size(); ++i) if (bs[i].hwFirst == hw && bs[i].stereo) bi = int(i);
@@ -516,8 +519,11 @@ private:
             if (old < 0 && role == 1) old = mi; if (old < 0 && role == 2) old = ai;
             if (old >= 0) { b[size_t(old)].controlRoom = false; b[size_t(old)].crRole = 0; b[size_t(old)].solo = false; }
             if (hw >= 0) {
-                int bi = -1; for (size_t i = 0; i < b.size(); ++i) if (b[i].hwFirst == hw && b[i].stereo) bi = int(i);
-                if (bi < 0 && addOutputPair) bi = addOutputPair(hw);
+                const bool software = hw == 998;   // "System out": a software-only bus
+                int bi = -1;
+                if (software) { for (size_t i = 0; i < b.size(); ++i) if (b[i].hwFirst < 0 && b[i].name == "System out") bi = int(i); }
+                else for (size_t i = 0; i < b.size(); ++i) if (b[i].hwFirst == hw && b[i].stereo) bi = int(i);
+                if (bi < 0 && addOutputPair) bi = addOutputPair(software ? -1 : hw);
                 if (bi >= 0) { auto& x = mx.state().buses[size_t(bi)]; x.controlRoom = true; x.crRole = role; x.solo = false; }
             }
             // keep implicit roles explicit so the other one does not change when this one moves

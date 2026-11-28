@@ -1,6 +1,8 @@
 // Mixer model: channels, buses, snapshots. Pure C++, no hardware or UI calls.
 #pragma once
+#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 #include <map>
 #include "../backends/digiface/DigifaceCodec.h"
@@ -167,6 +169,92 @@ template <class S> inline int crAltIndex(const S& st) {
     const int m = crMainIndex(st);
     for (size_t i = 0; i < st.buses.size(); ++i) if (st.buses[i].controlRoom && st.buses[i].crRole == 0 && int(i) != m) return int(i);
     return -1;
+}
+
+// ---- Monitor outputs (speaker sets A, B, C, ...) ----------------------------------------------------------
+// Any number of control room buses can be monitor outputs, and which bus is which is the user's choice (Assign menu).
+// Roles: 1 = Main out (A), 2 = Main out B (B), 8 and up = C, D, E, ... Phones are 3..6 and Cue is 7, never monitors.
+// Exactly one monitor plays at a time. A monitor can be a Digiface hardware output pair (hwFirst >= 0) or a software
+// output such as the HDMI sink of the graphics card (hwFirst < 0). Old states without explicit roles keep working:
+// A is crMainIndex(), B is crAltIndex(), and any further control room bus with role 0 follows.
+inline bool isMonitorRole(int r) { return r == 1 || r == 2 || r >= 8; }
+inline int monitorRoleForRank(int rank) { return rank == 0 ? 1 : rank == 1 ? 2 : rank + 6; }
+inline char monitorLetter(int rank) { return char('A' + (rank < 0 ? 0 : rank > 25 ? 25 : rank)); }
+
+// Monitor buses in order A, B, C, ... written into out[0..cap) (indices into st.buses); returns how many. Does not allocate,
+// so the audio thread can use it.
+template <class S> inline int monitorBusList(const S& st, int* out, int cap) {
+    int n = 0;
+    auto push = [&](int i) { if (i < 0 || n >= cap) return; for (int k = 0; k < n; ++k) if (out[k] == i) return; out[n++] = i; };
+    push(crMainIndex(st)); push(crAltIndex(st));
+    for (size_t i = 0; i < st.buses.size(); ++i) if (st.buses[i].controlRoom && st.buses[i].crRole == 0) push(int(i));
+    int lastRole = 7, lastIdx = -1;   // then C, D, ... by role, ties by bus index
+    for (;;) {
+        int best = -1;
+        for (size_t i = 0; i < st.buses.size(); ++i) {
+            const auto& bu = st.buses[i];
+            if (!bu.controlRoom || bu.crRole < 8) continue;
+            if (bu.crRole < lastRole || (bu.crRole == lastRole && int(i) <= lastIdx)) continue;
+            if (best < 0 || bu.crRole < st.buses[size_t(best)].crRole) best = int(i);
+        }
+        if (best < 0) break;
+        lastRole = st.buses[size_t(best)].crRole; lastIdx = best; push(best);
+    }
+    return n;
+}
+template <class S> inline std::vector<int> monitorBuses(const S& st) {
+    int tmp[32]; const int n = monitorBusList(st, tmp, 32);
+    return std::vector<int>(tmp, tmp + n);
+}
+// Position (0 = A, 1 = B, ...) in monitorBuses() of the monitor that plays: the one with solo set, else the first.
+template <class S> inline int monitorSelected(const S& st) {
+    int v[32]; const int n = monitorBusList(st, v, 32);
+    for (int k = 0; k < n; ++k) if (st.buses[size_t(v[k])].solo) return k;
+    return n > 0 ? 0 : -1;
+}
+// Make the k-th monitor (0 = A) the one that plays. Returns false when there is no such monitor.
+template <class S> inline bool selectMonitor(S& st, int k) {
+    const auto v = monitorBuses(st);
+    if (k < 0 || k >= int(v.size())) return false;
+    for (int i : v) st.buses[size_t(i)].solo = false;
+    st.buses[size_t(v[size_t(k)])].solo = true;
+    return true;
+}
+// Next (dir = +1) or previous (dir = -1) monitor, wrapping around. Returns the new position, or -1 when there is nothing to switch.
+template <class S> inline int stepMonitor(S& st, int dir) {
+    const auto v = monitorBuses(st);
+    if (v.size() < 2) return -1;
+    const int n = int(v.size()), k = ((monitorSelected(st) + (dir < 0 ? -1 : 1)) % n + n) % n;
+    selectMonitor(st, k);
+    return k;
+}
+// Commands for the selected monitor, meant for keyboard media keys and other controllers.
+enum class MonitorCmd { Next, Prev, SelectA, SelectB, SelectC, SelectD, VolumeUp, VolumeDown, MuteToggle, DimToggle };
+// Applies one command. volumeStepDb is used by VolumeUp/VolumeDown. Volume stays between -120 and 0 dB. Returns true when something changed.
+template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volumeStepDb = 2.0f) {
+    const auto v = monitorBuses(st);
+    if (v.empty()) return false;
+    auto& sel = st.buses[size_t(v[size_t(monitorSelected(st))])];
+    switch (c) {
+        case MonitorCmd::Next: return stepMonitor(st, 1) >= 0;
+        case MonitorCmd::Prev: return stepMonitor(st, -1) >= 0;
+        case MonitorCmd::SelectA: return selectMonitor(st, 0);
+        case MonitorCmd::SelectB: return selectMonitor(st, 1);
+        case MonitorCmd::SelectC: return selectMonitor(st, 2);
+        case MonitorCmd::SelectD: return selectMonitor(st, 3);
+        case MonitorCmd::VolumeUp: case MonitorCmd::VolumeDown: {
+            const float d = c == MonitorCmd::VolumeUp ? volumeStepDb : -volumeStepDb;
+            const float nv = std::min(0.0f, std::max(-120.0f, sel.volumeDb + d));
+            if (nv == sel.volumeDb) return false;
+            const int selIdx = v[size_t(monitorSelected(st))];
+            sel.volumeDb = nv;
+            if (sel.link) for (int i : v) if (i != selIdx && st.buses[size_t(i)].link) st.buses[size_t(i)].volumeDb = std::min(0.0f, std::max(-120.0f, st.buses[size_t(i)].volumeDb + d));
+            return true;
+        }
+        case MonitorCmd::MuteToggle: sel.mute = !sel.mute; return true;
+        case MonitorCmd::DimToggle: sel.dim = !sel.dim; return true;
+    }
+    return false;
 }
 
 }  // namespace wm::mixer

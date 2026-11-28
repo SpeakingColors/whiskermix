@@ -247,7 +247,8 @@ private:
     // A hardware output pair that has no strip yet (for example ADAT 17/18) gets one when it is assigned (Main out, Phones ...).
     int addOutputPair(int hw) {
         if (int(mx.state().buses.size()) >= int(wm::engine::kMaxBuses)) return -1;
-        const std::string n = hw >= 32 ? "PH" : "ADAT " + std::to_string(hw + 1) + "/" + std::to_string(hw + 2);
+        // hw < 0: a software output (for example the HDMI sink of the graphics card); it gets PipeWire ports to link to that sink
+        const std::string n = hw < 0 ? "System out" : hw >= 32 ? "PH" : "ADAT " + std::to_string(hw + 1) + "/" + std::to_string(hw + 2);
         mx.addBus(n, hw, true); rt.addOutput(); if (onBusAdded) onBusAdded(n);
         eng.sync(); settingsView.rebuild();
         return int(mx.state().buses.size()) - 1;

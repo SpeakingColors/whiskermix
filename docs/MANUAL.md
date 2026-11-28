@@ -13,12 +13,12 @@ See INSTALL.txt in your system's folder. Linux needs PipeWire and libusb; the in
 
 ## Pages
 ### Mixer
-- Four rows like TotalMix: hardware inputs, software playback, hardware outputs, control room (Main and Speaker B).
+- Four rows like TotalMix: hardware inputs, software playback, hardware outputs, control room (the monitor outputs, phones and cue).
 - Fader: drag, mouse wheel, double-click resets to 0 dB. The dB value is under every fader.
 - M mutes (red), S solos (yellow). Pan knob above the fader.
 - Double-click a channel name to rename it. Names, icons and colours show everywhere (mixer, routing, MIDI hub).
 - The wrench opens that channel's settings: stereo link, width, M/S, phase L/R, EQ, dynamics, FX send. The x closes only the panel.
-- Main: volume, Dim (-20 dB), Mono, Speaker B. Snapshots store the whole mixer under a name; workspaces 1 to 5 are quick slots; Save/Load write .wmix files.
+- Main: volume, Dim (-20 dB), Mono, The monitor button cycles through the monitor outputs A, B, C, ... (see Monitor outputs below). Snapshots store the whole mixer under a name; workspaces 1 to 5 are quick slots; Save/Load write .wmix files.
 - Undo and redo cover every change.
 
 ### Routing
@@ -52,3 +52,14 @@ The Settings page has a button that opens the GitHub page where new versions are
 
 ## Support
 Free and open source (AGPL-3.0). Issues and pull requests on GitHub. If it helps your music, a coffee on Ko-fi (studio87) keeps it coming.
+
+
+## Monitor outputs (A, B, C, ...)
+Design phase. Everything here is covered by the core tests; the app screens were edited but not built or run, and nothing was tried on real hardware.
+
+- The monitors are the control room outputs you pick in Assign: Main Out (A), Main Out B (B), then Main Out C, D and E. Which output is which, and how many there are, is your choice; two (the old Main and Speaker B) still works as before.
+- Each monitor is either a Digiface output pair or a software "System out" (for example the HDMI output of the graphics card going to an AV receiver). A System out shows up as WhiskerMix output ports in PipeWire; link those ports to the HDMI sink with your patchbay or `pw-link` (the exact port names are not checked here, read them with `pw-link -o` and `pw-link -i`).
+- Exactly one monitor plays at a time. The monitor button in the sidebar steps A, B, C and back to A. On the Digiface hardware, the selected monitor keeps its volume and the other hardware monitor outputs are written as 0; when a software monitor (such as the HDMI one) is selected, both hardware monitors are silent.
+- Volume, mute and dim act on the selected monitor. The dim amount is shared. Linked monitors move by the same amount.
+- Commands for keys and other controllers exist in the core (`applyMonitorCmd`: next, previous, select A to D, volume up and down in dB steps, mute, dim). Nothing in the app sends them from the keyboard yet: linking media keys such as those of a Logitech MX Keys needs a small input listener, which is the next step.
+- Level matching between the outputs (the AV receiver path usually plays at a different loudness than the studio monitors) is not done: each monitor has its own volume.

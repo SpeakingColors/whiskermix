@@ -63,9 +63,13 @@ public:
     // Switch to another transport (the real device after a reconnect); everything is sent again on the next sync().
     void setTransport(Transport& t) { tr_ = &t; invalidate(); }
 
-    // Mixer buses used as Main (control room) and as Speaker B; -1 = none. Only one of the two plays at a time.
-    void setMainBuses(int mainA, int mainB) { busA_ = mainA; busB_ = mainB; }
-    void setSpeakerB(bool on) { speakerB_ = on; }
+    // Monitor buses (speaker sets A, B, C, ...) as bus indices, and which one plays (position in the list, 0 = A). Only the
+    // selected one is written with its volume; the other hardware monitor outputs are written as 0. A monitor that is not on the
+    // hardware (hwFirst < 0, for example the HDMI output) can be selected too: then every hardware monitor is silent.
+    void setMonitors(const std::vector<int>& buses, int selected) { mons_ = buses; monSel_ = selected; }
+    // Two-output form kept for the original Main / Speaker B pair: -1 = none. Only one of the two plays at a time.
+    void setMainBuses(int mainA, int mainB) { mons_.clear(); if (mainA >= 0) mons_.push_back(mainA); if (mainB >= 0) mons_.push_back(mainB); }
+    void setSpeakerB(bool on) { monSel_ = on ? 1 : 0; }
     void setMainMono(bool on) { mono_ = on; }
 
     // Forget what was sent so the next sync() rewrites everything (after the device reconnects).
@@ -115,8 +119,11 @@ public:
             const auto& bus = st.buses[b];
             if (bus.hwFirst < 0) continue;
             float db = bus.mute ? -120.0f : bus.volumeDb + (bus.dim ? bus.dimDb : 0.0f);
-            if (int(b) == busA_ && busB_ >= 0 && speakerB_) db = -120.0f;
-            if (int(b) == busB_ && !speakerB_) db = -120.0f;
+            if (mons_.size() > 1) {
+                const int selBus = (monSel_ >= 0 && monSel_ < int(mons_.size())) ? mons_[size_t(monSel_)] : mons_[0];
+                bool isMon = false; for (int m2 : mons_) isMon |= m2 == int(b);
+                if (isMon && int(b) != selBus) db = -120.0f;
+            }
             for (const auto& x : outputVolume(bus.hwFirst, bus.stereo, db)) {
                 auto it = ctl_.find(x.index);
                 if (it != ctl_.end() && it->second == x.value) continue;
@@ -138,8 +145,9 @@ private:
     static uint8_t slotOf(const wm::mixer::Channel& c) { return c.playback ? kPlaybackSlot : kInputSlot; }
     void send(const std::vector<Word>& w) { tr_->bulkOut(pack(w)); }
     Transport* tr_;
-    int busA_ = -1, busB_ = -1;
-    bool speakerB_ = false, mono_ = false;
+    std::vector<int> mons_;   // monitor buses in order A, B, C, ...
+    int monSel_ = 0;          // which of them plays
+    bool mono_ = false;
     int monoSent_ = 0;   // mono is assumed off at start; nothing is sent until it is switched
     std::map<int, Desired> strips_;
     std::map<uint16_t, int> ctl_;
