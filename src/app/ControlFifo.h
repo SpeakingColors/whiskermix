@@ -70,9 +70,7 @@ public:
 private:
     std::string path_, pending_;
     bool overflow_ = false, created_ = false;
-#ifndef _WIN32
-    int fd_ = -1;
-#endif
+    int fd_ = -1;   // -1 = not open (always on Windows)
 };
 
 }  // namespace wmctl

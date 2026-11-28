@@ -1,5 +1,6 @@
 // Channel EQ (RBJ biquads) and compressor. Pure C++. Response math is shared with the UI graphs.
 #pragma once
+#include <cstdint>
 #include <cmath>
 #include <algorithm>
 #include <complex>
@@ -128,6 +129,22 @@ private:
     Biquad hp_, lo_, mid_, hi_;
     float env_ = 0, grDb_ = 0, sr_ = 0;
     FxParams last_;
+};
+
+
+// Pink noise (Paul Kellet's filter), scaled to an RMS of 1.0 (measured: the raw filter output has an RMS of 1.7661). Used as a test signal to
+// match the loudness of the monitor outputs. Not for the audio chain.
+struct PinkNoise {
+    float b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0; uint32_t seed = 22222;
+    explicit PinkNoise(uint32_t s = 22222) : seed(s) {}
+    float next() {
+        seed = seed * 1664525u + 1013904223u;
+        const float w = float(seed >> 8) / 8388608.0f - 1.0f;
+        b0 = 0.99886f * b0 + w * 0.0555179f; b1 = 0.99332f * b1 + w * 0.0750759f; b2 = 0.96900f * b2 + w * 0.1538520f;
+        b3 = 0.86650f * b3 + w * 0.3104856f; b4 = 0.55000f * b4 + w * 0.5329522f; b5 = -0.7616f * b5 - w * 0.0168980f;
+        const float o = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362f; b6 = w * 0.115926f;
+        return o * (1.0f / 1.7661f);
+    }
 };
 
 }  // namespace wm::engine

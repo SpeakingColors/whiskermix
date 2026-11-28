@@ -18,6 +18,7 @@
 #include "../mixer/UndoStack.h"
 #include "../mixer/MonitorControl.h"
 #include "ControlFifo.h"
+#include "KeyListener.h"
 #include "../mixer/StateJson.h"
 
 namespace wmui {
@@ -55,6 +56,9 @@ public:
         mixerView.onOpenFx = [this] { tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
         mixerView.addOutputPair = [this](int hw) { return addOutputPair(hw); };
+        mixerView.addSurroundOutput = [this] { return addSurroundOutput(); };
+        mixerView.onTestNoise = [this](bool on) { eng.setTestNoise(on); };
+        mixerView.testNoiseOn = [this] { return eng.testNoiseOn(); };
         mixerView.onUndo = [this] { doUndo(); }; mixerView.onRedo = [this] { doRedo(); }; mixerView.onOpenRouting = [this] { tabs.setCurrentTabIndex(2); }; mixerView.onOpenReverb = [this] { tabs.setCurrentTabIndex(3); };
         mixerView.deviceStatus = [this] { return digifaceStatus ? digifaceStatus() : std::string("Digiface USB"); };
         addAndMakeVisible(tabs);
@@ -255,6 +259,14 @@ private:
         eng.sync(); settingsView.rebuild();
         return int(mx.state().buses.size()) - 1;
     }
+    // A 5.1 output (front FL/FR, FC/LFE, SL/SR): three software buses, the last two follow the first. Returns the front bus index, or -1.
+    int addSurroundOutput() {
+        if (int(mx.state().buses.size()) + 3 > int(wm::engine::kMaxBuses)) return -1;
+        const int front = int(mx.state().buses.size());
+        for (int k = 0; k < 3; ++k) { mx.addBus(wm::mixer::kSurroundNames[k], -1, true, k ? front : -1); rt.addOutput(); if (onBusAdded) onBusAdded(wm::mixer::kSurroundNames[k]); }
+        eng.sync(); settingsView.rebuild();
+        return front;
+    }
     void addChannel() {
         if (mx.state().channels.size() >= wm::engine::kMaxChannels) return;
         mx.addChannel(); rt.addInput();
@@ -266,12 +278,18 @@ private:
     void apply(const wm::mixer::Workspace& w) { mx.state() = w.state; rt = w.routing; last = sig(); mixerView.refreshAll(); settingsView.rebuild(); reverb.refresh(); syncFx(); fxPage.repaint(); }
     void timerCallback() override {
         eng.sync();   // hand the latest edits to the audio thread
-        for (const auto& line : control.poll()) {   // commands from tools/wm-monitor (keyboard shortcuts): monitor select, volume, mute, dim, link
-            wm::mixer::ParsedMonitorCmd pc;
-            if (wm::mixer::parseMonitorCmd(line, pc) && wm::mixer::applyMonitorCmd(mx.state(), pc.cmd, pc.stepDb)) { eng.sync(); mixerView.refreshAll(); }
+        {   // commands from tools/wm-monitor (the pipe) and from mapped keys (key listener): monitor select, volume, mute, dim, link
+            auto run = [this](const std::string& line) {
+                wm::mixer::ParsedMonitorCmd pc;
+                if (wm::mixer::parseMonitorCmd(line, pc) && wm::mixer::applyMonitorCmd(mx.state(), pc.cmd, pc.stepDb)) { eng.sync(); mixerView.refreshAll(); }
+            };
+            for (const auto& line : control.poll()) run(line);
+            if (keyScan++ % 150 == 0) keys.openDevices();   // every five seconds: find keyboards that appeared
+            for (const auto& line : keys.poll()) run(line);
         }
         if (++ticks >= 1800) { ticks = 0; if (wm::mixer::settings().autosave) autosave(); }
         if (ticks % 15 == 0) settingsView.repaint();
+        if (ticks % 15 == 0) mixerView.syncNoiseButton();   // the noise switches itself off after five minutes
         if (ticks % 15 == 0 && digifaceStatus) { auto t = juce::String(digifaceStatus()); if (t != dfLabel.getText()) dfLabel.setText(t, juce::dontSendNotification); }
         // Commit an undo step once the user lets go (no drag in progress) and the state differs from the last commit.
         if (juce::Desktop::getInstance().getMainMouseSource().isDragging()) return;
@@ -347,6 +365,8 @@ private:
             wm::mixer::State s = mx.state(); wm::mixer::RoutingMatrix keep = rt;
             if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) { undo.push(current()); apply({s, rt}); if (onWorkspaceLoaded) onWorkspaceLoaded(); } });
     }
+    wmkeys::KeyListener keys{wmkeys::loadKeyMap()};   // mapped keys (volume keys by default; ~/.config/whiskermix/keys.conf changes them)
+    int keyScan = 0;
     wmctl::ControlFifo control;   // command pipe for keyboard shortcuts (see docs/MANUAL.md, Monitor outputs)
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; MockMixerView mixerView; MockRoutingView routing; ReverbView reverb; wm::engine::AudioEngine& eng;
     wm::mixer::MidiHub hub; MidiView midi; PulseView pulse; PulseHost pulseHost{pulse, pulseVp}; juce::Viewport pulseVp; SettingsView settingsView; std::unique_ptr<juce::TooltipWindow> tipWin; int ticks = 0;

@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include "../src/mixer/MixerModel.h"
 #include "../src/backends/digiface/DigifaceSync.h"
+#include "../src/mixer/StateJson.h"
 using namespace wm::mixer;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); std::exit(1); } } while (0)
 
@@ -62,6 +63,26 @@ int main() {
         sync.setMonitors(monitorBuses(m.state()), 2); sync.sync(m);   // C = HDMI, not on the Digiface
         CHECK(sync.outputs().at(idxA) == wm::digiface::outputVolume(0, true, -120.0f)[0].value);
         CHECK(sync.outputs().at(idxB) == wm::digiface::outputVolume(2, true, -120.0f)[0].value);
+    }
+    // 5.1 monitor: three stereo buses, the last two follow the first
+    {
+        State s = make(true);                                  // bus 3 = C (HDMI, role 8)
+        s.buses.resize(6);
+        s.buses[3].name = kSurroundNames[0];
+        s.buses[4].name = kSurroundNames[1]; s.buses[4].followOf = 3;
+        s.buses[5].name = kSurroundNames[2]; s.buses[5].followOf = 3;
+        auto c = surroundCompanions(s, 3); CHECK(c.size() == 2 && c[0] == 4 && c[1] == 5);
+        CHECK(busReference(s, 4) == 3 && busReference(s, 5) == 3 && busReference(s, 3) == 3 && busReference(s, 0) == 0);
+        auto mons = monitorBuses(s); CHECK(mons.size() == 3);   // companions are never monitors of their own
+        // survives saving and loading, and bad group data is cleaned up
+        State back; CHECK(wm::mixer::fromJson(wm::mixer::toJson(s), back)); CHECK(back.buses.size() == 6 && back.buses[4].followOf == 3 && back.buses[5].followOf == 3 && back.buses[3].followOf == -1);
+        State bad = s; bad.buses[4].followOf = 4; bad.buses[5].followOf = 99; bad.buses[0].followOf = 99; bad.buses[1].followOf = 4;
+        sanitizeBusGroups(bad); CHECK(bad.buses[4].followOf == -1 && bad.buses[5].followOf == -1 && bad.buses[0].followOf == -1 && bad.buses[1].followOf == -1);   // self, out of range and chains are cleared
+        // link commands for the six sink ports
+        auto cmds = surroundLinkCommands({kSurroundNames[0], kSurroundNames[1], kSurroundNames[2]}, {"sink:FL", "sink:FR", "sink:FC", "sink:LFE", "sink:RL", "sink:RR"});
+        CHECK(cmds.size() == 6 && cmds[0] == std::string("pw-link \"whiskermix:System out 5.1 FL/FR L\" \"sink:FL\"") && cmds[3] == std::string("pw-link \"whiskermix:System out 5.1 FC/LFE R\" \"sink:LFE\"") && cmds[5] == std::string("pw-link \"whiskermix:System out 5.1 SL/SR R\" \"sink:RR\""));
+        CHECK(surroundLinkCommands({"a"}, {}).empty());
+        auto pt = surroundPassthrough(10, 3, c); CHECK(pt.size() == 3 && pt[0] == std::make_pair(10, 3) && pt[1] == std::make_pair(11, 4) && pt[2] == std::make_pair(12, 5) && surroundPassthrough(10, 3, {4}).empty());
     }
     std::printf("monitor: passed\n");
     return 0;

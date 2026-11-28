@@ -49,10 +49,10 @@ inline std::string toJson(const State& st) {
     }
     o += "],\"buses\":[";
     for (size_t i = 0; i < st.buses.size(); ++i) {
-        char b[320];
+        char b[400];
         const auto& bu = st.buses[i];
-        std::snprintf(b, sizeof b, "%s{\"name\":\"%s\",\"volume\":%.3f,\"dim\":%d,\"dimDb\":%.1f,\"mono\":%d,\"bmute\":%d,\"crm\":%d,\"crr\":%d,\"bpan\":%.3f,\"blink\":%d,\"bsolo\":%d,\"rvOn\":%d,\"dlOn\":%d,\"rvType\":%d,\"hw\":%d,\"st\":%d", i ? "," : "",
-                      jsonEscape(bu.name).c_str(), bu.volumeDb, bu.dim, double(bu.dimDb), bu.mono, bu.mute, bu.controlRoom, bu.crRole, double(bu.pan), bu.link, bu.solo, bu.reverbOn, bu.delayOn, int(bu.reverb.type), bu.hwFirst, bu.stereo);
+        std::snprintf(b, sizeof b, "%s{\"name\":\"%s\",\"volume\":%.3f,\"dim\":%d,\"dimDb\":%.1f,\"mono\":%d,\"bmute\":%d,\"crm\":%d,\"crr\":%d,\"bpan\":%.3f,\"blink\":%d,\"bsolo\":%d,\"rvOn\":%d,\"dlOn\":%d,\"rvType\":%d,\"hw\":%d,\"st\":%d,\"fol\":%d", i ? "," : "",
+                      jsonEscape(bu.name).c_str(), bu.volumeDb, bu.dim, double(bu.dimDb), bu.mono, bu.mute, bu.controlRoom, bu.crRole, double(bu.pan), bu.link, bu.solo, bu.reverbOn, bu.delayOn, int(bu.reverb.type), bu.hwFirst, bu.stereo, bu.followOf);
         o += b;
         char t[64];
 #define X(k) std::snprintf(t, sizeof t, ",\"bx_" #k "\":%.4g", double(bu.k)); o += t;
@@ -137,11 +137,13 @@ inline bool fromJson(const std::string& s, State& st) {
         if (detail::field(s, p, e, "rvType", v)) b.reverb.type = wm::engine::ReverbType(std::atoi(v.c_str()));
         if (detail::field(s, p, e, "hw", v)) b.hwFirst = std::atoi(v.c_str());
         if (detail::field(s, p, e, "st", v)) b.stereo = v == "1";
+        if (detail::field(s, p, e, "fol", v)) b.followOf = std::atoi(v.c_str());
 #define X(k) if (detail::field(s, p, e, "bx_" #k, v)) b.k = std::strtof(v.c_str(), nullptr);
         WM_BUS_FIELDS(X)
 #undef X
         n.buses.push_back(b); p = e;
     }
+    wm::mixer::sanitizeBusGroups(n);
     if (!sawCr) for (size_t i = 0; i < n.buses.size() && i < 2; ++i) { n.buses[i].controlRoom = true; n.buses[i].crRole = int(i) + 1; }
     st = n;
     return true;

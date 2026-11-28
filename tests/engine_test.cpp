@@ -214,6 +214,44 @@ int main() {
         run6(); CHECK(std::fabs(out6[0][255]) > 0.01f && std::fabs(out6[2][255]) < 1e-4f && std::fabs(out6[4][255]) < 1e-4f);   // A plays
         mixer::selectMonitor(m6.state(), 2); run6(); CHECK(std::fabs(out6[0][255]) < 1e-4f && std::fabs(out6[2][255]) < 1e-4f && std::fabs(out6[4][255]) > 0.01f);   // C plays
     }
+    {   // pink noise test signal: only on the playing monitor, at the asked level, through the monitor volume, and it stops by itself
+        mixer::Mixer m7(1, 2); mixer::RoutingMatrix r7(1, 2);
+        for (int b = 0; b < 2; ++b) { auto& bu = m7.state().buses[size_t(b)]; bu.controlRoom = true; bu.crRole = b == 0 ? 1 : 2; }
+        engine::AudioEngine e7(m7, r7); e7.setSampleRate(48000.0f); e7.prepare(256);
+        std::vector<std::vector<float>> in7(1, std::vector<float>(256, 0.0f)), out7(4, std::vector<float>(256));
+        auto rms = [&](int k) { double s2 = 0; for (float x : out7[size_t(k)]) s2 += double(x) * x; return std::sqrt(s2 / 256.0); };
+        auto run7 = [&](int blocks) { std::vector<const float*> ip{in7[0].data()}; std::vector<float*> op; for (auto& v : out7) op.push_back(v.data()); e7.sync(); for (int i = 0; i < blocks; ++i) e7.process(ip.data(), op.data(), 256); };
+        run7(20); CHECK(rms(0) < 1e-6 && !e7.testNoiseOn());                       // off: silence
+        e7.setTestNoise(true, -20.0f); CHECK(e7.testNoiseOn());
+        double acc = 0; for (int i = 0; i < 100; ++i) { run7(1); acc += rms(0) * rms(0); } const double r = std::sqrt(acc / 100.0);
+        CHECK(r > 0.07 && r < 0.14);                                               // about -20 dBFS RMS (0.1)
+        CHECK(rms(2) < 1e-6 && rms(3) < 1e-6);                                     // monitor B stays silent
+        m7.state().buses[0].volumeDb = -20.0f; run7(60); acc = 0; for (int i = 0; i < 100; ++i) { run7(1); acc += rms(0) * rms(0); }
+        CHECK(std::sqrt(acc / 100.0) > 0.007 && std::sqrt(acc / 100.0) < 0.014);   // the monitor volume applies
+        mixer::selectMonitor(m7.state(), 1); run7(60); CHECK(rms(0) < 1e-6 && rms(2) > 0.001);   // follows the selected monitor
+        e7.setTestNoise(false); run7(2); CHECK(!e7.testNoiseOn() && rms(2) < 1e-6);
+        e7.setTestNoise(true, 5.0f); e7.setTestNoise(false); e7.setTestNoise(true, -100.0f);   // level is clamped to -60..-10 dBFS
+        run7(60); acc = 0; for (int i = 0; i < 100; ++i) { run7(1); acc += rms(2) * rms(2); } CHECK(std::sqrt(acc / 100.0) > 0.0007);   // clamped to -60 dBFS (0.001), not silent
+        e7.setTestNoise(true, -20.0f); for (int i = 0; i < 60000; ++i) run7(1); CHECK(!e7.testNoiseOn());   // five minutes at 48 kHz: switches off by itself
+    }
+    {   // 5.1 monitor: FC/LFE and SL/SR follow the front pair; switching to another monitor silences all three; mute applies to all three
+        mixer::Mixer m8(3, 5); mixer::RoutingMatrix r8(3, 5);
+        auto& B = m8.state().buses;
+        B[0].controlRoom = true; B[0].crRole = 1;                         // A (stereo)
+        B[1].controlRoom = true; B[1].crRole = 8; B[1].hwFirst = -1;      // C = 5.1 front pair
+        B[2].followOf = 1; B[3].followOf = 1;                             // centre/LFE and surround
+        for (int c = 0; c < 3; ++c) { r8.set(c, 1 + c, 0.0f); }           // strip c -> pair c of the 5.1 monitor
+        engine::AudioEngine e8(m8, r8); e8.prepare(256);
+        std::vector<std::vector<float>> in8(3, std::vector<float>(256, 0.5f)), out8(10, std::vector<float>(256));
+        auto run8 = [&]() { std::vector<const float*> ip; for (auto& v : in8) ip.push_back(v.data()); std::vector<float*> op; for (auto& v : out8) op.push_back(v.data()); e8.sync(); for (int i = 0; i < 60; ++i) e8.process(ip.data(), op.data(), 256); };
+        mixer::selectMonitor(m8.state(), 1); run8();
+        CHECK(std::fabs(out8[2][255]) > 0.01f && std::fabs(out8[4][255]) > 0.01f && std::fabs(out8[6][255]) > 0.01f);   // all three pairs play
+        m8.state().buses[1].volumeDb = -6.0206f; run8(); const float f1 = std::fabs(out8[2][255]), f2 = std::fabs(out8[4][255]), f3 = std::fabs(out8[6][255]);
+        CHECK(near(f1, f2, 0.01f) && near(f1, f3, 0.01f));                                                                 // same volume for all three
+        m8.state().buses[1].mute = true; run8(); CHECK(std::fabs(out8[2][255]) < 1e-4f && std::fabs(out8[4][255]) < 1e-4f && std::fabs(out8[6][255]) < 1e-4f);
+        m8.state().buses[1].mute = false; mixer::selectMonitor(m8.state(), 0); run8();
+        CHECK(std::fabs(out8[2][255]) < 1e-4f && std::fabs(out8[4][255]) < 1e-4f && std::fabs(out8[6][255]) < 1e-4f);   // A plays: all of C is silent
+    }
     if (!fails) std::puts("engine_test: all passed");
     return fails ? 1 : 0;
 }
