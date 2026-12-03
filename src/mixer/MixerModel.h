@@ -81,10 +81,17 @@ struct MonitorFunctions {
 };
 
 // A snapshot is a full copy of the state, so recalling it is exact.
+// Groups (TotalMix 19.5.2): 4 storage places each for fader (kind 0), mute (1) and solo (2) groups; members are channel indexes.
+struct GroupSet {
+    std::vector<int> members[3][4];
+    bool on[3][4] = {};
+};
+
 struct State {
     std::vector<Channel> channels;
     std::vector<Bus> buses;
     MonitorFunctions fn;
+    GroupSet groups;
 };
 
 class Mixer {

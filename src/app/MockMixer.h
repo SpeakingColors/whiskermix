@@ -5,6 +5,7 @@
 #pragma once
 #include "../mixer/Submix.h"
 #include "../mixer/MasterSolo.h"
+#include "../mixer/Groups.h"
 #include "MixerView.h"
 #include "MockKit.h"
 
@@ -59,7 +60,7 @@ public:
 // Fader block (67 x 120): dB scale, two meters, slot and the striped thumb, all at the mockup's pixel positions.
 class MockFader : public juce::Component {
 public:
-    std::function<void(float)> onChange; float db = 0.0f; bool dragging = false;
+    std::function<void(float)> onChange; std::function<void()> onShiftClick; float db = 0.0f; bool dragging = false; bool ganged = false;
     // Meter per side (TotalMix 19.3): the bar is the RMS level, the yellow line the peak, the white line the held peak, red on top = over.
     struct Side { float rms = -60.0f, peak = -60.0f, hold = -60.0f; bool ovr = false; bool operator!=(const Side& o) const { return rms != o.rms || peak != o.peak || hold != o.hold || ovr != o.ovr; } };
     Side m[2];
@@ -89,9 +90,9 @@ public:
         g.setColour(mx_::slot); g.fillRoundedRectangle(41.0f, 11.0f, 3.0f, 109.0f, 2.0f);
         auto th = juce::Rectangle<float>(34.5f, mx_::thumbTop(db), 16.0f, 22.0f);
         for (int y = 0; y < 22; y += 2) { g.setColour(((y / 2) % 2) == 0 ? juce::Colour(0xffcfcdc7) : juce::Colour(0xff8e8c87)); g.fillRect(th.getX(), th.getY() + float(y), 16.0f, 2.0f); }
-        g.setColour(juce::Colour(0xff1a1c1f)); g.drawRoundedRectangle(th, 2.0f, 1.0f);
+        g.setColour(ganged ? mx_::yel : juce::Colour(0xff1a1c1f)); g.drawRoundedRectangle(th, 2.0f, ganged ? 2.0f : 1.0f);   // yellow: in a fader group
     }
-    void mouseDown(const juce::MouseEvent& e) override { dragging = true; drag(e); }
+    void mouseDown(const juce::MouseEvent& e) override { if (e.mods.isShiftDown() && onShiftClick) { onShiftClick(); return; } dragging = true; drag(e); }
     void mouseDrag(const juce::MouseEvent& e) override { drag(e); }
     void mouseUp(const juce::MouseEvent&) override { dragging = false; }
     void mouseDoubleClick(const juce::MouseEvent&) override { if (wm::mixer::settings().doubleClickReset) { set(0.0f); if (onChange) onChange(0.0f); } }
@@ -138,7 +139,9 @@ public:
     SubmixCtx* sub = nullptr;
     bool submixSelected = false;   // this output strip is the current submix
     std::function<void(MockStrip*)> onSubmixMenu;
-    std::function<void()> onSoloOrCue;   // a solo or cue changed: other strips may change too (exclusive solo, one cue at a time)   // right-click on an output strip: copy, mirror, clear its mix
+    std::function<void()> onSoloOrCue;
+    std::function<void(MockStrip*, float)> onGang;        // channel fader moved by this many dB: move its fader group
+    std::function<void(MockStrip*)> onShiftFader;          // Shift-click on a channel fader: in or out of the temporary fader group   // a solo or cue changed: other strips may change too (exclusive solo, one cue at a time)   // right-click on an output strip: copy, mirror, clear its mix
     std::function<void(MockStrip*)> onSelect, onWrench, onFx, onSplit, onRoute, onLook;
     bool isBus, selected = false; int idx;
     MockStrip(wm::mixer::Mixer& m, bool asBus, int i) : mx(m), isBus(asBus), idx(i) {
@@ -157,7 +160,8 @@ public:
         gainBox.setJustificationType(juce::Justification::centred); gainBox.setEditable(false, true); gainBox.setFont(mx_::mono(8.5f)); gainBox.setColour(juce::Label::textColourId, mx_::yel);
         gainBox.setTooltip("Fader value in dB; double-click to type one"); gainBox.setColour(juce::Label::backgroundColourId, mx_::slot);
         gainBox.onTextChange = [this] { float v = gainBox.getText().trim().startsWith("-") && gainBox.getText().contains("inf") ? -60.0f : gainBox.getText().getFloatValue(); setGain(juce::jlimit(-60.0f, 6.0f, v)); refresh(); };
-        fader.onChange = [this](float v) { float old = isBus ? bus().volumeDb : gainNow(); setGain(v); if (isBus && bus().link && onGain) onGain(this, v - old); gainBox.setText(mx_::dbText(v), juce::dontSendNotification); };
+        fader.onChange = [this](float v) { float old = isBus ? bus().volumeDb : gainNow(); setGain(v); if (isBus && bus().link && onGain) onGain(this, v - old); if (!isBus && onGang) onGang(this, gainNow() - old); gainBox.setText(mx_::dbText(v), juce::dontSendNotification); };
+        fader.onShiftClick = [this] { if (!isBus && onShiftFader) onShiftFader(this); };
         pan.onValueChange = [this] { if (isBus) bus().pan = float(pan.getValue()); else ch().pan = float(pan.getValue()); };
         m_.onClick = [this] { if (isBus) bus().mute = !bus().mute; else ch().mute = !ch().mute; refresh(); };
         if (isBus) { s_.setButtonText("C"); s_.setTooltip("Cue: this output plays on the Cue/PFL output (Assign, Cue/PFL to; the playing monitor when none is set). Click again to stop"); s_.fillOn = juce::Colour(0xff01fcdc); }
@@ -193,6 +197,7 @@ public:
             repaint(14, 75, 46, 11);
         }
     }
+    void setGanged(bool g) { if (fader.ganged != g) { fader.ganged = g; fader.repaint(); } }
     void setLit(bool fxOpen, bool setOpen) { fx_.setToggleState(fxOpen, juce::dontSendNotification); w_.setToggleState(setOpen, juce::dontSendNotification); }
     void showParts(bool fxB, bool trimB, bool names) { fx_.setVisible(!isBus && fxB); t_.setVisible(!isBus && trimB); showNames = names; repaint(); }
     void refresh() {
@@ -438,6 +443,36 @@ public:
     // MIDI remote control: the output the channel faders send to (MIDI always works in submix mode), selecting it, and a light repaint.
     int submixBus() const { return subCtx.bus; }
     wm::mixer::MasterMemory& masterMemory() { return master; }
+    // Groups (TotalMix 19.5.2). Store takes what is set now: the temporary fader group (Shift-clicked faders), the mutes, the solos.
+    void showGroupsMenu() {
+        auto& st = mx.state(); juce::PopupMenu m;
+        static const char* kn[3] = {"Fader groups", "Mute groups", "Solo groups"};
+        static const char* from[3] = {"Store the temporary fader group in", "Store the channels muted now in", "Store the channels soloed now in"};
+        for (int k = 0; k < 3; ++k) {
+            juce::PopupMenu sub, store;
+            for (int sl = 0; sl < 4; ++sl) {
+                const auto& g = st.groups.members[k][sl];
+                juce::String label = "Group " + juce::String(sl + 1) + (g.empty() ? juce::String(" (empty)") : " (" + juce::String(int(g.size())) + " channels)");
+                sub.addItem(100 * (k + 1) + sl, label, !g.empty(), st.groups.on[k][sl]);
+                store.addItem(100 * (k + 4) + sl, "Group " + juce::String(sl + 1));
+            }
+            sub.addSeparator(); sub.addSubMenu(from[k], store);
+            m.addSubMenu(kn[k], sub);
+        }
+        m.addSeparator();
+        m.addItem(1, "Clear the temporary fader group (" + juce::String(int(tempGroup.size())) + " faders)", !tempGroup.empty());
+        m.addItem(2, "Shift-click a fader to add it to the temporary fader group", false);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&groupsB), [this, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
+            if (!safe || r <= 0) return;
+            auto& s2 = mx.state();
+            if (r == 1) { tempGroup.clear(); markGanged(); return; }
+            if (onBeforeEdit) onBeforeEdit();
+            const int k = r / 100 - 1, sl = r % 100;
+            if (k >= 0 && k < 3) wm::mixer::toggleGroup(s2, k, sl);
+            else if (k >= 3 && k < 6) wm::mixer::storeGroup(s2, k - 3, sl, k == 3 ? tempGroup : k == 4 ? wm::mixer::mutedNow(s2) : wm::mixer::soloedNow(s2));
+            markGanged(); refreshStrips(); if (onControlRoom) onControlRoom();
+        });
+    }
     void remoteSelectSubmix(int bus) { selectSubmix(bus); }
     void refreshValues() { for (auto& s : strips) { s->refresh(); s->repaint(); } syncCr(); }
     void paint(juce::Graphics&) override {}
@@ -479,6 +514,16 @@ private:
             s->onSelect = [this](MockStrip* st) { if (!st->isBus) pick(st->idx); else selectSubmix(st->idx); };
             s->onSubmixMenu = [this](MockStrip* st) { submixMenu(st->idx); };
             s->onSoloOrCue = [this] { refreshStrips(); };
+            s->onGang = [this](MockStrip* st, float d) {
+                if (wm::mixer::gangOf(mx.state(), st->idx, tempGroup).empty()) return;
+                wm::mixer::moveGang(mx.state(), rt, st->idx, subCtx.active ? subCtx.bus : -1, tempGroup, d);
+                for (auto& o : strips) if (!o->isBus && o.get() != st) o->refresh();
+            };
+            s->onShiftFader = [this](MockStrip* st) {
+                auto it = std::find(tempGroup.begin(), tempGroup.end(), st->idx);
+                if (it == tempGroup.end()) tempGroup.push_back(st->idx); else tempGroup.erase(it);
+                markGanged();
+            };
             s->onWrench = [this](MockStrip* st) { bool same = st->idx == selectedChannel; pick(st->idx); setPanelOpen(!(same && panelOpen_)); };
             s->onFx = [this](MockStrip* st) { bool same = st->idx == selectedChannel; pick(st->idx); setFxOpen(!(same && fxOpen_)); };
             s->onSplit = [this](MockStrip* st) { split(st->idx); };
@@ -498,7 +543,7 @@ private:
         for (int b = 0; b < int(mx.state().buses.size()); ++b) if (!mx.state().buses[size_t(b)].controlRoom) add(rOut, true, b);
         selectedChannel = juce::jlimit(0, juce::jmax(0, int(mx.state().channels.size()) - 1), selectedChannel);
         for (auto& s : strips) s->selected = !s->isBus && s->idx == selectedChannel;
-        applySubmixMode(); updateLit(); relayoutRows();
+        wm::mixer::sanitizeGroups(mx.state()); applySubmixMode(); updateLit(); markGanged(); relayoutRows();
     }
     bool monitorsLinked() { bool any = false, all = true; for (auto& b : mx.state().buses) if (b.controlRoom && (b.crRole <= 2 || b.crRole >= 8)) { any = true; all = all && b.link; } return any && all; }
     int crCount() { int n = 0; for (auto& b : mx.state().buses) if (b.controlRoom) ++n; return n; }
@@ -644,7 +689,8 @@ private:
         for (auto* x : {&showFxB, &showTrimB, &showNamesB}) { x->fillOn = juce::Colours::white; x->textOn = juce::Colour(0xff3308af); }
         auto menuBar = [this](MockButton& x, const juce::String& t, const char* tip, const char* what) { x.setButtonText(t); x.setTooltip(tip); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.textCol = juce::Colours::white; x.radius = 3.0f; x.fontSize = 9.0f; x.bold = true; sidebar.addAndMakeVisible(x);
             x.onClick = [&x, what] { juce::PopupMenu m; m.addItem(1, juce::String(what) + " (coming soon)", false); m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&x)); }; };
-        menuBar(groupsB, juce::CharPointer_UTF8("Groups   \xE2\x96\xB8"), "Channel groups (coming soon)", "Groups");
+        menuBar(groupsB, juce::CharPointer_UTF8("Groups   \xE2\x96\xB8"), "Fader, mute and solo groups (4 each), and the temporary fader group (Shift-click faders)", "Groups");
+        groupsB.onClick = [this] { showGroupsMenu(); };
         menuBar(presetsB, juce::CharPointer_UTF8("Layout presets   \xE2\x96\xB8"), "Saved strip layouts (coming soon)", "Layout presets");
         menuBar(remoteB, juce::CharPointer_UTF8("Remote \xC2\xB7 Mackie / OSC   \xE2\x96\xB8"), "Hardware controller and OSC remote (coming soon)", "Mackie / OSC remote");
         snaps.setTooltip("Snapshots: click to recall"); snaps.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); snaps.setModel(&snapModel); snapModel.owner = this; snaps.setRowHeight(14); sidebar.addAndMakeVisible(snaps);
@@ -760,6 +806,16 @@ private:
     MockRow rIn, rPb, rOut, rCr; MockSettings settings; MockFxPanel fxPanel;
     std::vector<std::unique_ptr<MockStrip>> strips, stripsOwned;
     wm::mixer::MasterMemory master;   // what the master mute / solo buttons switched off
+    std::vector<int> tempGroup;       // temporary fader group (Shift-click), runtime only
+    void markGanged() {
+        auto& st = mx.state();
+        tempGroup.erase(std::remove_if(tempGroup.begin(), tempGroup.end(), [&](int c) { return c < 0 || c >= int(st.channels.size()); }), tempGroup.end());
+        for (auto& s : strips) {
+            bool g = false;
+            if (!s->isBus) { g = std::find(tempGroup.begin(), tempGroup.end(), s->idx) != tempGroup.end(); for (int sl = 0; sl < 4 && !g; ++sl) if (st.groups.on[0][sl]) for (int c : st.groups.members[0][sl]) g = g || c == s->idx; }
+            s->setGanged(g);
+        }
+    }
     Side sidebar; LoudPanel loudPanel; juce::Label devLabel; MockButton spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
     bool fxOpen_ = false, panelOpen_ = false, showFx = true, showTrim = true, showNames = true; int areaW = 816, settingsX = 0;
 };
