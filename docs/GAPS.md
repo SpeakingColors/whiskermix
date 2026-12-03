@@ -31,8 +31,8 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 | Control strip | Post FX meters (not on the Digiface either), 2 Row | 19.5.1 | partial: 2 Row is a button only |
 | Control strip | Mute groups only in the current submix | 19.5.2 | partial: WhiskerMix mute groups mute on every output |
 | Control strip | Layout presets, Sub view, scroll markers | 19.5.3 to 19.5.4 | missing |
-| Preferences | Centre pan, FX send follows | 19.6 | partial: stored only |
-| Preferences | Lock UI, theme, snapshot "do not load Main volume" | 19.6 | partial: stored only |
+| Preferences | FX send follows highest submix / Main Out | 19.6 | missing: WhiskerMix has one FX return bus; option removed |
+| Preferences | Lock UI, theme, snapshot "do not load Main volume" | 19.6 | missing (the stored-only switches were removed from Settings) |
 | Settings | 2-row inputs | 19.7.1 | partial: stored only |
 | Settings | MIDI page (up to 4 remotes, Mackie) and OSC page | 19.7.2 to 19.7.3 | partial: one MIDI input for the 22.5 commands; no Mackie, no OSC |
 | Matrix | Mute and phase shown per cell, mono mode, label menus | 20 | missing |
