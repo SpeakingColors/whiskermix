@@ -283,10 +283,12 @@ private:
         addCard("Graphics", {S("Brightness correction", "theme", 1, {"Normal", "Dark", "Light", "High contr."}), T("Highlight submix frame", "hiSubmix", false), T("Light theme", "lightTheme", false)});
         addCard("Device handling", {T("Always init DSP devices with app settings", "initDsp", true), T("Count MADI channels per port", "madiPort", false), T("Disable ASIO direct monitoring", "noAsioDm", false),
             T("Read back AUX devices on start", "auxRead", false), T("Reduce volume peaks on snapshot load", "reducePeaks", false)});
-        OptSpec midi = T("MIDI controller 1", "rcMidi", false); midi.hint = "In: none  Out: none";
-        OptSpec osc = T("OSC", "rcOsc", false); osc.hint = "port in 7001, out 9001";
+        OptSpec midi = T("MIDI control", "rcMidi", false, "TotalMix-style MIDI control: CC 7 on channel 1 = main volume, notes on channel 1 = Dim 93, Mono 42, Talkback 94, Recall 95, Speaker B 50, snapshots 54 to 61, and CC 102 to 117 for the faders. Pick the input port in the gear menu, MIDI control input. WhiskerMix sends no MIDI back");
+        midi.hint = "port: gear menu";
+        OptSpec osc = T("OSC", "rcOsc", false); osc.hint = "not available yet";
+        OptSpec mk{OptSpec::Note, "Mackie Control", "rcMackieNote"}; mk.hint = "not available yet";
         OptSpec fk = T("F-keys A / B / C speakers", "rcFkeys", true); fk.hint = "F10 F11 F12";
-        addCard("Remote control", {midi, T("Mackie Control", "rcMackie", false), T("Map stereo to 2 mono faders", "rcStereoMap", false), osc, S("OSC faders per bank", "rcBank", 0, {"8", "16"}), S("Keyboard volume keys control", "rcVolKeys", 0, {"Main", "Linux output"}), fk});
+        addCard("Remote control", {midi, mk, T("Map stereo to 2 mono faders", "rcStereoMap", false), osc, S("OSC faders per bank", "rcBank", 0, {"8", "16"}), S("Keyboard volume keys control", "rcVolKeys", 0, {"Main", "Linux output"}), fk});
         rebuildDrops();
     }
     void rebuildDrops() {

@@ -16,6 +16,7 @@ struct Settings {
     bool showGrOnStrips = true;      // compressor gain reduction readout in the strip
     int aggClock = 0;                // Routing page, audio device aggregation: master clock 0 = Digiface, 1 = GPU, 2 = Auto (stored; the aggregation engine comes later)
     int aggDrift = 0;                // 0 = adaptive resample, 1 = off
+    std::string rcMidiIn;            // MIDI input port name for remote control (TotalMix 22.5); empty = none
     std::map<std::string, float> opt;   // Settings page options that are stored only (backed later), saved as "x_<name>"
     float getOpt(const std::string& k, float d) const { auto it = opt.find(k); return it == opt.end() ? d : it->second; }
     void setOpt(const std::string& k, float v) { opt[k] = v; }
@@ -25,6 +26,7 @@ struct Settings {
         std::snprintf(b, sizeof b, "{\"tooltips\":%d,\"dbl\":%d,\"auto\":%d,\"onstart\":%d,\"hold\":%.2f,\"gr\":%d,\"aggClock\":%d,\"aggDrift\":%d}", tooltips, doubleClickReset, autosave,
                       loadAutosaveOnStart, double(peakHoldSec), showGrOnStrips, aggClock, aggDrift);
         std::string out = b; out.pop_back();
+        { std::string n; for (char ch : rcMidiIn) if (ch != '"' && ch != '\\' && (unsigned char)ch >= 0x20) n += ch; out += ",\"rcIn\":\"" + n + "\""; }
         for (const auto& kv : opt) { char x[96]; std::snprintf(x, sizeof x, ",\"x_%s\":%.3f", kv.first.c_str(), double(kv.second)); out += x; }
         return out + "}";
     }
@@ -42,6 +44,8 @@ struct Settings {
         if (g("gr", v)) showGrOnStrips = v == "1";
         if (g("aggClock", v)) aggClock = std::atoi(v.c_str());
         if (g("aggDrift", v)) aggDrift = std::atoi(v.c_str());
+        {   const std::string key = "\"rcIn\":\""; size_t p = s.find(key);
+            if (p != std::string::npos) { p += key.size(); size_t e = s.find('"', p); if (e != std::string::npos && e - p < 256) rcMidiIn = s.substr(p, e - p); } }
         for (size_t p = s.find("\"x_"); p != std::string::npos; p = s.find("\"x_", p + 1)) {
             size_t q = s.find('"', p + 3); if (q == std::string::npos) break;
             size_t e = s.find_first_of(",}", q); if (e == std::string::npos || s[q + 1] != ':') continue;

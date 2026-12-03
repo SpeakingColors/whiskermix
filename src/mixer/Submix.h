@@ -18,7 +18,8 @@ inline float stripFaderDb(const State& st, const RoutingMatrix& rt, int ch, int 
 // Moves a channel strip's fader. In a submix this sets the send (at the bottom it removes the route); with Trim or no submix it sets the channel fader.
 inline void setStripFader(State& st, RoutingMatrix& rt, int ch, int submixBus, bool trim, float db) {
     db = std::min(6.0f, std::max(-120.0f, db));
-    if (submixBus < 0 || trim || submixBus >= rt.outputs() || ch < 0 || ch >= rt.inputs()) { st.channels[size_t(ch)].gainDb = db; return; }
+    if (ch < 0 || ch >= int(st.channels.size())) return;
+    if (submixBus < 0 || trim || submixBus >= rt.outputs() || ch >= rt.inputs()) { st.channels[size_t(ch)].gainDb = db; return; }
     rt.set(ch, submixBus, db <= kFaderMinDb ? kNoRoute : db);
 }
 // Copies the whole mix of output `from` onto output `to` (a one-time copy, 21.2).
