@@ -419,6 +419,10 @@ public:
         updateLit(); relayoutRows(); if (onSelect) onSelect(selectedChannel);
     }
     void refreshAll() { rebuild(); for (auto& s : strips) s->refresh(); refreshSnaps(); settings.sync(); syncCr(); }
+    // MIDI remote control: the output the channel faders send to (MIDI always works in submix mode), selecting it, and a light repaint.
+    int submixBus() const { return subCtx.bus; }
+    void remoteSelectSubmix(int bus) { selectSubmix(bus); }
+    void refreshValues() { for (auto& s : strips) { s->refresh(); s->repaint(); } syncCr(); }
     void paint(juce::Graphics&) override {}
     void resized() override {
         auto r = getLocalBounds(); int sideW = 150; auto sb = r.removeFromRight(sideW); r.removeFromRight(8);

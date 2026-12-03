@@ -87,3 +87,31 @@ Design phase. The pieces below were tested with stand-in commands and in the tes
 - **Bluetooth headsets and microphones.** They are ordinary PipeWire devices. Add a rule to `~/.config/whiskermix/links.conf`, for example `bus:PH -> node:bluez_output` (headset hears the PH output) or `node:bluez_input -> strip:ART VC` (headset microphone into a strip); `wm-links list` shows the names while the device is connected. A headset microphone usually switches the headset to its low-quality call mode; that is how Bluetooth works, not something WhiskerMix changes.
 - **Links that come back.** `wm-links apply` makes every link in the rules file; the `whiskermix-links` user service (installed with the virtual devices) repeats that every few seconds, so devices that connect later are wired up by themselves. `wm-links init` writes the default rules.
 - **System audio.** Apps play into the mixer when their output device is "WhiskerMix Computer" (it feeds the COMPUTER strip). Games that should stay in 5.1 keep the HDMI device as their output and do not pass through WhiskerMix.
+
+## MIDI remote control
+Works like TotalMix FX MIDI control (Digiface USB User's Guide, chapter 22.5). Pick the port in the gear menu, **MIDI control input**; that also turns MIDI control on (gear menu, Enable MIDI control). WhiskerMix only listens and sends no MIDI back.
+
+| Message (MIDI channel) | Does |
+|---|---|
+| CC 7 (ch 1) | Volume of the monitor that is playing (linked monitors follow) |
+| Note 93 (ch 1) | Dim |
+| Note 42 (ch 1) | Mono |
+| Note 94 (ch 1) | Talkback |
+| Note 95 (ch 1) | Recall |
+| Note 50 (ch 1) | Speaker B: next monitor (A, B, C, ...) |
+| Notes 54 to 61 (ch 1) | Load snapshot 1 to 8 (the snapshot list, in order) |
+| Note 45 (ch 1) | Trim Gains on/off (all channels) |
+| Note 44 / 43 (ch 1) | Master Mute / Master Solo: clear all mutes / solos |
+| CC 102 to 117 (ch 1 to 4) | Hardware input faders 1 to 64 (16 per channel) |
+| CC 102 to 117 (ch 5 to 8) | Playback faders |
+| CC 102 to 117 (ch 9 to 12) | Output faders |
+| CC 102 (ch 13) | Trim Gains on/off |
+| CC 104 + n (ch 13) | Make output channel n + 1 the current submix (104/105 = 1/2) |
+
+- Notes act on Note On; a release (Note Off or velocity 0) does nothing.
+- Input and playback faders always set the send to the current submix, as in TotalMix; a channel with Trim on moves its channel fader.
+- Fader numbers count the strips of a row in order; a stereo strip takes two numbers.
+- Values: 0 = off, 104 = 0 dB, 127 = +6 dB (from the manual's examples). In between WhiskerMix uses its own curve, linear in dB (1 = -60 dB). TotalMix's exact curve is not documented.
+- The manual's rule (16 faders per MIDI channel) and one of its examples ("B1 6A 0 = input 5") disagree; WhiskerMix follows the rule.
+- Not supported yet: Cue Main Out and Cue Phones (notes 62 to 64, ignored), Mackie Control, OSC.
+- Tested with the unit tests only, not with a MIDI controller yet.
