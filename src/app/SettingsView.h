@@ -1,6 +1,6 @@
 // Settings page, as in the approved mockup: channel layout table, then option cards (Mixer, Level meters, Mixer views,
 // Operation, Snapshots and workspaces, Devices, Remote control). Names, icons and colours show everywhere.
-// Options the app honours are wired (peak hold, gain reduction, double-click reset, autosave, tooltips, dim amount);
+// Options the app honours are wired (peak hold, OVR samples, RMS +3 dB, gain reduction, double-click reset, autosave, tooltips, dim amount);
 // the rest are stored in settings.json under "x_<name>" so they can be backed later.
 #pragma once
 #include "../mixer/MixerModel.h"
@@ -264,9 +264,9 @@ private:
             real(D("External input", "extIn", 0, none, "The stereo input the Ext. input button plays on the monitor outputs instead of the mix (for example a reference player)"), [this, chanToDrop] { return chanToDrop(mx.state().fn.extIn); }, [this, dropToChan](float v) { mx.state().fn.extIn = dropToChan(v); }),
             real(L("External input gain", "extGain", 0, -60, 6, 1, " dB", "Level of the external input on the monitor outputs, to match it to the mix"), [this] { return mx.state().fn.extGainDb; }, [this](float v) { mx.state().fn.extGainDb = v; }),
             S("Solo mode", "soloMode", 0, {"Solo", "PFL (live)"}), T("Exclusive solo", "exSolo", false), T("2-row: inputs only on top", "twoRowTop", false)});
-        addCard("Level meters", {L("Full scale samples for OVR", "clipN", 3, 1, 10, 1, "", "Samples in a row at full scale before the clip light turns on"),
+        addCard("Level meters", {L("Full scale samples for OVR", "clipN", 3, 1, 10, 1, "", "Samples in a row at or above 0 dBFS before a meter shows OVR (red); the light stays as long as the peak hold"),
             real(L("Peak hold time", "peak", 2, 0, 10, 0.5f, " s", "How long meter peaks stay. 0 = off"), [&st] { return st.peakHoldSec; }, [&st](float v) { st.peakHoldSec = v; }),
-            T("RMS +3 dB", "rms3", true),
+            T("RMS +3 dB", "rms3", true, "Shifts the RMS meters by +3 dB, so a full scale sine reads 0 dBFS on both peak and RMS"),
             real(T("Compressor/Expander meters", "gr", true, "Shows the compressor gain reduction under a strip when its compressor is on"), [&st] { return st.showGrOnStrips ? 1.0f : 0.0f; }, [&st](float v) { st.showGrOnStrips = v > 0.5f; }),
             T("Auto Level meters", "autoLevelM", true), T("Include Gain setting", "dynGain", true)});
         addCard("Mixer views", {T("FX send follows highest submix", "fxHigh", true), T("FX send follows Main Out mix", "fxMain", false), T("Center balance/pan when changing mono/stereo", "centerPan", true), T("Store channel open/closed in layout preset", "presetStrips", false)});
