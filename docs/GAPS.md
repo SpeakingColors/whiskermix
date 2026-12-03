@@ -1,0 +1,71 @@
+# WhiskerMix: what is still missing
+
+Checked on 2026-12-03 against:
+- RME Digiface USB User's Guide, TotalMix FX chapters 19 to 24 (printed pages 32 to 61);
+- Ferrofish PULSE16 DX User's Guide V2.0f (same manual for the plain Pulse 16, per the owner);
+- the approved mockups in `docs/mockups/`.
+
+Status words: **missing** (not there), **partial** (only a button or a stored setting that changes nothing, or only the model).
+
+Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
+
+## Done since the first list
+- **Control room:** Recall, Talkback, Listenback, Ext. input, Mute FX, Main fed by (engine, hardware Main mix and buttons), with the Settings, Mixer card driving them.
+- **FX tab:** Channel FX and Reverb / Echo.
+- **Monitors:** A, B, C and more, with link, the noise level helper, 5.1 HDMI output and key control.
+- **Names:** a fresh install starts with I/O names (ADAT 1/2 and so on).
+
+## TotalMix FX features still missing or partial
+| Area | Feature | Manual | Status |
+|---|---|---|---|
+| Channels | Fader sends to the selected submix (the TotalMix way of mixing) | 19.3 | missing: one channel fader for all outputs; per-output levels only on the Routing page |
+| Channels | Solo per submix, post-fader solo in place | 19.3 | partial: solo works for all outputs |
+| Channels | RMS meter, OVR (clip) indicator | 19.3, 19.6 | missing; stereo strips show the left peak twice (bug) |
+| Channels | Narrow strips | 19.3 | missing |
+| Channels | Trim mode | 19.3 | partial: flag only |
+| Channels | Context menu: copy, paste, clear an input mix; mirror | 19.3, 21.5 | missing |
+| Outputs | Cue button on outputs, Cue/PFL to Phones | 19.3, 19.4 | partial: stored, not used |
+| Outputs | Output settings: Talkback, No Trim, Loopback per output | 19.3 | missing |
+| Control strip | Master mute and solo restore the previous state | 19.5 | partial: they only clear |
+| Control strip | Submix / Free routing mode, RMS / Post FX meters, 2 Row | 19.5.1 | partial: buttons only |
+| Control strip | Groups (4 fader, mute, solo) | 19.5.2 | missing ("coming soon") |
+| Control strip | Layout presets, Sub view, scroll markers | 19.5.3 to 19.5.4 | missing |
+| Preferences | OVR samples, RMS +3 dB, peak hold on strips, centre pan, FX send follows | 19.6 | partial: stored only |
+| Preferences | Lock UI, theme, snapshot "do not load Main volume" | 19.6 | partial: stored only |
+| Settings | Solo/PFL mode, exclusive solo, 2-row inputs | 19.7.1 | partial: stored only |
+| Settings | MIDI page (up to 4 remotes, Mackie) and OSC page | 19.7.2 to 19.7.3 | partial: stored only; no MIDI or OSC control of the mixer |
+| Matrix | Mute and phase shown per cell, mono mode, label menus | 20 | missing |
+| Tips | Copy, mirror, delete one submix | 21.2 to 21.4 | missing |
+| Tips | Loopback recording of a submix | 21.6 | partial: through PipeWire ports and the STREAM output, no per-output button |
+| Remote | Mackie Control, CC and Note commands (Main volume, Dim, Mono, Talkback, Recall, Speaker B, snapshots) | 22 | missing |
+| Remote | OSC, TotalMix Remote | 22.7, 24 | missing |
+| DAW mode | DAW mode | 23 | partial: stored only |
+| Hardware | Digiface submixes other than Main (Phones and cue in hardware), hardware meters | protocol doc | missing: not decoded yet |
+
+## RemoteFish / Pulse 16 still missing or partial
+| Feature | Status |
+|---|---|
+| Measured external rate and lock state per port (status bar) | missing: state messages not decoded |
+| Active preset and MIDI indicator | missing |
+| Headphone mute in the app | partial: command probable, no button |
+| Partial preset load (only gains, levels or routing) | missing: bit meaning unclear |
+| BNC termination, MIDI control source | missing: commands unknown |
+| Level meters | partial: experimental, scale and order unchecked |
+| Channel names on gains and levels, linked pairs, "all +20" | missing (in the mockup) |
+| PIN lock, power | missing: front panel only in the manual |
+
+Clock source, sample rate, gains, levels, routing matrix, headphone settings, six presets, keyclick and brightness, and backup/restore to a file are already in the app (Pulse 16 page).
+
+## In the mockups, not in the app
+- **Fader group:** CUE on output strips; F (clear the temporary fader group).
+- **FX page:** EQ with 4 bands and presets, drive, auto level, expander; chorus on the FX bus; a main-out safety limiter; room EQ A/B/C that follows the speaker switch; FX latency and CPU readout.
+- **Routing page:** audio device aggregation settings (stored only).
+- **Pulse page:** status header (firmware, clock lock, ADAT rates); levels with names, link pairs and "all +20"; MIDI routing, language and delay compensation.
+- **MIDI hub:** clock send and receive (stored only), port sharing.
+
+## Common studio monitor-controller features not covered yet
+- **Speaker trims and bass:** per-speaker calibration trim (separate from volume); sub on/off and bass management.
+- **Mono checks:** solo left, solo right, side only, left/right swap; output polarity flip.
+- **Meters:** LUFS and true-peak loudness meter; correlation meter and goniometer.
+- **References:** reference track A/B with level matching.
+- **Level control:** a maximum-volume cap; a MIDI knob for monitor volume.
