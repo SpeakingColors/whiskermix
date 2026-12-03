@@ -13,6 +13,7 @@
 #include "../mixer/RoutingMatrix.h"
 #include "../mixer/Submix.h"
 #include "Dsp.h"
+#include "LevelMeter.h"
 #include "Reverb.h"
 #include "Chain.h"
 #include "TripleBuffer.h"
@@ -45,10 +46,10 @@ public:
         fxIn_.reset(new std::atomic<float>[kMaxChannels * kFxKinds]); fxOut_.reset(new std::atomic<float>[kMaxChannels * kFxKinds]);
         for (size_t i = 0; i < kMaxChannels * kFxKinds; ++i) { fxIn_[i] = 0; fxOut_[i] = 0; }
         buf_.assign(kMaxChannels, std::vector<float>(size_t(maxFrames)));
-        peakIn_.reset(new std::atomic<float>[kMaxChannels]); gr_.reset(new std::atomic<float>[kMaxChannels]);
-        peakOut_.reset(new std::atomic<float>[kMaxBuses * 2]);
-        for (size_t i = 0; i < kMaxChannels; ++i) { peakIn_[i] = 0; gr_[i] = 0; }
-        for (size_t i = 0; i < kMaxBuses * 2; ++i) peakOut_[i] = 0;
+        gr_.reset(new std::atomic<float>[kMaxChannels]);
+        for (size_t i = 0; i < kMaxChannels; ++i) gr_[i] = 0;
+        tapIn_.reset(new MeterTap[kMaxChannels * 2]); tapOut_.reset(new MeterTap[kMaxBuses * 2]);
+        mIn_.assign(kMaxChannels * 2, LevelMeter{}); mOut_.assign(kMaxBuses * 2, LevelMeter{});
         rev_.assign(kMaxBuses, ReverbUnit{}); dly_.assign(kMaxBuses, ShimmerDelay{});
         for (auto& r : rev_) r.prepare(sr_);
         for (auto& d : dly_) d.prepare(sr_);
@@ -111,7 +112,7 @@ public:
         }
         const int fxBus = wm::mixer::fxReturnIndex(st);   // -1 = no FX return (fewer than two buses)
         if (nc != nc_ || nb != nb_) {   // channels or buses added or removed live: reset the DSP state of the ones that appeared
-            for (size_t c = nc_; c < nc; ++c) { fx_[c] = ChannelFx{}; }
+            for (size_t c = nc_; c < nc; ++c) { fx_[c] = ChannelFx{}; mIn_[c * 2] = LevelMeter{}; mIn_[c * 2 + 1] = LevelMeter{}; }
             for (size_t c = 0; c < kMaxChannels; ++c) for (size_t b = 0; b < kMaxBuses; ++b)
                 if (c >= nc_ || b >= nb_) { cur_[(c * kMaxBuses + b) * 2] = 0; cur_[(c * kMaxBuses + b) * 2 + 1] = 0; }
             nc_ = nc; nb_ = nb;
@@ -120,12 +121,14 @@ public:
         for (size_t o = 0; o < nb * 2; ++o) std::fill(out[o], out[o] + n, 0.0f);
         bool anySolo = false;
         for (const auto& c : st.channels) anySolo = anySolo || c.solo;
+        const float ra = rmsCoef(sr_); const int ovrN = ovrSamples_.load(std::memory_order_relaxed);
         // Pass 1: peaks and channel EQ/compressor.
         for (size_t c = 0; c < nc; ++c) {
             const auto& ch = st.channels[c];
-            float pk = 0;
-            for (int i = 0; i < n; ++i) pk = std::max(pk, std::fabs(in[c][i]));
-            peakIn_[c].store(pk, std::memory_order_relaxed);
+            // meters: left (or mono) side, and the right side of a stereo strip (its own right input, or the next strip)
+            mIn_[c * 2].block(in[c], n, ra, ovrN, tapIn_[c * 2]);
+            const float* rsrc = (inR && ch.stereoLinked && inR[c]) ? inR[c] : (ch.stereoLinked && c + 1 < nc) ? in[c + 1] : nullptr;
+            if (rsrc) mIn_[c * 2 + 1].block(rsrc, n, ra, ovrN, tapIn_[c * 2 + 1]); else mIn_[c * 2 + 1].silent(tapIn_[c * 2 + 1]);
             srcp_[c] = in[c];
             bool chainOn = false; for (int k = 0; k < kFxKinds; ++k) chainOn = chainOn || ch.chain.s[k].on;
             if (ch.fx.eqOn || ch.fx.compOn || chainOn) {
@@ -262,9 +265,8 @@ public:
             }
             for (size_t k = 0; k < 2; ++k) {
                 float* o = out[b * 2 + k];
-                float pk = 0;
-                for (int i = 0; i < n; ++i) { o[i] *= v; pk = std::max(pk, std::fabs(o[i])); }
-                peakOut_[b * 2 + k].store(pk, std::memory_order_relaxed);
+                for (int i = 0; i < n; ++i) o[i] *= v;
+                mOut_[b * 2 + k].block(o, n, ra, ovrN, tapOut_[b * 2 + k]);
             }
         }
     }
@@ -273,8 +275,16 @@ public:
     float fxInPeak(int c, int kind) const { return fxIn_[size_t(c) * kFxKinds + size_t(kind)].load(std::memory_order_relaxed); }
     float fxOutPeak(int c, int kind) const { return fxOut_[size_t(c) * kFxKinds + size_t(kind)].load(std::memory_order_relaxed); }
     float gainReductionDb(int c) const { return gr_[size_t(c)].load(std::memory_order_relaxed); }
-    float inputPeakDb(int c) const { return toDb(peakIn_[size_t(c)].load(std::memory_order_relaxed)); }
-    float outputPeakDb(int o) const { return toDb(peakOut_[size_t(o)].load(std::memory_order_relaxed)); }
+    // Meters. side 0 = left or mono, 1 = right of a stereo strip (-120 dB on a mono strip). Output o = bus * 2 + side.
+    float inputPeakDb(int c, int side = 0) const { return toDb(tapIn_[size_t(c) * 2 + size_t(side)].peak.load(std::memory_order_relaxed)); }
+    float inputRmsDb(int c, int side = 0) const { return msToDb(tapIn_[size_t(c) * 2 + size_t(side)].ms.load(std::memory_order_relaxed)); }
+    float outputPeakDb(int o) const { return toDb(tapOut_[size_t(o)].peak.load(std::memory_order_relaxed)); }
+    float outputRmsDb(int o) const { return msToDb(tapOut_[size_t(o)].ms.load(std::memory_order_relaxed)); }
+    // Overs (OVR) counted since the last call; the UI takes them and holds the OVR light.
+    int takeInputOvers(int c, int side = 0) { return tapIn_[size_t(c) * 2 + size_t(side)].overs.exchange(0, std::memory_order_relaxed); }
+    int takeOutputOvers(int o) { return tapOut_[size_t(o)].overs.exchange(0, std::memory_order_relaxed); }
+    // Preferences, "Full scale samples for OVR": consecutive samples at or above 0 dBFS that make an over (1 to 10).
+    void setOverSamples(int k) { ovrSamples_.store(k < 1 ? 1 : k > 10 ? 10 : k, std::memory_order_relaxed); }
 
 private:
     static float toDb(float v) { return v < 1e-6f ? -120.0f : 20.0f * std::log10(v); }
@@ -297,7 +307,10 @@ private:
     std::vector<ReverbUnit> rev_;
     std::vector<ShimmerDelay> dly_;
     std::vector<std::vector<float>> buf_;
-    std::unique_ptr<std::atomic<float>[]> peakIn_, peakOut_, gr_;
+    std::unique_ptr<std::atomic<float>[]> gr_;
+    std::unique_ptr<MeterTap[]> tapIn_, tapOut_;   // [channel * 2 + side], [bus * 2 + side]
+    std::vector<LevelMeter> mIn_, mOut_;
+    std::atomic<int> ovrSamples_{3};
 };
 
 }  // namespace wm::engine

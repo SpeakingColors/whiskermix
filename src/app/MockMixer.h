@@ -58,9 +58,15 @@ public:
 // Fader block (67 x 120): dB scale, two meters, slot and the striped thumb, all at the mockup's pixel positions.
 class MockFader : public juce::Component {
 public:
-    std::function<void(float)> onChange; float db = 0.0f, mL = -60.0f, mR = -60.0f; bool dragging = false;
+    std::function<void(float)> onChange; float db = 0.0f; bool dragging = false;
+    // Meter per side (TotalMix 19.3): the bar is the RMS level, the yellow line the peak, the white line the held peak, red on top = over.
+    struct Side { float rms = -60.0f, peak = -60.0f, hold = -60.0f; bool ovr = false; bool operator!=(const Side& o) const { return rms != o.rms || peak != o.peak || hold != o.hold || ovr != o.ovr; } };
+    Side m[2];
     void set(float v) { db = juce::jlimit(-60.0f, 6.0f, v); repaint(); }
-    void meters(float l, float r) { l = juce::jlimit(-60.0f, 6.0f, l); r = juce::jlimit(-60.0f, 6.0f, r); if (l != mL || r != mR) { mL = l; mR = r; repaint(); } }
+    void meters(Side l, Side r) {
+        for (auto* x : {&l, &r}) { x->rms = juce::jlimit(-60.0f, 6.0f, x->rms); x->peak = juce::jlimit(-60.0f, 6.0f, x->peak); x->hold = juce::jlimit(-60.0f, 6.0f, x->hold); }
+        if (l != m[0] || r != m[1]) { m[0] = l; m[1] = r; repaint(); }
+    }
     void paint(juce::Graphics& g) override {
         static const struct { const char* t; float db; int y; } sc[6] = {{"0", 0, -5}, {"-6", -6, 14}, {"-12", -12, 31}, {"-24", -24, 57}, {"-48", -48, 88}, {"\xE2\x88\x9E", -60, 115}};
         // the first label is "+6" in the mockup scale: tick text for the 0 dB mark shown as "0"
@@ -69,12 +75,15 @@ public:
         for (int k = 0; k < 2; ++k) {
             auto box = juce::Rectangle<float>(21.0f + 6.0f * float(k), 11.0f, 5.0f, 109.0f);
             g.setColour(mx_::slot); g.fillRect(box);
-            float lv = k == 0 ? mL : mR; float top = mx_::thumbTop(lv) + 11.0f;
-            if (lv > -59.9f) {
+            const Side& sd = m[k]; float top = mx_::thumbTop(sd.rms) + 11.0f;
+            if (sd.rms > -59.9f) {
                 juce::ColourGradient gr(juce::Colour(0xffff1383), 0, box.getY(), juce::Colour(0xff6cc9f5), 0, box.getBottom(), false);
                 gr.addColour(0.10, juce::Colour(0xffff1383)); gr.addColour(0.10001, juce::Colour(0xffa43dff)); gr.addColour(0.40, juce::Colour(0xffa43dff)); gr.addColour(0.40001, juce::Colour(0xff6cc9f5));
                 g.setGradientFill(gr); g.fillRect(box.withTop(juce::jmax(box.getY(), top)));
             }
+            if (sd.peak > -59.9f) { g.setColour(mx_::yel); g.fillRect(box.getX(), juce::jmax(box.getY(), mx_::thumbTop(sd.peak) + 11.0f), box.getWidth(), 1.0f); }
+            if (sd.hold > sd.peak + 0.5f) { g.setColour(juce::Colours::white); g.fillRect(box.getX(), juce::jmax(box.getY(), mx_::thumbTop(sd.hold) + 11.0f), box.getWidth(), 1.0f); }
+            if (sd.ovr) { g.setColour(juce::Colour(0xffff2a2a)); g.fillRect(box.getX(), box.getY(), box.getWidth(), 4.0f); }
         }
         g.setColour(mx_::slot); g.fillRoundedRectangle(41.0f, 11.0f, 3.0f, 109.0f, 2.0f);
         auto th = juce::Rectangle<float>(34.5f, mx_::thumbTop(db), 16.0f, 22.0f);
@@ -134,7 +143,22 @@ public:
     wm::mixer::Bus& bus() { return mx.state().buses[size_t(idx)]; }
     juce::String name() { return isBus ? juce::String(bus().name) : juce::String(ch().name); }
     juce::Colour colour() { return isBus ? juce::Colour(0xff6a6f7a) : stripColour(ch().colour); }
-    void setLevels(float l, float r) { fader.meters(l, r); if (l > pkL) pkL = l; if (r > pkR) pkR = r; }
+    // Meter values from the engine (dB, overs since the last call). The number above the fader shows the held peak, or the RMS level
+    // in RMS mode (View options), and OVR after an over; it is updated twice per second, as in TotalMix (19.3).
+    void setMeter(const float peak[2], const float rms[2], const int overs[2], double nowSec, float holdSec, bool rmsMode, bool rms3) {
+        MockFader::Side sd[2];
+        for (int k = 0; k < 2; ++k) {
+            hold[k].update(peak[k], overs[k] > 0, nowSec, holdSec);
+            sd[k].peak = peak[k]; sd[k].rms = rms[k] + (rms3 ? wm::engine::kRms3Db : 0.0f); sd[k].hold = holdSec > 0.0f ? hold[k].holdDb : -60.0f; sd[k].ovr = hold[k].ovr;
+            readMax[k] = juce::jmax(readMax[k], rmsMode ? sd[k].rms : peak[k]);
+        }
+        fader.meters(sd[0], sd[1]);
+        if (nowSec - readAt >= 0.5) {
+            for (int k = 0; k < 2; ++k) { readTxt[k] = hold[k].ovr ? juce::String("OVR") : mx_::dbText(juce::jmax(-60.0f, readMax[k]), 0); readOvr[k] = hold[k].ovr; readMax[k] = -120.0f; }
+            readAt = nowSec;
+            repaint(14, 75, 46, 11);
+        }
+    }
     void setLit(bool fxOpen, bool setOpen) { fx_.setToggleState(fxOpen, juce::dontSendNotification); w_.setToggleState(setOpen, juce::dontSendNotification); }
     void showParts(bool fxB, bool trimB, bool names) { fx_.setVisible(!isBus && fxB); t_.setVisible(!isBus && trimB); showNames = names; repaint(); }
     void refresh() {
@@ -165,8 +189,8 @@ public:
             g.setColour(mx_::yel); g.setFont(mx_::mono(10.0f));
             float p = isBus ? bus().pan : ch().pan; g.drawText(juce::String(int(std::round(std::fabs(p) * 50))), 44, 32, 14, 13, juce::Justification::centred, false);
         }
-        g.setFont(mx_::f(8.0f)); g.setColour(mx_::mute);
-        g.drawText(mx_::dbText(pkL, 0) + " " + mx_::dbText(pkR, 0), 14, 75, 46, 11, juce::Justification::centred, false);
+        g.setFont(mx_::f(8.0f));
+        for (int k = 0; k < 2; ++k) { g.setColour(readOvr[k] ? juce::Colour(0xffff2a2a) : mx_::mute); g.drawText(readTxt[k], 14 + 23 * k, 75, 23, 11, juce::Justification::centred, false); }
         if (showNames) { g.setFont(mx_::f(9.0f)); g.setColour(mx_::mute); g.drawText(hwLabel(), 0, 230, kW - 1, 12, juce::Justification::centred, false); }
     }
     void resized() override {
@@ -216,10 +240,11 @@ private:
         if (isBus) { bus().volumeDb = v; return; }
         if (sub && sub->active && sub->rt) wm::mixer::setStripFader(mx.state(), *sub->rt, idx, sub->bus, ch().trim, v); else ch().gainDb = v;
     }
-    wm::mixer::Mixer& mx; bool showNames = true; float pkL = -60.0f, pkR = -60.0f;
+    wm::mixer::Mixer& mx; bool showNames = true;
+    wm::engine::MeterHold hold[2]; float readMax[2] = {-120.0f, -120.0f}; double readAt = 0.0; juce::String readTxt[2]; bool readOvr[2] = {false, false};
     MockKnob pan; MockFader fader; juce::Label gainBox; MockButton m_, s_, dim_, t_, w_, fx_, d_, st_, go_;
 public:
-    void clearPeaks() { pkL = pkR = -60.0f; repaint(); }
+    void clearPeaks() { for (auto& h : hold) h.clear(); readOvr[0] = readOvr[1] = false; readTxt[0] = readTxt[1] = {}; repaint(); }
 };
 
 // The 108 px settings column of the selected channel.
@@ -376,10 +401,20 @@ public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { scrollBy(w.deltaY); }
 private:
     void timerCallback() override {
+        const double now = juce::Time::getMillisecondCounterHiRes() * 0.001; const auto& prefs = wm::mixer::settings();
+        const float holdSec = prefs.peakHoldSec; const bool rms3 = prefs.getOpt("rms3", 1) > 0.5f;
+        eng.setOverSamples(int(prefs.getOpt("clipN", 3) + 0.5f));
         for (auto& s : strips) {
             if (!s->isShowing()) continue;
-            if (s->isBus) { int b = s->idx; s->setLevels(eng.outputPeakDb(b * 2), eng.outputPeakDb(b * 2 + 1)); }
-            else { float p = eng.inputPeakDb(s->idx); s->setLevels(p, p); }
+            float pk[2], rms[2]; int ov[2];
+            if (s->isBus) {
+                const int b = s->idx, o[2] = {b * 2, s->bus().stereo ? b * 2 + 1 : b * 2};
+                for (int k = 0; k < 2; ++k) { pk[k] = eng.outputPeakDb(o[k]); rms[k] = eng.outputRmsDb(o[k]); ov[k] = k == 1 && o[1] == o[0] ? ov[0] : eng.takeOutputOvers(o[k]); }
+            } else {
+                const int side[2] = {0, s->ch().stereoLinked ? 1 : 0};
+                for (int k = 0; k < 2; ++k) { pk[k] = eng.inputPeakDb(s->idx, side[k]); rms[k] = eng.inputRmsDb(s->idx, side[k]); ov[k] = k == 1 && side[1] == 0 ? ov[0] : eng.takeInputOvers(s->idx, side[k]); }
+            }
+            s->setMeter(pk, rms, ov, now, holdSec, meterIsRms, rms3);
         }
         if (deviceStatus && devLabel.getText() != juce::String(deviceStatus())) devLabel.setText(deviceStatus(), juce::dontSendNotification);
     }
@@ -531,7 +566,7 @@ private:
         modeSub.onClick = [this] { routeFree = false; applySubmixMode(); };
         modeFree.onClick = [this] { routeFree = true; applySubmixMode(); };
         routeFree = wm::mixer::settings().getOpt("routeMode", 0.0f) > 0.5f;
-        vo(meterPost, "POST FX", "Meters show the level after FX (now: peak level; not wired to the engine yet)"); vo(meterRms, "RMS", "Meters show RMS level (not wired to the engine yet)");
+        vo(meterPost, "PEAK", "The number above each fader shows the held peak level (the bar is always RMS, the yellow line the peak)"); vo(meterRms, "RMS", "The number above each fader shows the RMS level (Settings: RMS +3 dB, peak hold time, full scale samples for OVR)");
         meterPost.setToggleState(true, juce::dontSendNotification);
         meterPost.onClick = [this] { meterIsRms = false; meterPost.setToggleState(true, juce::dontSendNotification); meterRms.setToggleState(false, juce::dontSendNotification); };
         meterRms.onClick = [this] { meterIsRms = true; meterPost.setToggleState(false, juce::dontSendNotification); meterRms.setToggleState(true, juce::dontSendNotification); };
