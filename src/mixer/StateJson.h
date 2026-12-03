@@ -8,6 +8,7 @@
 #include <string>
 #include "MixerModel.h"
 #include "RoutingMatrix.h"
+#include "Groups.h"
 
 namespace wm::mixer {
 
@@ -151,7 +152,7 @@ inline std::string toJson(const State& st) {
     const auto& f = st.fn;
     o += "],\"cr\":{\"tb\":" + std::string(b01(f.talkback)) + ",\"lb\":" + b01(f.listenback) + ",\"ext\":" + b01(f.extInput) + ",\"mfx\":" + b01(f.muteFx)
        + ",\"tbIn\":" + std::to_string(f.talkIn) + ",\"lbIn\":" + std::to_string(f.listenIn) + ",\"extIn\":" + std::to_string(f.extIn)
-       + ",\"tbDim\":" + num(f.talkDimDb, 1) + ",\"lbDim\":" + num(f.listenDimDb, 1) + ",\"extGain\":" + num(f.extGainDb, 1) + ",\"recall\":" + num(f.recallDb, 1) + ",\"soloBus\":" + std::to_string(f.soloBus) + ",\"cue\":" + std::to_string(f.cueBus) + "}";
+       + ",\"tbDim\":" + num(f.talkDimDb, 1) + ",\"lbDim\":" + num(f.listenDimDb, 1) + ",\"extGain\":" + num(f.extGainDb, 1) + ",\"recall\":" + num(f.recallDb, 1) + ",\"soloBus\":" + std::to_string(f.soloBus) + ",\"cue\":" + std::to_string(f.cueBus) + ",\"grp\":\"" + groupsToString(st) + "\"}";
     return o + "}";
 }
 
@@ -261,6 +262,10 @@ inline bool fromJson(const std::string& s, State& st) {
             boolField(s, cr, ce, "tb", f.talkback); boolField(s, cr, ce, "lb", f.listenback); boolField(s, cr, ce, "ext", f.extInput); boolField(s, cr, ce, "mfx", f.muteFx);
             intField(s, cr, ce, "tbIn", f.talkIn, -1, int(kStateMaxChannels)); intField(s, cr, ce, "lbIn", f.listenIn, -1, int(kStateMaxChannels)); intField(s, cr, ce, "extIn", f.extIn, -1, int(kStateMaxChannels));
             numField(s, cr, ce, "tbDim", f.talkDimDb, -60, 0); numField(s, cr, ce, "lbDim", f.listenDimDb, -60, 0); numField(s, cr, ce, "extGain", f.extGainDb, -60, 6); numField(s, cr, ce, "recall", f.recallDb, -120, 6); intField(s, cr, ce, "soloBus", f.soloBus, -1, int(kStateMaxBuses)); intField(s, cr, ce, "cue", f.cueBus, -1, int(kStateMaxBuses));
+            {   // groups: digits and . - | only, longer than a name, so read here and not with field()
+                const size_t gp = s.find("\"grp\":\"", cr);
+                if (gp != std::string::npos && gp < ce) { const size_t a = gp + 7, b = s.find('"', a); if (b != std::string::npos && b <= ce && b - a < 4096) groupsFromString(n, s.substr(a, b - a)); }
+            }
         }
     }
     if (!sawCr) for (size_t i = 0; i < n.buses.size() && i < 2; ++i) { n.buses[i].controlRoom = true; n.buses[i].crRole = int(i) + 1; }

@@ -19,6 +19,7 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 - **MIDI control:** the 22.5 notes and CCs (main volume, Dim, Mono, Talkback, Recall, Speaker B, snapshots, Trim Gains, master mute/solo, faders of all three rows, submix select).
 - **Solo and cue:** master mute / solo switch off and back on, exclusive solo, Cue on output strips, Cue/PFL to (Assign), PFL live mode (19.3, 19.5, 19.7.1).
 - **Speaker care:** listen checks (L, R, side, swap), polarity, speaker trim, safety limiter per output (software path).
+- **Groups:** temporary fader group (Shift-click), 4 stored fader, mute and solo groups (19.3, 19.5.2).
 - **Submix mode:** faders send to the selected output, Trim, solo in the current mix only, copy / mirror / clear a mix (19.3, 21.2 to 21.4).
 
 ## TotalMix FX features still missing or partial
@@ -28,7 +29,7 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 | Channels | Context menu on an input: copy, paste, clear that input's sends | 21.5 | missing |
 | Outputs | Output settings: Talkback, No Trim, Loopback per output | 19.3 | missing |
 | Control strip | Post FX meters (not on the Digiface either), 2 Row | 19.5.1 | partial: 2 Row is a button only |
-| Control strip | Groups (4 fader, mute, solo) | 19.5.2 | missing ("coming soon") |
+| Control strip | Mute groups only in the current submix | 19.5.2 | partial: WhiskerMix mute groups mute on every output |
 | Control strip | Layout presets, Sub view, scroll markers | 19.5.3 to 19.5.4 | missing |
 | Preferences | Centre pan, FX send follows | 19.6 | partial: stored only |
 | Preferences | Lock UI, theme, snapshot "do not load Main volume" | 19.6 | partial: stored only |
@@ -57,7 +58,6 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 Clock source, sample rate, gains, levels, routing matrix, headphone settings, six presets, keyclick and brightness, and backup/restore to a file are already in the app (Pulse 16 page).
 
 ## In the mockups, not in the app
-- **Fader group:** CUE on output strips; F (clear the temporary fader group).
 - **FX page:** EQ with 4 bands and presets, drive, auto level, expander; chorus on the FX bus; room EQ A/B/C that follows the speaker switch; FX latency and CPU readout.
 - **Routing page:** audio device aggregation settings (stored only).
 - **Pulse page:** status header (firmware, clock lock, ADAT rates); levels with names, link pairs and "all +20"; MIDI routing, language and delay compensation.
