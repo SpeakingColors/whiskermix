@@ -492,6 +492,7 @@ private:
         const float holdSec = prefs.peakHoldSec; const bool rms3 = prefs.getOpt("rms3", 1) > 0.5f;
         eng.setOverSamples(int(prefs.getOpt("clipN", 3) + 0.5f));
         mx.state().fn.pfl = prefs.getOpt("soloMode", 0) > 0.5f;   // Settings, Solo mode: PFL (live)
+        mx.state().fn.monitorCapDb = prefs.getOpt("monCap", 6);   // Settings, maximum monitor volume
         { const bool am = wm::mixer::anyChannelMute(mx.state()), as = wm::mixer::anyChannelSolo(mx.state());
           if (muteAll.getToggleState() != am) muteAll.setToggleState(am, juce::dontSendNotification); if (soloAll.getToggleState() != as) soloAll.setToggleState(as, juce::dontSendNotification); }
         for (auto& s : strips) {

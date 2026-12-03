@@ -22,6 +22,7 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 - **Groups:** temporary fader group (Shift-click), 4 stored fader, mute and solo groups (19.3, 19.5.2).
 - **Pulse page:** Link pairs and All +20 on the levels (confirmed gain command only).
 - **OSC control:** receive only, the TotalMix OSC table commands that map to WhiskerMix (pages 1 to 3, setSubmix, setBankStart).
+- **Volume cap:** Settings, Maximum monitor volume (monitor outputs never play louder). A MIDI knob on CC 7 or OSC /1/mastervolume sets the monitor volume.
 - **Submix mode:** faders send to the selected output, Trim, solo in the current mix only, copy / mirror / clear a mix (19.3, 21.2 to 21.4).
 
 ## TotalMix FX features still missing or partial
@@ -69,4 +70,3 @@ Clock source, sample rate, gains, levels, routing matrix, headphone settings, si
 - **Bass:** sub on/off and bass management.
 - **Meters:** goniometer (vector scope).
 - **References:** reference track A/B with level matching.
-- **Level control:** a maximum-volume cap; a MIDI knob for monitor volume.

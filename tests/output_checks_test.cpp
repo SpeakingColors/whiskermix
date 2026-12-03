@@ -31,6 +31,13 @@ int main() {
     // saved and loaded
     { b.check = 3; b.polL = true; b.trimDb = -2.5f; b.limiter = true; mixer::State back; CHECK(mixer::fromJson(mixer::toJson(st), back));
       const auto& x = back.buses[0]; CHECK(x.check == 3 && x.polL && !x.polR && std::fabs(x.trimDb + 2.5f) < 0.01f && x.limiter); }
+    // maximum monitor volume: a monitor at +6 dB with the cap at -10 dB plays at -10 dB; a non-monitor output is not capped
+    {   mixer::Mixer h(1, 2); mixer::RoutingMatrix hr(1, 2); auto& hs = h.state(); hr.set(0, 0, 0.0f); hr.set(0, 1, 0.0f);
+        hs.buses[0].controlRoom = true; hs.buses[0].crRole = 1; hs.buses[0].volumeDb = 6.0f; hs.buses[1].volumeDb = 6.0f; hs.fn.monitorCapDb = -10.0f;
+        engine::AudioEngine he(h, hr); he.prepare(256); std::vector<float> x(256, 0.1f); std::vector<std::vector<float>> o(4, std::vector<float>(256));
+        const float* in[1] = {x.data()}; float* op[4] = {o[0].data(), o[1].data(), o[2].data(), o[3].data()}; he.sync(); for (int i = 0; i < 200; ++i) he.process(in, op, 256);
+        const float pan = std::cos(0.78539816f);
+        CHECK(near(o[0][255], 0.1f * pan * std::pow(10.0f, -0.5f)) && near(o[2][255], 0.1f * pan * std::pow(10.0f, 0.3f))); }
     std::printf("output checks: passed\n");
     return 0;
 }
