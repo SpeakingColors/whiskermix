@@ -1,6 +1,6 @@
 # WhiskerMix manual
 
-WhiskerMix is a mixer and studio hub by Studio 87 for an RME Digiface USB with a Ferrofish Pulse 16 DX behind it. It was made for that setup and tested only there. Other RME interfaces may work for the audio part and may not for the hardware mixer; you are welcome to try.
+WhiskerMix is a mixer and studio hub by Studio 87 for an RME Digiface USB with a Ferrofish Pulse 16 behind it. It was made for that setup only and has not been run on that hardware yet. Other RME interfaces may work for the audio part and may not for the hardware mixer; you are welcome to try.
 
 ## How the mixer works
 The mixer is a blend of two things:
@@ -20,6 +20,9 @@ See INSTALL.txt in your system's folder. Linux needs PipeWire and libusb; the in
 - The wrench opens that channel's settings: stereo link, width, M/S, phase L/R, EQ, dynamics, FX send. The x closes only the panel.
 - Main: volume, Dim (-20 dB), Mono, The monitor button cycles through the monitor outputs A, B, C, ... (see Monitor outputs below). Snapshots store the whole mixer under a name; workspaces 1 to 5 are quick slots; Save/Load write .wmix files.
 - Undo and redo cover every change.
+- **Routing mode SUBMIX** (View options, the default, as in TotalMix): click an output's name to make it the current mix; it gets an orange outline. The input and playback faders then set how much of each channel goes to that output, and a fader at the bottom removes the route. Solo only acts on the current mix. Right-click an output for: use as current mix, copy to, mirror to (copy plus volume and mute), clear. With **TRIM** on, the faders move the channel level for every output instead.
+- **Routing mode FREE**: the faders are plain channel faders for every output; per-output levels are set on the Routing page. Solo acts on every output.
+- On the Digiface, the hardware Main mix gets the channel fader plus the send to Main. The Digiface's other hardware mixes (phones, cue) are not decoded yet, so those mixes run on the computer.
 
 ### Routing
 Inputs and playbacks on the rows, outputs on the columns. Tap a square to route, drag up or down for the level, double-click resets, wheel steps by 1 dB. The Cables view lists the active routes.

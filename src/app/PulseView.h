@@ -154,7 +154,7 @@ public:
         // header band
         g.setColour(juce::Colour(0xff34373e)); g.fillRoundedRectangle(conn.toFloat(), 8.0f); g.setColour(col::line); g.drawRoundedRectangle(conn.toFloat().reduced(0.5f), 8.0f, 1.0f);
         { juce::Font f(20.0f, juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.setColour(ink); g.drawText("PULSE 16", conn.getX() + 12, conn.getY() + 5, 130, 30, juce::Justification::centredLeft); }
-        g.setFont(juce::Font(10.0f)); g.setColour(mute); g.drawText("Ferrofish Pulse 16 DX over MIDI SysEx", conn.getX() + 140, conn.getY() + 10, 220, 20, juce::Justification::centredLeft);
+        g.setFont(juce::Font(10.0f)); g.setColour(mute); g.drawText("Ferrofish Pulse 16 over MIDI SysEx", conn.getX() + 140, conn.getY() + 10, 220, 20, juce::Justification::centredLeft);
         bool on = session.status() == wm::pulse16::Status::Connected;
         auto pill = [&](juce::Rectangle<int> r, const juce::String& t, bool dot, juce::Colour dc, bool mono) {
             g.setColour(juce::Colour(0xff1f2125)); g.fillRoundedRectangle(r.toFloat(), 11.0f); g.setColour(col::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 11.0f, 1.0f);

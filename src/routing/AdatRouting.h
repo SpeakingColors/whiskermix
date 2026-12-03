@@ -1,4 +1,4 @@
-// ADAT routing rules for one RME Digiface USB and one Ferrofish Pulse 16 DX on a Linux (ALSA / PipeWire) system.
+// ADAT routing rules for one RME Digiface USB and one Ferrofish Pulse 16 (same manual as the DX) on a Linux (ALSA / PipeWire) system.
 // Pure C++, no hardware or PipeWire calls: it only computes channel counts, names, clock plans and link commands.
 //
 // Sources and status (see docs/ROUTING.md):

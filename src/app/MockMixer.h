@@ -3,6 +3,7 @@
 // M/S, peak readouts, mockup fader scale, T / wrench / FX / D buttons, gain box, ST and routing arrow, the 108 px channel
 // settings column, the FX panel and the right sidebar. Every control writes into the mixer state the engine reads.
 #pragma once
+#include "../mixer/Submix.h"
 #include "MixerView.h"
 #include "MockKit.h"
 
@@ -95,6 +96,11 @@ public:
     static constexpr int kW = 74;
     std::function<void(MockStrip*, float)> onGain;   // bus fader moved by this many dB (for linked outputs)
     std::function<void(MockStrip*)> onLinkToggle;
+    // SUBMIX mode, shared by all strips (owned by the mixer view): the routing matrix and the output whose mix the channel faders show.
+    struct SubmixCtx { wm::mixer::RoutingMatrix* rt = nullptr; int bus = -1; bool active = false; };
+    SubmixCtx* sub = nullptr;
+    bool submixSelected = false;   // this output strip is the current submix
+    std::function<void(MockStrip*)> onSubmixMenu;   // right-click on an output strip: copy, mirror, clear its mix
     std::function<void(MockStrip*)> onSelect, onWrench, onFx, onSplit, onRoute, onLook;
     bool isBus, selected = false; int idx;
     MockStrip(wm::mixer::Mixer& m, bool asBus, int i) : mx(m), isBus(asBus), idx(i) {
@@ -102,7 +108,7 @@ public:
         tog(m_, "M", "Mute"); tog(s_, "S", "Solo"); tog(dim_, "LINK", "Link the control room volumes: moving one moves the others by the same amount");
         for (auto* b : {&m_, &s_}) { b->fontSize = 9.0f; b->radius = 9.0f; }
         m_.fillOn = juce::Colour(0xffff1383); m_.textOn = juce::Colours::white; s_.fillOn = mx_::yel; s_.textOn = mx_::mute.darker(5.0f); dim_.fillOn = juce::Colour(0xffff9000); dim_.textOn = juce::Colours::black; dim_.fontSize = 7.0f;
-        tog(t_, "T", "Trim: the fader moves all routings of this channel (stored; the Digiface submix mapping is not decoded yet)"); t_.circle = true; t_.fillOn = juce::Colour(0xff01fcdc); t_.textOn = juce::Colours::black;
+        tog(t_, "T", "Trim: in SUBMIX mode the fader moves this channel in every mix at once (the channel fader) instead of only in the current submix"); t_.circle = true; t_.fillOn = juce::Colour(0xff01fcdc); t_.textOn = juce::Colours::black;
         tog(w_, "", "Channel settings (stereo, width, M/S, phase, EQ, dynamics, send)"); w_.icon = drawWrench; tog(fx_, "FX", "Open this channel's FX panel"); tog(d_, "D", "Dynamics on/off (Off = bypassed, the sound passes untouched)");
         for (auto* b : {&w_, &fx_, &d_}) { b->fillOn = juce::Colour(0xffa43dff); b->textOn = juce::Colours::white; }
         d_.fillOn = juce::Colour(0xffa43dff); fx_.fillOn = juce::Colour(0xff01fcdc); fx_.textOn = juce::Colours::black; w_.fillOn = juce::Colour(0xffff9000); w_.textOn = juce::Colours::black;
@@ -113,7 +119,7 @@ public:
         gainBox.setJustificationType(juce::Justification::centred); gainBox.setEditable(false, true); gainBox.setFont(mx_::mono(8.5f)); gainBox.setColour(juce::Label::textColourId, mx_::yel);
         gainBox.setTooltip("Fader value in dB; double-click to type one"); gainBox.setColour(juce::Label::backgroundColourId, mx_::slot);
         gainBox.onTextChange = [this] { float v = gainBox.getText().trim().startsWith("-") && gainBox.getText().contains("inf") ? -60.0f : gainBox.getText().getFloatValue(); setGain(juce::jlimit(-60.0f, 6.0f, v)); refresh(); };
-        fader.onChange = [this](float v) { float old = isBus ? bus().volumeDb : ch().gainDb; setGain(v); if (isBus && bus().link && onGain) onGain(this, v - old); gainBox.setText(mx_::dbText(v), juce::dontSendNotification); };
+        fader.onChange = [this](float v) { float old = isBus ? bus().volumeDb : gainNow(); setGain(v); if (isBus && bus().link && onGain) onGain(this, v - old); gainBox.setText(mx_::dbText(v), juce::dontSendNotification); };
         pan.onValueChange = [this] { if (isBus) bus().pan = float(pan.getValue()); else ch().pan = float(pan.getValue()); };
         m_.onClick = [this] { if (isBus) bus().mute = !bus().mute; else ch().mute = !ch().mute; refresh(); };
         s_.onClick = [this] { if (!isBus) { ch().solo = !ch().solo; refresh(); } };
@@ -132,7 +138,7 @@ public:
     void setLit(bool fxOpen, bool setOpen) { fx_.setToggleState(fxOpen, juce::dontSendNotification); w_.setToggleState(setOpen, juce::dontSendNotification); }
     void showParts(bool fxB, bool trimB, bool names) { fx_.setVisible(!isBus && fxB); t_.setVisible(!isBus && trimB); showNames = names; repaint(); }
     void refresh() {
-        float g = isBus ? bus().volumeDb : ch().gainDb;
+        float g = isBus ? bus().volumeDb : gainNow();
         fader.set(g); gainBox.setText(mx_::dbText(g), juce::dontSendNotification);
         if (isBus) { dim_.setToggleState(bus().link, juce::dontSendNotification); m_.setToggleState(bus().mute, juce::dontSendNotification); pan.setValue(bus().pan, juce::dontSendNotification); pan.setDoubleClickReturnValue(wm::mixer::settings().doubleClickReset, 0.0); }
         else {
@@ -152,6 +158,7 @@ public:
         g.setColour(mx_::ink); g.setFont(mx_::f(10.0f, true));
         g.drawText((em.empty() ? juce::String() : juce::String(juce::CharPointer_UTF8(em.c_str())) + " ") + nm, 2, 3, kW - 5, 18, juce::Justification::centred, true);
         if (selected) { g.setColour(juce::Colour(0xff01fcdc)); g.drawRect(getLocalBounds().withTrimmedRight(1), 1); }
+        if (submixSelected) { g.setColour(juce::Colour(0xffff9000)); g.drawRect(getLocalBounds().withTrimmedRight(1), 2); }
         {   // M/S pill, pan value box
             g.setColour(mx_::pill); g.fillRoundedRectangle(11.0f, 55.0f, 52.0f, 18.0f, 10.0f);
             g.setColour(mx_::slot); g.fillRoundedRectangle(44.0f, 32.0f, 14.0f, 13.0f, 3.0f);
@@ -176,6 +183,7 @@ public:
     void mouseDown(const juce::MouseEvent& e) override {
         if (onSelect) onSelect(this);
         if (e.mods.isPopupMenu() && !isBus) lookMenu();
+        else if (e.mods.isPopupMenu() && isBus && onSubmixMenu) onSubmixMenu(this);
     }
     void mouseDoubleClick(const juce::MouseEvent& e) override { if (e.y < 21) rename(); }
     void rename() {
@@ -202,7 +210,12 @@ private:
         if (h >= 32) return "PH";
         return "ADAT " + juce::String(h + 1) + (st ? "/" + juce::String(h + 2) : juce::String());
     }
-    void setGain(float v) { if (isBus) bus().volumeDb = v; else ch().gainDb = v; }
+    // A channel fader shows the channel's level in the current submix (SUBMIX mode), or the channel fader itself (FREE mode, or Trim on).
+    float gainNow() { if (sub && sub->active && sub->rt) return std::max(-60.0f, wm::mixer::stripFaderDb(mx.state(), *sub->rt, idx, sub->bus, ch().trim)); return ch().gainDb; }
+    void setGain(float v) {
+        if (isBus) { bus().volumeDb = v; return; }
+        if (sub && sub->active && sub->rt) wm::mixer::setStripFader(mx.state(), *sub->rt, idx, sub->bus, ch().trim, v); else ch().gainDb = v;
+    }
     wm::mixer::Mixer& mx; bool showNames = true; float pkL = -60.0f, pkR = -60.0f;
     MockKnob pan; MockFader fader; juce::Label gainBox; MockButton m_, s_, dim_, t_, w_, fx_, d_, st_, go_;
 public:
@@ -322,6 +335,8 @@ class MockMixerView : public juce::Component, private juce::Timer {
 public:
     int selectedChannel = 0;
     std::function<void(int)> onSelect;
+    std::function<void()> onBeforeEdit;   // an edit that undo should catch is about to happen
+    MockStrip::SubmixCtx subCtx;
     std::function<void()> onControlRoom;   // a control room function changed (AppView hands the state to the engine)
     std::function<void(const std::string&)> onRecallSnap;   // recall with routing resize, ports and an undo step (AppView)
     std::function<void(bool)> onTestNoise;   // pink noise on the playing monitor (engine); level matching of the monitors
@@ -373,7 +388,9 @@ private:
         strips.clear(); stripsOwned.clear();
         auto add = [this](MockRow& row, bool bus, int i) {
             auto* s = new MockStrip(mx, bus, i); strips.emplace_back(s); row.inner.addAndMakeVisible(*s);
-            s->onSelect = [this](MockStrip* st) { if (!st->isBus) pick(st->idx); };
+            s->sub = &subCtx;
+            s->onSelect = [this](MockStrip* st) { if (!st->isBus) pick(st->idx); else selectSubmix(st->idx); };
+            s->onSubmixMenu = [this](MockStrip* st) { submixMenu(st->idx); };
             s->onWrench = [this](MockStrip* st) { bool same = st->idx == selectedChannel; pick(st->idx); setPanelOpen(!(same && panelOpen_)); };
             s->onFx = [this](MockStrip* st) { bool same = st->idx == selectedChannel; pick(st->idx); setFxOpen(!(same && fxOpen_)); };
             s->onSplit = [this](MockStrip* st) { split(st->idx); };
@@ -393,7 +410,7 @@ private:
         for (int b = 0; b < int(mx.state().buses.size()); ++b) if (!mx.state().buses[size_t(b)].controlRoom) add(rOut, true, b);
         selectedChannel = juce::jlimit(0, juce::jmax(0, int(mx.state().channels.size()) - 1), selectedChannel);
         for (auto& s : strips) s->selected = !s->isBus && s->idx == selectedChannel;
-        updateLit(); relayoutRows();
+        applySubmixMode(); updateLit(); relayoutRows();
     }
     bool monitorsLinked() { bool any = false, all = true; for (auto& b : mx.state().buses) if (b.controlRoom && (b.crRole <= 2 || b.crRole >= 8)) { any = true; all = all && b.link; } return any && all; }
     int crCount() { int n = 0; for (auto& b : mx.state().buses) if (b.controlRoom) ++n; return n; }
@@ -407,6 +424,35 @@ private:
         else if (mx.joinStereo(c)) rt.eraseInput(c + 1);
         else return;
         eng.sync(); if (onStructure) onStructure(); rebuild(); pick(c);
+    }
+    // SUBMIX mode: click an output to make its mix the one the channel faders show (TotalMix 19.3). Solo then works on that output only.
+    void selectSubmix(int bus) {
+        if (bus < 0 || bus >= int(mx.state().buses.size())) return;
+        subCtx.bus = bus; applySubmixMode();
+    }
+    void applySubmixMode() {
+        subCtx.rt = &rt; subCtx.active = !routeFree;
+        if (subCtx.bus < 0 || subCtx.bus >= int(mx.state().buses.size())) subCtx.bus = juce::jmax(0, wm::mixer::crMainIndex(mx.state()));
+        mx.state().fn.soloBus = routeFree ? -1 : subCtx.bus;
+        for (auto& s : strips) { s->submixSelected = subCtx.active && s->isBus && s->idx == subCtx.bus; s->refresh(); s->repaint(); }
+        modeSub.setToggleState(!routeFree, juce::dontSendNotification); modeFree.setToggleState(routeFree, juce::dontSendNotification);
+        wm::mixer::settings().setOpt("routeMode", routeFree ? 1.0f : 0.0f);
+        if (onControlRoom) onControlRoom();
+    }
+    void submixMenu(int bus) {
+        auto& st = mx.state(); juce::PopupMenu m, cp, mi;
+        for (int b = 0; b < int(st.buses.size()); ++b) if (b != bus && st.buses[size_t(b)].followOf < 0) { cp.addItem(1000 + b, juce::String(st.buses[size_t(b)].name)); mi.addItem(2000 + b, juce::String(st.buses[size_t(b)].name)); }
+        m.addItem(1, "Use as current submix", true, !routeFree && subCtx.bus == bus);
+        m.addSubMenu("Copy this mix to", cp); m.addSubMenu("Mirror this output to", mi); m.addItem(2, "Clear this mix");
+        m.showMenuAsync(juce::PopupMenu::Options(), [this, bus, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
+            if (!safe || r <= 0) return;
+            if (r == 1) { routeFree = false; selectSubmix(bus); return; }
+            if (onBeforeEdit) onBeforeEdit();
+            if (r == 2) wm::mixer::clearSubmix(rt, bus);
+            else if (r >= 2000) wm::mixer::mirrorSubmix(mx.state(), rt, bus, r - 2000);
+            else if (r >= 1000) wm::mixer::copySubmix(rt, bus, r - 1000);
+            refreshStrips(); if (onControlRoom) onControlRoom();
+        });
     }
     void updateLit() { for (auto& s : strips) if (!s->isBus) s->setLit(fxOpen_ && s->idx == selectedChannel, panelOpen_ && s->idx == selectedChannel); }
     MockStrip* stripFor(int c) { for (auto& s : strips) if (!s->isBus && s->idx == c) return s.get(); return nullptr; }
@@ -480,10 +526,11 @@ private:
         b(assignB, juce::CharPointer_UTF8("Assign  \xE2\x96\xBE"), "Choose which outputs are the monitors (Main out A, B, C, ...), the phones and the cue, and which hardware channels or system output they use", [this] { showAssignMenu(); });
         spkB.fillOn = juce::Colour(0xffff9000); spkB.textOn = juce::Colours::black; spkB.fontSize = 10.0f;
         auto vo = [this](MockButton& x, const char* t, const char* tip) { x.setButtonText(t); x.setTooltip(tip); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.textCol = juce::Colours::white; x.fillOn = juce::Colours::white; x.textOn = juce::Colour(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.bold = true; sidebar.addAndMakeVisible(x); };
-        vo(modeSub, "SUBMIX", "Routing mode SUBMIX: each output has its own mix (not wired to the engine yet)"); vo(modeFree, "FREE", "Routing mode FREE: routes are set freely in the matrix (not wired to the engine yet)");
+        vo(modeSub, "SUBMIX", "Routing mode SUBMIX: click an output to make it the current mix; the channel faders then set each channel's level in that output (T on a channel moves it in every mix). Right-click an output to copy, mirror or clear its mix"); vo(modeFree, "FREE", "Routing mode FREE: the channel faders are plain channel faders for every output; per-output levels are set on the Routing page");
         modeSub.setToggleState(true, juce::dontSendNotification);
-        modeSub.onClick = [this] { routeFree = false; modeSub.setToggleState(true, juce::dontSendNotification); modeFree.setToggleState(false, juce::dontSendNotification); };
-        modeFree.onClick = [this] { routeFree = true; modeSub.setToggleState(false, juce::dontSendNotification); modeFree.setToggleState(true, juce::dontSendNotification); };
+        modeSub.onClick = [this] { routeFree = false; applySubmixMode(); };
+        modeFree.onClick = [this] { routeFree = true; applySubmixMode(); };
+        routeFree = wm::mixer::settings().getOpt("routeMode", 0.0f) > 0.5f;
         vo(meterPost, "POST FX", "Meters show the level after FX (now: peak level; not wired to the engine yet)"); vo(meterRms, "RMS", "Meters show RMS level (not wired to the engine yet)");
         meterPost.setToggleState(true, juce::dontSendNotification);
         meterPost.onClick = [this] { meterIsRms = false; meterPost.setToggleState(true, juce::dontSendNotification); meterRms.setToggleState(false, juce::dontSendNotification); };

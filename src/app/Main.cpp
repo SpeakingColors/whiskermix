@@ -62,6 +62,7 @@ public:
         auto* view = new wmui::AppView(*mixer, *routing, *engine);
         // Digiface hardware mixer: bus 0 = Main (control room), bus 1 = Speaker B (iLoud Micro).
         digiface = std::make_unique<wmui::DigifaceLink>(*mixer, 0, (mixer->state().buses.size() >= 2 && mixer->state().buses[1].controlRoom) ? 1 : -1);
+        digiface->setRouting(routing.get());   // hardware Main mix = channel fader + send to Main
 #ifdef WM_JUCE_AUDIO
         // Windows/macOS test build: no USB control, but say what is really there (is an RME audio device listed?)
         view->digifaceStatus = [this] {

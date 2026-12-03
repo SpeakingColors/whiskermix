@@ -1,4 +1,4 @@
-// ADAT channel layout of the RME Digiface USB and the Ferrofish Pulse 16 DX: how many channels each optical port
+// ADAT channel layout of the RME Digiface USB and the Ferrofish Pulse 16 (same manual as the DX): how many channels each optical port
 // carries at each sample rate (S/MUX), which port a channel sits on, and which strips exist at a given rate.
 // Pure C++. Sources: RME Digiface USB User's Guide (chapters 8.3 / 9.2 / 25: channel counts and ASIO channel names),
 // Ferrofish PULSE16 DX Users Guide v2.0c ("I/Os - ADAT"). See docs/ROUTING-RME-FERROFISH.md for what is documented,
