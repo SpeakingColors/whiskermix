@@ -14,6 +14,7 @@
 #include "../mixer/Submix.h"
 #include "Dsp.h"
 #include "LevelMeter.h"
+#include "Loudness.h"
 #include "Reverb.h"
 #include "Chain.h"
 #include "TripleBuffer.h"
@@ -50,6 +51,7 @@ public:
         for (size_t i = 0; i < kMaxChannels; ++i) gr_[i] = 0;
         tapIn_.reset(new MeterTap[kMaxChannels * 2]); tapOut_.reset(new MeterTap[kMaxBuses * 2]);
         mIn_.assign(kMaxChannels * 2, LevelMeter{}); mOut_.assign(kMaxBuses * 2, LevelMeter{});
+        loud_.prepare(double(sr_));
         rev_.assign(kMaxBuses, ReverbUnit{}); dly_.assign(kMaxBuses, ShimmerDelay{});
         for (auto& r : rev_) r.prepare(sr_);
         for (auto& d : dly_) d.prepare(sr_);
@@ -252,6 +254,7 @@ public:
                 for (int i = 0; i < n; ++i) { L[i] += pinkL_.next() * amp; R[i] += pinkR_.next() * amp; }
                 noiseLeft_.fetch_sub(n);
             }
+            if (int(b) == crActive) loud_.process(out[b * 2], out[b * 2 + 1], n);   // loudness of what the monitors play, before mono and the monitor volume
             if (bus.mono) { float *L = out[b * 2], *R = out[b * 2 + 1]; for (int i = 0; i < n; ++i) { float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; } }
             if (bus.pan != 0.0f) { float *L = out[b * 2], *R = out[b * 2 + 1]; const float gl = bus.pan > 0 ? 1.0f - bus.pan : 1.0f, gr = bus.pan < 0 ? 1.0f + bus.pan : 1.0f; for (int i = 0; i < n; ++i) { L[i] *= gl; R[i] *= gr; } }
             if ((bus.delayOn || bus.reverbOn) && !st.fn.muteFx) {   // Mute FX: no reverb or echo anywhere
@@ -283,6 +286,8 @@ public:
     // Overs (OVR) counted since the last call; the UI takes them and holds the OVR light.
     int takeInputOvers(int c, int side = 0) { return tapIn_[size_t(c) * 2 + size_t(side)].overs.exchange(0, std::memory_order_relaxed); }
     int takeOutputOvers(int o) { return tapOut_[size_t(o)].overs.exchange(0, std::memory_order_relaxed); }
+    // Loudness (LUFS), true peak and correlation of the playing monitor, before its volume. UI thread: read the atomics, set resetRequest.
+    LoudnessMeter& loudness() { return loud_; }
     // Preferences, "Full scale samples for OVR": consecutive samples at or above 0 dBFS that make an over (1 to 10).
     void setOverSamples(int k) { ovrSamples_.store(k < 1 ? 1 : k > 10 ? 10 : k, std::memory_order_relaxed); }
 
@@ -311,6 +316,7 @@ private:
     std::unique_ptr<MeterTap[]> tapIn_, tapOut_;   // [channel * 2 + side], [bus * 2 + side]
     std::vector<LevelMeter> mIn_, mOut_;
     std::atomic<int> ovrSamples_{3};
+    LoudnessMeter loud_;
 };
 
 }  // namespace wm::engine

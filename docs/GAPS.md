@@ -15,6 +15,7 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 - **Monitors:** A, B, C and more, with link, the noise level helper, 5.1 HDMI output and key control.
 - **Names:** a fresh install starts with I/O names (ADAT 1/2 and so on).
 - **Meters:** RMS bar, peak line, held peak, OVR after N full scale samples, the right side of stereo strips, peak or RMS readout twice per second, RMS +3 dB (19.3, 19.6).
+- **Loudness:** momentary, short term and integrated LUFS (ITU-R BS.1770-4, EBU Tech 3341 tests 1 and 3 pass), true peak (4x oversampling), correlation, on the playing monitor.
 - **Submix mode:** faders send to the selected output, Trim, solo in the current mix only, copy / mirror / clear a mix (19.3, 21.2 to 21.4).
 
 ## TotalMix FX features still missing or partial
@@ -63,6 +64,6 @@ Clock source, sample rate, gains, levels, routing matrix, headphone settings, si
 ## Common studio monitor-controller features not covered yet
 - **Speaker trims and bass:** per-speaker calibration trim (separate from volume); sub on/off and bass management.
 - **Mono checks:** solo left, solo right, side only, left/right swap; output polarity flip.
-- **Meters:** LUFS and true-peak loudness meter; correlation meter and goniometer.
+- **Meters:** goniometer (vector scope).
 - **References:** reference track A/B with level matching.
 - **Level control:** a maximum-volume cap; a MIDI knob for monitor volume.

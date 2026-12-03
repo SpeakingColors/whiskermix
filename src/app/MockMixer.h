@@ -99,6 +99,33 @@ private:
     void drag(const juce::MouseEvent& e) { set(std::round(mx_::dbFromTop(float(e.y) - 11.0f) * 10.0f) / 10.0f); if (onChange) onChange(db); }
 };
 
+// Loudness of the playing monitor (ITU-R BS.1770-4 / EBU R128): momentary, short term, integrated, true peak and correlation.
+class LoudPanel : public juce::Component, public juce::SettableTooltipClient {
+public:
+    std::function<void()> onReset;
+    float m = -120, st = -120, in = -120, tp = -120, corr = 0;
+    LoudPanel() { setTooltip("Loudness of the monitor that is playing, before its volume (ITU-R BS.1770-4, EBU R128): M = momentary (0.4 s), S = short term (3 s), I = integrated since the last reset, TP = highest true peak. The bar is the correlation: right = mono, middle = unrelated, left (red) = out of phase. Click to reset I and TP."); }
+    void set(float m2, float s2, float i2, float t2, float c2) { if (m2 != m || s2 != st || i2 != in || t2 != tp || c2 != corr) { m = m2; st = s2; in = i2; tp = t2; corr = c2; repaint(); } }
+    void mouseDown(const juce::MouseEvent&) override { if (onReset) onReset(); }
+    void paint(juce::Graphics& g) override {
+        auto r = getLocalBounds().toFloat(); g.setColour(mx_::slot); g.fillRoundedRectangle(r, 4.0f);
+        auto v = [](float x) { return x <= -119.0f ? juce::String("--") : juce::String(x, 1); };
+        g.setFont(mx_::mono(9.0f));
+        g.setColour(mx_::mute); g.drawText("M", 6, 4, 12, 12, juce::Justification::centredLeft, false); g.drawText("S", 72, 4, 12, 12, juce::Justification::centredLeft, false);
+        g.drawText("I", 6, 18, 12, 12, juce::Justification::centredLeft, false); g.drawText("TP", 72, 18, 16, 12, juce::Justification::centredLeft, false);
+        g.setColour(mx_::yel); g.drawText(v(m), 16, 4, 50, 12, juce::Justification::centredLeft, false); g.drawText(v(st), 84, 4, 50, 12, juce::Justification::centredLeft, false);
+        g.drawText(v(in), 16, 18, 50, 12, juce::Justification::centredLeft, false);
+        g.setColour(tp > -1.0f ? juce::Colour(0xffff2a2a) : mx_::yel); g.drawText(v(tp), 90, 18, 44, 12, juce::Justification::centredLeft, false);
+        g.setColour(mx_::mute); g.setFont(mx_::f(7.0f)); g.drawText("LUFS", 6, 31, 40, 9, juce::Justification::centredLeft, false); g.drawText("dBTP", 100, 31, 32, 9, juce::Justification::centredRight, false);
+        const float x0 = 8.0f, w = r.getWidth() - 16.0f, y = 44.0f;
+        g.setColour(juce::Colour(0xff3a3d44)); g.fillRect(x0, y, w, 6.0f); g.setColour(mx_::mute); g.fillRect(x0 + w * 0.5f, y - 1.0f, 1.0f, 8.0f);
+        const float c = juce::jlimit(-1.0f, 1.0f, corr), px = x0 + w * (c + 1.0f) * 0.5f;
+        g.setColour(c < 0.0f ? juce::Colour(0xffff2a2a) : juce::Colour(0xff01fcdc)); g.fillRect(juce::jmin(px, x0 + w * 0.5f), y, std::fabs(px - (x0 + w * 0.5f)) + 1.0f, 6.0f);
+        g.setColour(mx_::mute); g.setFont(mx_::f(7.0f)); g.drawText("-1", int(x0), 52, 14, 9, juce::Justification::centredLeft, false); g.drawText("+1", int(x0 + w) - 14, 52, 14, 9, juce::Justification::centredRight, false);
+        g.drawText("correlation", int(x0), 52, int(w), 9, juce::Justification::centred, false);
+    }
+};
+
 // One strip of the page. A channel strip (isBus false) edits mixer.channels[idx]; a bus strip edits mixer.buses[idx].
 class MockStrip : public juce::Component {
 public:
@@ -416,6 +443,7 @@ private:
             }
             s->setMeter(pk, rms, ov, now, holdSec, meterIsRms, rms3);
         }
+        { auto& L = eng.loudness(); loudPanel.set(L.momentary.load(), L.shortTerm.load(), L.integrated.load(), L.truePeakMaxDb.load(), L.correlation.load()); }
         if (deviceStatus && devLabel.getText() != juce::String(deviceStatus())) devLabel.setText(deviceStatus(), juce::dontSendNotification);
     }
     // ---- structure
@@ -578,6 +606,7 @@ private:
         menuBar(presetsB, juce::CharPointer_UTF8("Layout presets   \xE2\x96\xB8"), "Saved strip layouts (coming soon)", "Layout presets");
         menuBar(remoteB, juce::CharPointer_UTF8("Remote \xC2\xB7 Mackie / OSC   \xE2\x96\xB8"), "Hardware controller and OSC remote (coming soon)", "Mackie / OSC remote");
         snaps.setTooltip("Snapshots: click to recall"); snaps.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); snaps.setModel(&snapModel); snapModel.owner = this; snaps.setRowHeight(14); sidebar.addAndMakeVisible(snaps);
+        sidebar.addAndMakeVisible(loudPanel); loudPanel.onReset = [this] { eng.loudness().resetRequest = true; };
     }
     void applyShow() { for (auto& s : strips) s->showParts(showFx, showTrim, showNames); }
     void refreshSnaps() { snapNames = mx.snapshotNames(); snaps.updateContent(); snaps.repaint(); }
@@ -588,7 +617,9 @@ private:
         showFxB.setBounds(14, 190, 58, 16); showTrimB.setBounds(78, 190, 58, 16); show2Row.setBounds(14, 210, 58, 16); showNamesB.setBounds(78, 210, 58, 16);
         const int o = juce::jmax(0, sidebar.getHeight() - 620);   // Store, control room and the menus sit at the bottom, beside the control room strips
         sidebar.crOff = o;
-        snaps.setBounds(10, 260, 130, 44 + o); storeB.setBounds(6, 308 + o, 138, 20);
+        const bool loudFits = o >= 70;   // the loudness panel takes the bottom of the snapshot list when the window is tall enough
+        loudPanel.setVisible(loudFits); if (loudFits) loudPanel.setBounds(6, 304 + o - 64, 138, 62);
+        snaps.setBounds(10, 260, 130, 44 + o - (loudFits ? 68 : 0)); storeB.setBounds(6, 308 + o, 138, 20);
         crDim.setBounds(6, 356 + o, 66, 18); crMono.setBounds(78, 356 + o, 66, 18); dimKnob.setBounds(14, 380 + o, 30, 30); crLink.setBounds(52, 386 + o, 44, 18); crNoise.setBounds(100, 386 + o, 44, 18);
         crRecall.setBounds(6, 436 + o, 66, 18); crTalk.setBounds(78, 436 + o, 66, 18); crExt.setBounds(6, 458 + o, 66, 18); crMuteFx.setBounds(78, 458 + o, 66, 18); crFed.setBounds(6, 480 + o, 138, 18);
         assignB.setBounds(6, 502 + o, 138, 18); syncCr();   // syncCr places the monitor buttons (A B C ...) in the row under the dim knob
@@ -686,7 +717,7 @@ private:
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; wm::engine::AudioEngine& eng;
     MockRow rIn, rPb, rOut, rCr; MockSettings settings; MockFxPanel fxPanel;
     std::vector<std::unique_ptr<MockStrip>> strips, stripsOwned;
-    Side sidebar; juce::Label devLabel; MockButton spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
+    Side sidebar; LoudPanel loudPanel; juce::Label devLabel; MockButton spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
     bool fxOpen_ = false, panelOpen_ = false, showFx = true, showTrim = true, showNames = true; int areaW = 816, settingsX = 0;
 };
 }  // namespace wmui
