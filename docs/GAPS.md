@@ -21,6 +21,7 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 - **Speaker care:** listen checks (L, R, side, swap), polarity, speaker trim, safety limiter per output (software path).
 - **Groups:** temporary fader group (Shift-click), 4 stored fader, mute and solo groups (19.3, 19.5.2).
 - **Pulse page:** Link pairs and All +20 on the levels (confirmed gain command only).
+- **OSC control:** receive only, the TotalMix OSC table commands that map to WhiskerMix (pages 1 to 3, setSubmix, setBankStart).
 - **Submix mode:** faders send to the selected output, Trim, solo in the current mix only, copy / mirror / clear a mix (19.3, 21.2 to 21.4).
 
 ## TotalMix FX features still missing or partial
@@ -35,12 +36,12 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 | Preferences | FX send follows highest submix / Main Out | 19.6 | missing: WhiskerMix has one FX return bus; option removed |
 | Preferences | Lock UI, theme, snapshot "do not load Main volume" | 19.6 | missing (the stored-only switches were removed from Settings) |
 | Settings | 2-row inputs | 19.7.1 | partial: stored only |
-| Settings | MIDI page (up to 4 remotes, Mackie) and OSC page | 19.7.2 to 19.7.3 | partial: one MIDI input for the 22.5 commands; no Mackie, no OSC |
+| Settings | MIDI page (up to 4 remotes, Mackie) and OSC page | 19.7.2 to 19.7.3 | partial: one MIDI input, one OSC port (receive only); no Mackie, no feedback to the remote |
 | Matrix | Mute and phase shown per cell, mono mode, label menus | 20 | missing |
 | Tips | Loopback recording of a submix | 21.6 | partial: through PipeWire ports and the STREAM output, no per-output button |
 | Remote | Mackie Control | 22.2 to 22.4 | missing |
 | Remote | Cue notes 62 to 64 | 22.5 | missing (cue is not built yet) |
-| Remote | OSC, TotalMix Remote | 22.7, 24 | missing |
+| Remote | OSC feedback (names, faders, meters), TotalMix Remote app | 22.7, 24 | missing: WhiskerMix receives OSC only |
 | DAW mode | DAW mode | 23 | partial: stored only |
 | Hardware | Digiface submixes other than Main (Phones and cue in hardware), hardware meters | protocol doc | missing: not decoded yet |
 
