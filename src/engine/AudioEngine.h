@@ -203,7 +203,9 @@ public:
                 sgnR = sgnL;
             }
             for (size_t b = 0; b < nb; ++b) {
-                float send = rt.routed(int(c), int(b)) ? dbToLin(rt.get(int(c), int(b))) : 0.0f;
+                const bool rtd = rt.routed(int(c), int(b));
+                const float sdb = wm::mixer::monitorSendDb(st, int(c), int(b), rtd, rtd ? rt.get(int(c), int(b)) : -120.0f);   // talkback, listenback, external input, "Main fed by"
+                float send = sdb <= -119.9f ? 0.0f : dbToLin(sdb);
                 float tl = lin * send * pl * sgnL, tr = lin * send * pr * sgnR;
                 float& gl = cur_[(c * kMaxBuses + b) * 2];
                 float& gr = cur_[(c * kMaxBuses + b) * 2 + 1];
@@ -215,7 +217,7 @@ public:
                     orr[i] += (srr ? srr[i] : sl[i]) * gr;
                 }
             }
-            if (fxBus >= 0) {   // FX send: goes to the FX return bus (flagged, else the last one), -60 dB = off
+            if (fxBus >= 0 && !st.fn.muteFx) {   // FX send (silent while Mute FX is on): goes to the FX return bus (flagged, else the last one), -60 dB = off
                 float fs = ch.fxSendDb > -59.0f ? dbToLin(ch.fxSendDb) : 0.0f;
                 float tl = lin * fs * pl * sgnL, tr = lin * fs * pr * sgnR;
                 float& gl = curSend_[c * 2]; float& gr = curSend_[c * 2 + 1];
@@ -246,7 +248,7 @@ public:
             }
             if (bus.mono) { float *L = out[b * 2], *R = out[b * 2 + 1]; for (int i = 0; i < n; ++i) { float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; } }
             if (bus.pan != 0.0f) { float *L = out[b * 2], *R = out[b * 2 + 1]; const float gl = bus.pan > 0 ? 1.0f - bus.pan : 1.0f, gr = bus.pan < 0 ? 1.0f + bus.pan : 1.0f; for (int i = 0; i < n; ++i) { L[i] *= gl; R[i] *= gr; } }
-            if (bus.delayOn || bus.reverbOn) {
+            if ((bus.delayOn || bus.reverbOn) && !st.fn.muteFx) {   // Mute FX: no reverb or echo anywhere
                 float *L = out[b * 2], *R = out[b * 2 + 1];
                 for (int i = 0; i < n; ++i) {
                     float l = L[i], r = R[i];

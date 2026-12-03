@@ -72,6 +72,27 @@ inline std::vector<StripDef> studioLayout() {
     };
 }
 
+// The I/O name of a Digiface channel, as TotalMix shows it: "ADAT 1/2" for a stereo pair, "ADAT 7" for a mono channel, "PH 33/34" for the
+// phones (hardware index 32/33). Channels with no hardware (hw < 0) have no I/O name.
+inline std::string ioName(int hw, bool stereo) {
+    if (hw < 0) return "";
+    if (hw >= 32) return stereo ? "PH 33/34" : "PH " + std::to_string(hw + 1);
+    return "ADAT " + std::to_string(hw + 1) + (stereo ? "/" + std::to_string(hw + 2) : std::string());
+}
+
+// The start layout for a fresh install, like TotalMix: every strip is named after its I/O channel and has no colour or icon; you give the names
+// yourself (double-click a name). Same channel set as studioLayout(); software-only strips (DISCORD, STREAM, CHAT MIC) keep their names because
+// they have no I/O channel. The control room strips are named Main and Main B, as TotalMix renames assigned outputs.
+inline std::vector<StripDef> defaultLayout() {
+    auto l = studioLayout();
+    for (auto& d : l) {
+        if (d.row == Row::ControlRoom) { d.name = d.hw == 0 ? "Main" : "Main B"; d.emoji = ""; d.colour = Grey; continue; }
+        if (d.hw < 0) continue;
+        d.name = ioName(d.hw, d.stereo); d.emoji = ""; d.colour = Grey;
+    }
+    return l;
+}
+
 inline int countRow(const std::vector<StripDef>& l, Row r) {
     int n = 0;
     for (const auto& s : l) if (s.row == r) ++n;

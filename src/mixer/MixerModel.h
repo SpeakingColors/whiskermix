@@ -27,6 +27,7 @@ struct Channel {
     bool midSide = false;       // M/S processing
     float fxSendDb = -60.0f;    // send to the FX bus; -60 = off
     bool cue = false;           // cue (headphone pre-listen)
+    bool mainFeedOff = false;   // "Main fed by" unticked: this strip does not play on the monitor outputs (its routing is kept and comes back when ticked)
     bool trim = false;          // T button: the fader moves all routings (flag only; the Digiface submix mapping is not decoded yet)
     bool hidden = false;        // hidden in the mixer (Settings > Channel layout)
     int hwFirst = -1;           // Digiface hardware channel of this strip (0-based; stereo strips use hwFirst and hwFirst+1); -1 = not on the hardware
@@ -57,10 +58,24 @@ struct Bus {
     wm::engine::ShimmerDelayParams delay;
 };
 
+// Control room functions, as in TotalMix FX (RME Digiface USB User's Guide, 19.4 Section Control Room and 19.7.1 Mixer Page):
+//  Talkback: the signals on the Phones outputs are lowered by talkDimDb and the talkback microphone (channel talkIn) is sent to the Phones;
+//            the microphone level is that channel's own fader.
+//  Listenback: the same for the monitor outputs (Main) with the listenback microphone (channel listenIn) and listenDimDb.
+//  External input: the monitor outputs play the stereo input extIn at extGainDb instead of the mix.
+//  Recall: a button that sets the playing monitor's volume to recallDb (see applyMonitorCmd).
+//  Mute FX: the FX sends and the reverb/echo on the FX return are silent (WhiskerMix's own effects; the Digiface has no DSP).
+struct MonitorFunctions {
+    bool talkback = false, listenback = false, extInput = false, muteFx = false;
+    int talkIn = -1, listenIn = -1, extIn = -1;                 // channel index, -1 = none
+    float talkDimDb = -20.0f, listenDimDb = -20.0f, extGainDb = 0.0f, recallDb = -10.0f;
+};
+
 // A snapshot is a full copy of the state, so recalling it is exact.
 struct State {
     std::vector<Channel> channels;
     std::vector<Bus> buses;
+    MonitorFunctions fn;
 };
 
 class Mixer {
@@ -254,7 +269,7 @@ template <class S> inline int stepMonitor(S& st, int dir) {
 // Commands for the selected monitor, meant for keyboard media keys and other controllers.
 constexpr float kNewOutputDb = -40.0f;  // an output created from the Assign menu starts quiet, never at 0 dB
 constexpr float kMonitorMaxDb = 6.0f;   // same top as the monitor faders
-enum class MonitorCmd { Next, Prev, SelectA, SelectB, SelectC, SelectD, VolumeUp, VolumeDown, MuteToggle, DimToggle, LinkToggle };
+enum class MonitorCmd { Next, Prev, SelectA, SelectB, SelectC, SelectD, VolumeUp, VolumeDown, MuteToggle, DimToggle, LinkToggle, Recall, TalkbackToggle, ListenbackToggle, ExtInputToggle, MuteFxToggle };
 // Applies one command. volumeStepDb is used by VolumeUp/VolumeDown. Volume stays between -120 and +6 dB (the fader range). Returns true when something changed.
 template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volumeStepDb = 2.0f) {
     const auto v = monitorBuses(st);
@@ -278,6 +293,17 @@ template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volume
         }
         case MonitorCmd::MuteToggle: sel.mute = !sel.mute; return true;
         case MonitorCmd::DimToggle: sel.dim = !sel.dim; return true;
+        case MonitorCmd::Recall: {   // TotalMix Recall: the playing monitor goes to the stored listening volume; linked monitors keep their offsets
+            const float target = std::min(kMonitorMaxDb, std::max(-120.0f, st.fn.recallDb)), d = target - sel.volumeDb;
+            const int selIdx = v[size_t(monitorSelected(st))];
+            sel.volumeDb = target; sel.dim = false;
+            if (sel.link) for (int i : v) if (i != selIdx && st.buses[size_t(i)].link) st.buses[size_t(i)].volumeDb = std::min(kMonitorMaxDb, std::max(-120.0f, st.buses[size_t(i)].volumeDb + d));
+            return true;
+        }
+        case MonitorCmd::TalkbackToggle: st.fn.talkback = !st.fn.talkback; return true;
+        case MonitorCmd::ListenbackToggle: st.fn.listenback = !st.fn.listenback; return true;
+        case MonitorCmd::ExtInputToggle: st.fn.extInput = !st.fn.extInput; return true;
+        case MonitorCmd::MuteFxToggle: st.fn.muteFx = !st.fn.muteFx; return true;
         case MonitorCmd::LinkToggle: { bool all = true; for (int i : v) all = all && st.buses[size_t(i)].link; for (int i : v) st.buses[size_t(i)].link = !all; return true; }
     }
     return false;
@@ -321,6 +347,37 @@ inline std::vector<std::pair<int, int>> surroundPassthrough(int firstStrip, int 
     if (companions.size() != 2) return v;
     v.emplace_back(firstStrip, frontBus); v.emplace_back(firstStrip + 1, companions[0]); v.emplace_back(firstStrip + 2, companions[1]);
     return v;
+}
+
+// ---- Control room functions applied to one channel-to-output send ----------------------------------------------------------
+inline bool isPhonesRole(int r) { return r >= 3 && r <= 6; }
+// True when bus b (or the 5.1 front pair it follows) is one of the monitor outputs (A, B, C, ...). Does not allocate.
+template <class S> inline bool isMonitorBus(const S& st, int b) {
+    const int ref = busReference(st, b);
+    int v[32]; const int n = monitorBusList(st, v, 32);
+    for (int k = 0; k < n; ++k) if (v[k] == ref) return true;
+    return false;
+}
+template <class S> inline bool isPhonesBus(const S& st, int b) { const auto& x = st.buses[size_t(busReference(st, b))]; return x.controlRoom && isPhonesRole(x.crRole); }
+// The send level in dB from channel c to bus b once the control room functions are applied. routed/db = the routing matrix cell.
+// Returns -120 (silent) when nothing should play. Used by the audio engine; the Digiface's own Main mix uses mainMixGainDb.
+template <class S> inline float monitorSendDb(const S& st, int c, int b, bool routed, float db) {
+    const auto& f = st.fn;
+    const bool mon = isMonitorBus(st, b);
+    if (mon && f.extInput) return c == f.extIn ? f.extGainDb : -120.0f;                // External input replaces the mix
+    if (mon && f.listenback) { if (c == f.listenIn) return 0.0f; return routed && !st.channels[size_t(c)].mainFeedOff ? db + f.listenDimDb : -120.0f; }
+    if (f.talkback && isPhonesBus(st, b)) { if (c == f.talkIn) return 0.0f; return routed ? db + f.talkDimDb : -120.0f; }
+    if (mon && st.channels[size_t(c)].mainFeedOff) return -120.0f;                     // "Main fed by" unticked
+    return routed ? db : -120.0f;
+}
+// The level of channel c in the Digiface's own Main mix (the hardware mixer, which WhiskerMix writes one fader per strip into) with
+// the control room functions applied. fader = the channel's effective fader (mute and solo already applied).
+template <class S> inline float mainMixGainDb(const S& st, int c, float fader) {
+    const auto& f = st.fn;
+    if (f.extInput) return c == f.extIn ? f.extGainDb : -120.0f;
+    if (f.listenback) { if (c == f.listenIn) return 0.0f; return st.channels[size_t(c)].mainFeedOff ? -120.0f : fader + f.listenDimDb; }
+    if (st.channels[size_t(c)].mainFeedOff) return -120.0f;
+    return fader;
 }
 
 }  // namespace wm::mixer

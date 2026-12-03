@@ -55,15 +55,16 @@ public:
         settingsView.deviceList = [this] { return deviceList ? deviceList() : juce::StringArray{"Digiface USB"}; };
         settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); };
         settingsView.clockStatus = [this] { return clockNote; };
-        mixerView.onOpenFx = [this] { tabs.setCurrentTabIndex(1); };
+        mixerView.onOpenFx = [this] { fxSub = 0; if (openPage) openPage(4); else tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
         portsIn = int(mx.state().channels.size()); portsBus = int(mx.state().buses.size());   // the audio ports that exist at start
         mixerView.addOutputPair = [this](int hw) { return addOutputPair(hw); };
         mixerView.addSurroundOutput = [this] { return addSurroundOutput(); };
         mixerView.onRecallSnap = [this](const std::string& n) { recallSnap(n); };
+        mixerView.onControlRoom = [this] { eng.sync(); };
         mixerView.onTestNoise = [this](bool on) { eng.setTestNoise(on); };
         mixerView.testNoiseOn = [this] { return eng.testNoiseOn(); };
-        mixerView.onUndo = [this] { doUndo(); }; mixerView.onRedo = [this] { doRedo(); }; mixerView.onOpenRouting = [this] { tabs.setCurrentTabIndex(2); }; mixerView.onOpenReverb = [this] { tabs.setCurrentTabIndex(3); };
+        mixerView.onUndo = [this] { doUndo(); }; mixerView.onRedo = [this] { doRedo(); }; mixerView.onOpenRouting = [this] { if (openPage) openPage(1); else tabs.setCurrentTabIndex(2); }; mixerView.onOpenReverb = [this] { fxSub = 1; if (openPage) openPage(4); else tabs.setCurrentTabIndex(3); };
         mixerView.deviceStatus = [this] { return digifaceStatus ? digifaceStatus() : std::string("Digiface USB"); };
         addAndMakeVisible(tabs);
         auto btn = [this](juce::TextButton& b, const char* t, std::function<void()> f) { b.setButtonText(t); b.onClick = std::move(f); addAndMakeVisible(b); };
@@ -99,7 +100,10 @@ public:
         for (auto* b : {&undoB, &redoB, &addB, &storeB, &recallB, &saveB, &loadB}) b->setVisible(!c);
         snapBox.setVisible(!c); dfLabel.setVisible(!c); resized(); repaint();
     }
-    void showPage(int i) { static const int idx[5] = {0, 2, 4, 5, 6}; tabs.setCurrentTabIndex(idx[juce::jlimit(0, 4, i)]); }
+    // Frame tabs: 0 Mixer, 1 Routing, 2 MIDI hub, 3 Pulse 16, 4 FX, 5 Settings. The FX tab has two parts: channel FX (EQ, dynamics, effect chain) and the FX bus (reverb, echo).
+    void showPage(int i) { static const int idx[6] = {0, 2, 4, 5, 1, 6}; i = juce::jlimit(0, 5, i); tabs.setCurrentTabIndex(i == 4 ? (fxSub == 1 ? 3 : 1) : idx[i]); }
+    void showFxSub(int k) { fxSub = juce::jlimit(0, 1, k); tabs.setCurrentTabIndex(fxSub == 1 ? 3 : 1); }
+    int fxSubPage() const { return fxSub; }
     void doUndo() { if (undo.canUndo()) apply(undo.undo(current())); }
     void doRedo() { if (undo.canRedo()) apply(undo.redo(current())); }
     bool canUndo() const { return undo.canUndo(); }
@@ -119,14 +123,14 @@ public:
         m.addSeparator();
         m.addItem(10, "Preferences..."); m.addItem(11, "Settings..."); m.addItem(12, "Channel layout..."); m.addItem(13, "Key commands and remote...");
         static const char* rn[] = {"Straight playback with all to Main Out", "Straight playback", "Clear all submixes", nullptr, "Clear all channel effects", "Set output volumes", "Reset channel names", nullptr,
-                                   "Set all channels mono", "Set all channels stereo", "Set inputs mono / outputs stereo", nullptr, "Total reset"};
-        for (int i = 0; i < 13; ++i) { if (!rn[i]) reset.addSeparator(); else reset.addItem(100 + i, rn[i]); }
+                                   "Set all channels mono", "Set all channels stereo", "Set inputs mono / outputs stereo", nullptr, "Total reset (I/O names)", "Load the Studio 87 example layout"};
+        for (int i = 0; i < 14; ++i) { if (!rn[i]) reset.addSeparator(); else reset.addItem(100 + i, rn[i]); }
         m.addSubMenu("Reset mix", reset);
         m.addItem(20, "Operational mode...");
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(anchor), [this, safe = juce::Component::SafePointer<AppView>(this)](int r) {
             if (!safe || r <= 0) return;
             auto& s = wm::mixer::settings();
-            auto go = [this](int sec) { if (openPage) openPage(4); settingsView.showSection(sec); };
+            auto go = [this](int sec) { if (openPage) openPage(5); settingsView.showSection(sec); };
             if (r == 1) { bool v = s.getOpt("noSaver", 0) < 0.5f; s.setOpt("noSaver", v); juce::Desktop::getInstance().setScreenSaverEnabled(!v); savePrefs(); }
             else if (r == 2) { bool v = s.getOpt("alwaysTop", 0) < 0.5f; s.setOpt("alwaysTop", v); if (onAlwaysOnTop) onAlwaysOnTop(v); savePrefs(); }
             else if (r == 3) { s.setOpt("rcMidi", s.getOpt("rcMidi", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
@@ -163,7 +167,8 @@ public:
             case 8: splitAll(true); break;
             case 9: splitAll(false); break;
             case 10: splitAll(true); for (auto& b : st.buses) b.stereo = true; break;
-            case 12: { auto built = wm::mixer::buildFromLayout(wm::mixer::studioLayout()); mx.state() = built.mixer.state(); rt = built.routing; break; }
+            case 12: { auto built = wm::mixer::buildFromLayout(wm::mixer::defaultLayout()); mx.state() = built.mixer.state(); rt = built.routing; break; }
+            case 13: { auto built = wm::mixer::buildFromLayout(wm::mixer::studioLayout()); mx.state() = built.mixer.state(); rt = built.routing; break; }
             default: return;
         }
         undo.push(before); last = sig(); eng.sync(); mixerView.refreshAll(); settingsView.rebuild(); routing.repaint(); reverb.refresh(); syncFx(); fxPage.repaint();
@@ -397,6 +402,7 @@ private:
     }
     wmkeys::KeyListener keys{wmkeys::loadKeyMap()};   // mapped keys (volume keys by default; ~/.config/whiskermix/keys.conf changes them)
     int keyScan = 0;
+    int fxSub = 0;   // FX tab part: 0 channel FX, 1 reverb and echo
     int portsIn = 0, portsBus = 0;   // how many channel and bus port sets were asked for so far
     int lastClockKey = -1; juce::String clockNote;   // clock master setting last applied, and what happened
     wmctl::ControlFifo control;   // command pipe for keyboard shortcuts (see docs/MANUAL.md, Monitor outputs)

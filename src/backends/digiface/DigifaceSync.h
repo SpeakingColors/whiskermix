@@ -105,7 +105,7 @@ public:
         for (size_t c = 0; c < st.channels.size(); ++c) {
             const auto& ch = st.channels[c];
             if (ch.hwFirst < 0) continue;
-            uint16_t l, r; panGains(m.effectiveGainDb(int(c)), ch.pan, l, r);
+            uint16_t l, r; panGains(wm::mixer::mainMixGainDb(st, int(c), m.effectiveGainDb(int(c))), ch.pan, l, r);   // listenback, external input, "Main fed by" in the hardware Main mix
             const Desired d{ch.hwFirst, ch.stereoLinked, ch.playback, l, r, ch.phaseL, ch.phaseR};
             auto it = strips_.find(key(ch));
             if (it != strips_.end() && it->second == d) continue;
