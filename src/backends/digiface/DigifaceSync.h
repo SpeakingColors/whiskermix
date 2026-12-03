@@ -12,6 +12,8 @@
 //   main mono                 -> the captured 24-word / 16-word bursts (playbacks 1..4)
 // Everything can run against a RecordingTransport (dry run).
 #pragma once
+#include <algorithm>
+#include "../../mixer/Submix.h"
 #include <cstdint>
 #include <map>
 #include <vector>
@@ -105,7 +107,7 @@ public:
         for (size_t c = 0; c < st.channels.size(); ++c) {
             const auto& ch = st.channels[c];
             if (ch.hwFirst < 0) continue;
-            uint16_t l, r; panGains(wm::mixer::mainMixGainDb(st, int(c), m.effectiveGainDb(int(c))), ch.pan, l, r);   // listenback, external input, "Main fed by" in the hardware Main mix
+            uint16_t l, r; panGains(wm::mixer::mainMixGainDb(st, int(c), mainFaderDb(m, int(c))), ch.pan, l, r);   // listenback, external input, "Main fed by" in the hardware Main mix
             const Desired d{ch.hwFirst, ch.stereoLinked, ch.playback, l, r, ch.phaseL, ch.phaseR};
             auto it = strips_.find(key(ch));
             if (it != strips_.end() && it->second == d) continue;
@@ -134,6 +136,19 @@ public:
         if (failed_) invalidate();   // something did not reach the device: send everything again next time
         return n;
     }
+    // The routing matrix, so a channel's level in the hardware Main mix is its channel fader plus its send to the Main output (SUBMIX mode).
+    // Without it (older callers, tests) the channel fader alone is used, as before.
+    void setRouting(const wm::mixer::RoutingMatrix* rt) { rt_ = rt; }
+    // Channel fader + send to Main, with mute and the solo rules (solo in the current submix only) applied.
+    float mainFaderDb(const wm::mixer::Mixer& m, int c) const {
+        const auto& st = m.state(); const auto& ch = st.channels[size_t(c)];
+        if (ch.mute) return -120.0f;
+        const int mainBus = wm::mixer::crMainIndex(st);
+        if (m.anySolo() && !ch.solo && (mainBus < 0 || wm::mixer::soloAppliesTo(st, mainBus))) return -120.0f;
+        float db = ch.gainDb;
+        if (rt_ && mainBus >= 0 && c < rt_->inputs() && mainBus < rt_->outputs()) { if (!rt_->routed(c, mainBus)) return -120.0f; db += rt_->get(c, mainBus); }
+        return std::max(-120.0f, std::min(6.0f, db));
+    }
     // True when the last sync() had a transfer that failed (device unplugged, stalled or held by another driver).
     bool failed() const { return failed_; }
 
@@ -148,6 +163,7 @@ private:
     static uint8_t slotOf(const wm::mixer::Channel& c) { return c.playback ? kPlaybackSlot : kInputSlot; }
     void send(const std::vector<Word>& w) { if (!tr_->bulkOut(pack(w))) failed_ = true; }
     Transport* tr_;
+    const wm::mixer::RoutingMatrix* rt_ = nullptr;
     std::vector<int> mons_;   // monitor buses in order A, B, C, ...
     int monSel_ = 0;          // which of them plays
     bool mono_ = false, failed_ = false;

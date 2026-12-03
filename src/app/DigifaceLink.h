@@ -28,6 +28,7 @@ public:
     void setMainMono(bool on) { sync.setMainMono(on); }
     // Send the whole state again (after a reconnect or a workspace load).
     void resend() { sync.invalidate(); }
+    void setRouting(const wm::mixer::RoutingMatrix* rt) { sync.setRouting(rt); }
     int writesLastSecond() const { return perSecond; }
 
 private:

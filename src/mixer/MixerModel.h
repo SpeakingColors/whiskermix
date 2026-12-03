@@ -69,6 +69,7 @@ struct MonitorFunctions {
     bool talkback = false, listenback = false, extInput = false, muteFx = false;
     int talkIn = -1, listenIn = -1, extIn = -1;                 // channel index, -1 = none
     float talkDimDb = -20.0f, listenDimDb = -20.0f, extGainDb = 0.0f, recallDb = -10.0f;
+    int soloBus = -1;   // SUBMIX mode: solo works on this output only (and the outputs that follow it); -1 = solo works on every output
 };
 
 // A snapshot is a full copy of the state, so recalling it is exact.

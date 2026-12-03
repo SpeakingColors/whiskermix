@@ -62,6 +62,7 @@ public:
         mixerView.addSurroundOutput = [this] { return addSurroundOutput(); };
         mixerView.onRecallSnap = [this](const std::string& n) { recallSnap(n); };
         mixerView.onControlRoom = [this] { eng.sync(); };
+        mixerView.onBeforeEdit = [this] { undo.push(current()); };
         mixerView.onTestNoise = [this](bool on) { eng.setTestNoise(on); };
         mixerView.testNoiseOn = [this] { return eng.testNoiseOn(); };
         mixerView.onUndo = [this] { doUndo(); }; mixerView.onRedo = [this] { doRedo(); }; mixerView.onOpenRouting = [this] { if (openPage) openPage(1); else tabs.setCurrentTabIndex(2); }; mixerView.onOpenReverb = [this] { fxSub = 1; if (openPage) openPage(4); else tabs.setCurrentTabIndex(3); };

@@ -14,20 +14,18 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 - **FX tab:** Channel FX and Reverb / Echo.
 - **Monitors:** A, B, C and more, with link, the noise level helper, 5.1 HDMI output and key control.
 - **Names:** a fresh install starts with I/O names (ADAT 1/2 and so on).
+- **Submix mode:** faders send to the selected output, Trim, solo in the current mix only, copy / mirror / clear a mix (19.3, 21.2 to 21.4).
 
 ## TotalMix FX features still missing or partial
 | Area | Feature | Manual | Status |
 |---|---|---|---|
-| Channels | Fader sends to the selected submix (the TotalMix way of mixing) | 19.3 | missing: one channel fader for all outputs; per-output levels only on the Routing page |
-| Channels | Solo per submix, post-fader solo in place | 19.3 | partial: solo works for all outputs |
 | Channels | RMS meter, OVR (clip) indicator | 19.3, 19.6 | missing; stereo strips show the left peak twice (bug) |
 | Channels | Narrow strips | 19.3 | missing |
-| Channels | Trim mode | 19.3 | partial: flag only |
-| Channels | Context menu: copy, paste, clear an input mix; mirror | 19.3, 21.5 | missing |
+| Channels | Context menu on an input: copy, paste, clear that input's sends | 21.5 | missing |
 | Outputs | Cue button on outputs, Cue/PFL to Phones | 19.3, 19.4 | partial: stored, not used |
 | Outputs | Output settings: Talkback, No Trim, Loopback per output | 19.3 | missing |
 | Control strip | Master mute and solo restore the previous state | 19.5 | partial: they only clear |
-| Control strip | Submix / Free routing mode, RMS / Post FX meters, 2 Row | 19.5.1 | partial: buttons only |
+| Control strip | RMS / Post FX meters, 2 Row | 19.5.1 | partial: buttons only |
 | Control strip | Groups (4 fader, mute, solo) | 19.5.2 | missing ("coming soon") |
 | Control strip | Layout presets, Sub view, scroll markers | 19.5.3 to 19.5.4 | missing |
 | Preferences | OVR samples, RMS +3 dB, peak hold on strips, centre pan, FX send follows | 19.6 | partial: stored only |
@@ -35,7 +33,6 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 | Settings | Solo/PFL mode, exclusive solo, 2-row inputs | 19.7.1 | partial: stored only |
 | Settings | MIDI page (up to 4 remotes, Mackie) and OSC page | 19.7.2 to 19.7.3 | partial: stored only; no MIDI or OSC control of the mixer |
 | Matrix | Mute and phase shown per cell, mono mode, label menus | 20 | missing |
-| Tips | Copy, mirror, delete one submix | 21.2 to 21.4 | missing |
 | Tips | Loopback recording of a submix | 21.6 | partial: through PipeWire ports and the STREAM output, no per-output button |
 | Remote | Mackie Control, CC and Note commands (Main volume, Dim, Mono, Talkback, Recall, Speaker B, snapshots) | 22 | missing |
 | Remote | OSC, TotalMix Remote | 22.7, 24 | missing |

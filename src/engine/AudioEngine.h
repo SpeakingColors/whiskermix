@@ -11,6 +11,7 @@
 #include <vector>
 #include "../mixer/MixerModel.h"
 #include "../mixer/RoutingMatrix.h"
+#include "../mixer/Submix.h"
 #include "Dsp.h"
 #include "Reverb.h"
 #include "Chain.h"
@@ -182,7 +183,8 @@ public:
             const bool ownR = srcpR_[c] != nullptr;
             const bool pair = ch.stereoLinked && (ownR || c + 1 < nc);
             skip = pair && !ownR;
-            float gdb = (ch.mute || (anySolo && !ch.solo)) ? -120.0f : ch.gainDb;
+            const bool soloedOut = anySolo && !ch.solo;   // silenced by someone else's solo (in the outputs soloAppliesTo allows)
+            float gdb = ch.mute ? -120.0f : ch.gainDb;
             float lin = dbToLin(gdb);
             const float *sl = srcp_[c], *srr = nullptr;
             float pl, pr, sgnL = ch.phaseL ? -1.0f : 1.0f, sgnR = 1.0f;
@@ -204,7 +206,8 @@ public:
             }
             for (size_t b = 0; b < nb; ++b) {
                 const bool rtd = rt.routed(int(c), int(b));
-                const float sdb = wm::mixer::monitorSendDb(st, int(c), int(b), rtd, rtd ? rt.get(int(c), int(b)) : -120.0f);   // talkback, listenback, external input, "Main fed by"
+                float sdb = wm::mixer::monitorSendDb(st, int(c), int(b), rtd, rtd ? rt.get(int(c), int(b)) : -120.0f);
+                if (soloedOut && wm::mixer::soloAppliesTo(st, int(b))) sdb = -120.0f;   // talkback, listenback, external input, "Main fed by"
                 float send = sdb <= -119.9f ? 0.0f : dbToLin(sdb);
                 float tl = lin * send * pl * sgnL, tr = lin * send * pr * sgnR;
                 float& gl = cur_[(c * kMaxBuses + b) * 2];
@@ -218,7 +221,7 @@ public:
                 }
             }
             if (fxBus >= 0 && !st.fn.muteFx) {   // FX send (silent while Mute FX is on): goes to the FX return bus (flagged, else the last one), -60 dB = off
-                float fs = ch.fxSendDb > -59.0f ? dbToLin(ch.fxSendDb) : 0.0f;
+                float fs = (ch.fxSendDb > -59.0f && !(soloedOut && wm::mixer::soloAppliesTo(st, fxBus))) ? dbToLin(ch.fxSendDb) : 0.0f;
                 float tl = lin * fs * pl * sgnL, tr = lin * fs * pr * sgnR;
                 float& gl = curSend_[c * 2]; float& gr = curSend_[c * 2 + 1];
                 float *ol = out[size_t(fxBus) * 2], *orr = out[size_t(fxBus) * 2 + 1];

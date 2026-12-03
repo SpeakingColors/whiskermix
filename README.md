@@ -4,14 +4,14 @@
 
 <p align="center"><a href="https://ko-fi.com/studio87"><img src="https://raw.githubusercontent.com/SpeakingColors/.github/main/assets/kofi-banner.svg" alt="Support Studio 87 on Ko-fi" width="440"></a></p>
 
-A TotalMix-style mixer and studio hub for Linux, by Studio 87. Made for one setup: an **RME Digiface USB** with a **Ferrofish Pulse 16 DX** behind it on ADAT. Mixer, routing, MIDI hub, Pulse 16 control page, built-in FX. Free and open source. Windows and macOS builds exist for the audio side.
+A TotalMix-style mixer and studio hub for Linux, by Studio 87. Made for one setup: an **RME Digiface USB** with a **Ferrofish Pulse 16** behind it on ADAT (the Pulse 16 and Pulse 16 DX share one manual). Mixer, routing, MIDI hub, Pulse 16 control page, built-in FX. Free and open source. Windows and macOS builds exist for the audio side.
 
 <p align="center"><img src="docs/screenshot.png" alt="WhiskerMix editor" width="900"><br><sub>The real window, rendered from the app. It matches the approved mockup in docs/mockups.</sub></p>
 
 **Manual:** [PDF, opens in the browser](https://github.com/SpeakingColors/whiskermix/blob/main/docs/whiskermix-manual.pdf)
 
 ## What to expect
-- **Tested only with the Digiface USB and the Pulse 16 DX.** No promise it works with anything else. Other RME interfaces may work for the audio part and may or may not for the hardware mixer; you are free to try and to report what you see.
+- **Made only for the Digiface USB and the Pulse 16, and not yet run on them.** No promise it works with anything else. Other RME interfaces may work for the audio part and may or may not for the hardware mixer; you are free to try and to report what you see.
 - **The mixer is a blend.** Faders, pan, phase, stereo link, M/S, main volume, dim and the monitor selection (speaker A, B, C) are written to the Digiface's own hardware mixer over USB (the messages the vendor mixer sends, learned from captures). Everything the hardware does not do over USB (mute, solo, width, EQ, compressor, reverb, delay, pitch shift) runs on the computer through the audio system: PipeWire or JACK on Linux, the system audio or ASIO on Windows and macOS. If no Digiface is found, the hardware part goes into dry run and the software part keeps working.
 - **Pulse 16** is controlled over DIN MIDI SysEx through any class compliant MIDI interface. RemoteFish is not needed.
 - Status: test builds. The hardware mixer code is built from captures and unit tests; the first run on real hardware is still ahead (see the roadmap).
@@ -24,7 +24,7 @@ Releases carry one zip with a folder per system (linux, windows, macos), each wi
 - [Architecture](docs/ARCHITECTURE.md)
 - [Digiface USB protocol notes](docs/DIGIFACE-PROTOCOL.md) and [Pulse 16 protocol notes](docs/PULSE16-PROTOCOL.md): what is decoded, what is still missing, and which captures would help
 - [Routing, clock and sample rates for Digiface + Pulse on ADAT](docs/ROUTING.md)
-- [Routing for the Digiface USB and Pulse 16 DX](docs/ROUTING-RME-FERROFISH.md): channel counts, S/MUX, what is documented, assumed or untested, and what Linux can do
+- [Routing for the Digiface USB and Pulse 16](docs/ROUTING-RME-FERROFISH.md): channel counts, S/MUX, what is documented, assumed or untested, and what Linux can do
 - [Interactive mockups](docs/README.md)
 - [Roadmap](ROADMAP.md)
 
