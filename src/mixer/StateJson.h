@@ -132,7 +132,7 @@ inline std::string toJson(const State& st) {
             for (int q = 0; q < 4; ++q) o += ",\"cx" + std::to_string(k) + "p" + std::to_string(q) + "\":" + num(c.chain.s[k].p[q], 4);
         }
         o += ",\"colour\":" + std::to_string(c.colour) + ",\"width\":" + num(c.width, 3) + ",\"ms\":" + b01(c.midSide) + ",\"fxSend\":" + num(c.fxSendDb, 2) + ",\"cue\":" + b01(c.cue)
-           + ",\"trim\":" + b01(c.trim) + ",\"hide\":" + b01(c.hidden) + ",\"hw\":" + std::to_string(c.hwFirst) + ",\"pb\":" + b01(c.playback) + ",\"emoji\":\"" + jsonEscape(c.emoji) + "\"}";
+           + ",\"trim\":" + b01(c.trim) + ",\"mfo\":" + b01(c.mainFeedOff) + ",\"hide\":" + b01(c.hidden) + ",\"hw\":" + std::to_string(c.hwFirst) + ",\"pb\":" + b01(c.playback) + ",\"emoji\":\"" + jsonEscape(c.emoji) + "\"}";
     }
     o += "],\"buses\":[";
     for (size_t i = 0; i < st.buses.size(); ++i) {
@@ -147,7 +147,11 @@ inline std::string toJson(const State& st) {
 #undef X
         o += "}";
     }
-    return o + "]}";
+    const auto& f = st.fn;
+    o += "],\"cr\":{\"tb\":" + std::string(b01(f.talkback)) + ",\"lb\":" + b01(f.listenback) + ",\"ext\":" + b01(f.extInput) + ",\"mfx\":" + b01(f.muteFx)
+       + ",\"tbIn\":" + std::to_string(f.talkIn) + ",\"lbIn\":" + std::to_string(f.listenIn) + ",\"extIn\":" + std::to_string(f.extIn)
+       + ",\"tbDim\":" + num(f.talkDimDb, 1) + ",\"lbDim\":" + num(f.listenDimDb, 1) + ",\"extGain\":" + num(f.extGainDb, 1) + ",\"recall\":" + num(f.recallDb, 1) + "}";
+    return o + "}";
 }
 
 // Clamps every value of a state to a safe range (used after loading; harmless on a good state).
@@ -183,6 +187,9 @@ inline void sanitizeState(State& st) {
         cl(b.delay.timeMs, 1, 2400, dd.timeMs); cl(b.delay.feedback, 0, 0.98f, dd.feedback); cl(b.delay.shiftSemis, -24, 24, dd.shiftSemis);
         cl(b.delay.dampHz, 20, 20000, dd.dampHz); cl(b.delay.mix, 0, 1, dd.mix); cl(b.delay.shimmerAmount, 0, 1, dd.shimmerAmount);
     }
+    auto chIdx = [&](int& i) { if (i < -1 || i >= int(st.channels.size())) i = -1; };
+    chIdx(st.fn.talkIn); chIdx(st.fn.listenIn); chIdx(st.fn.extIn);
+    cl(st.fn.talkDimDb, -60, 0, -20); cl(st.fn.listenDimDb, -60, 0, -20); cl(st.fn.extGainDb, -60, 6, 0); cl(st.fn.recallDb, -120, 6, -10);
     sanitizeBusGroups(st);
 }
 
@@ -202,7 +209,7 @@ inline bool fromJson(const std::string& s, State& st) {
         boolField(s, p, e, "mute", c.mute); boolField(s, p, e, "solo", c.solo); boolField(s, p, e, "phaseL", c.phaseL); boolField(s, p, e, "phaseR", c.phaseR);
         boolField(s, p, e, "link", c.stereoLinked);
         intField(s, p, e, "colour", c.colour, 0, 8); numField(s, p, e, "width", c.width, 0, 2); boolField(s, p, e, "ms", c.midSide);
-        numField(s, p, e, "fxSend", c.fxSendDb, -60, 6); boolField(s, p, e, "cue", c.cue); boolField(s, p, e, "trim", c.trim); boolField(s, p, e, "hide", c.hidden);
+        numField(s, p, e, "fxSend", c.fxSendDb, -60, 6); boolField(s, p, e, "cue", c.cue); boolField(s, p, e, "trim", c.trim); boolField(s, p, e, "mfo", c.mainFeedOff); boolField(s, p, e, "hide", c.hidden);
         intField(s, p, e, "hw", c.hwFirst, -1, 33); boolField(s, p, e, "pb", c.playback);
         if (field(s, p, e, "emoji", v)) c.emoji = v;
         boolField(s, p, e, "fxEq", c.fx.eqOn); boolField(s, p, e, "fxComp", c.fx.compOn);
@@ -218,7 +225,8 @@ inline bool fromJson(const std::string& s, State& st) {
         p = s.find('{', e + 1);
     }
     bool sawCr = false;   // workspaces saved before the flag existed: the first two buses were the control room
-    for (size_t p = s.find('{', bs + 9); p != std::string::npos;) {
+    const size_t busEnd = [&] { size_t q = s.find("],\"cr\":{", bs); return q == std::string::npos ? s.size() : q; }();   // the bus list ends where the control room block starts
+    for (size_t p = s.find('{', bs + 9); p != std::string::npos && p < busEnd;) {
         const size_t e = objEnd(s, p);
         if (e == std::string::npos) return false;                // truncated or damaged
         if (n.buses.size() >= kStateMaxBuses) return false;
@@ -239,6 +247,17 @@ inline bool fromJson(const std::string& s, State& st) {
 #undef X
         n.buses.push_back(b);
         p = s.find('{', e + 1);
+    }
+    {   // control room functions (files written before they existed have none: defaults)
+        const size_t cr = s.find("\"cr\":{");
+        const size_t ce = cr == std::string::npos ? std::string::npos : s.find('}', cr);
+        if (cr != std::string::npos && ce == std::string::npos) return false;   // truncated inside the control room block
+        if (cr != std::string::npos && ce != std::string::npos) {
+            auto& f = n.fn;
+            boolField(s, cr, ce, "tb", f.talkback); boolField(s, cr, ce, "lb", f.listenback); boolField(s, cr, ce, "ext", f.extInput); boolField(s, cr, ce, "mfx", f.muteFx);
+            intField(s, cr, ce, "tbIn", f.talkIn, -1, int(kStateMaxChannels)); intField(s, cr, ce, "lbIn", f.listenIn, -1, int(kStateMaxChannels)); intField(s, cr, ce, "extIn", f.extIn, -1, int(kStateMaxChannels));
+            numField(s, cr, ce, "tbDim", f.talkDimDb, -60, 0); numField(s, cr, ce, "lbDim", f.listenDimDb, -60, 0); numField(s, cr, ce, "extGain", f.extGainDb, -60, 6); numField(s, cr, ce, "recall", f.recallDb, -120, 6);
+        }
     }
     if (!sawCr) for (size_t i = 0; i < n.buses.size() && i < 2; ++i) { n.buses[i].controlRoom = true; n.buses[i].crRole = int(i) + 1; }
     sanitizeState(n);

@@ -322,6 +322,7 @@ class MockMixerView : public juce::Component, private juce::Timer {
 public:
     int selectedChannel = 0;
     std::function<void(int)> onSelect;
+    std::function<void()> onControlRoom;   // a control room function changed (AppView hands the state to the engine)
     std::function<void(const std::string&)> onRecallSnap;   // recall with routing resize, ports and an undo step (AppView)
     std::function<void(bool)> onTestNoise;   // pink noise on the playing monitor (engine); level matching of the monitors
     std::function<bool()> testNoiseOn;
@@ -399,7 +400,7 @@ private:
     template <class F> void eachCr(F f) { for (auto& b : mx.state().buses) if (b.controlRoom && (b.crRole <= 2 || b.crRole >= 8)) f(b); }
     wm::mixer::Bus* cr0() { int i = wm::mixer::crMainIndex(mx.state()); return i >= 0 ? &mx.state().buses[size_t(i)] : nullptr; }
     void refreshStrips() { for (auto& s : strips) s->refresh(); settings.sync(); syncCr(); }
-    void syncCr() { auto* b = cr0(); bool has = b != nullptr; for (auto* x : {&crDim, &crMono}) x->setVisible(has); { const int nm = int(wm::mixer::monitorBuses(mx.state()).size()), sel = wm::mixer::monitorSelected(mx.state()); spkB.setVisible(false); for (int k = 0; k < 5; ++k) { const bool on = nm > 1 && k < nm; monBtn[k].setVisible(on); if (on) { monBtn[k].setToggleState(k == sel, juce::dontSendNotification); const int n5 = juce::jmin(5, nm), gap = 4, w = (138 - gap * (n5 - 1)) / n5; monBtn[k].setBounds(6 + k * (w + gap), 456 + sidebar.crOff, w, 18); } } crLink.setVisible(nm > 1); crNoise.setVisible(nm > 0); crLink.setToggleState(monitorsLinked(), juce::dontSendNotification); syncNoiseButton(); if (nm > 1) { spkB.setButtonText(juce::String("monitor ") + juce::String::charToString(wm::mixer::monitorLetter(sel))); spkB.setToggleState(sel != 0, juce::dontSendNotification); } } dimKnob.setVisible(has); sidebar.showCr = has; if (has) { crDim.setToggleState(b->dim, juce::dontSendNotification); crMono.setToggleState(b->mono, juce::dontSendNotification); dimKnob.setValue(b->dimDb, juce::dontSendNotification); } sidebar.repaint(); }
+    void syncCr() { auto* b = cr0(); bool has = b != nullptr; for (auto* x : {&crDim, &crMono}) x->setVisible(has); { const int nm = int(wm::mixer::monitorBuses(mx.state()).size()), sel = wm::mixer::monitorSelected(mx.state()); spkB.setVisible(false); for (int k = 0; k < 5; ++k) { const bool on = nm > 1 && k < nm; monBtn[k].setVisible(on); if (on) { monBtn[k].setToggleState(k == sel, juce::dontSendNotification); const int n5 = juce::jmin(5, nm), gap = 4, w = (138 - gap * (n5 - 1)) / n5; monBtn[k].setBounds(6 + k * (w + gap), 414 + sidebar.crOff, w, 18); } } crLink.setVisible(nm > 1); crNoise.setVisible(nm > 0); crLink.setToggleState(monitorsLinked(), juce::dontSendNotification); syncNoiseButton(); if (nm > 1) { spkB.setButtonText(juce::String("monitor ") + juce::String::charToString(wm::mixer::monitorLetter(sel))); spkB.setToggleState(sel != 0, juce::dontSendNotification); } } dimKnob.setVisible(has); sidebar.showCr = has; if (has) { crDim.setToggleState(b->dim, juce::dontSendNotification); crMono.setToggleState(b->mono, juce::dontSendNotification); dimKnob.setValue(b->dimDb, juce::dontSendNotification); } { const auto& f = mx.state().fn; crTalk.setToggleState(f.talkback, juce::dontSendNotification); crExt.setToggleState(f.extInput, juce::dontSendNotification); crMuteFx.setToggleState(f.muteFx, juce::dontSendNotification); for (auto* x : {&crRecall, &crTalk, &crExt, &crMuteFx, &crFed}) x->setVisible(has); } sidebar.repaint(); }
     void split(int c) {
         if (c < 0 || c >= int(mx.state().channels.size())) return;
         if (mx.state().channels[size_t(c)].stereoLinked) { if (mx.splitStereo(c)) rt.duplicateInput(c); }
@@ -467,6 +468,15 @@ private:
         crLink.fillOn = juce::Colour(0xff2dd4bf); crLink.textOn = juce::Colours::black; crLink.fontSize = 10.0f;
         b(crNoise, "noise", "Pink noise (-20 dBFS RMS, before the monitor volume) on the monitor that is playing, to match the loudness of the monitors with a meter. It follows the monitor you switch to, goes through that monitor's volume, and switches off by itself after five minutes. Start with the volume low.", [this] { if (onTestNoise) { onTestNoise(!(testNoiseOn && testNoiseOn())); syncNoiseButton(); } });
         crNoise.fillOn = juce::Colour(0xffff6aa5); crNoise.textOn = juce::Colours::black; crNoise.fontSize = 10.0f;
+        // TotalMix control room functions (RME guide 19.4): Recall, Talkback, External input; and Mute FX for WhiskerMix's own effects
+        auto crCmd = [this](wm::mixer::MonitorCmd c) { wm::mixer::applyMonitorCmd(mx.state(), c); refreshStrips(); if (onControlRoom) onControlRoom(); };
+        b(crRecall, "Recall", "Set the playing monitor to the listening level stored in Settings (Main out recall)", [crCmd] { crCmd(wm::mixer::MonitorCmd::Recall); });
+        b(crTalk, "Talkback", "Send the talkback microphone (Settings, Talkback input) to the Phones outputs and lower what else plays there", [crCmd] { crCmd(wm::mixer::MonitorCmd::TalkbackToggle); });
+        b(crExt, "Ext. input", "Play the external input (Settings, External input) on the monitor outputs instead of the mix", [crCmd] { crCmd(wm::mixer::MonitorCmd::ExtInputToggle); });
+        b(crMuteFx, "Mute FX", "Silence the FX sends and the reverb and echo (WhiskerMix's own effects)", [crCmd] { crCmd(wm::mixer::MonitorCmd::MuteFxToggle); });
+        b(crFed, juce::CharPointer_UTF8("Main fed by  \xE2\x96\xBE"), "Choose which sources play on the monitor outputs; the routing of an unticked source is kept and comes back when ticked", [this] { showFedMenu(); });
+        for (auto* x : {&crTalk, &crExt, &crMuteFx}) { x->fillOn = juce::Colour(0xffff9000); x->textOn = juce::Colours::black; x->fontSize = 10.0f; }
+        crRecall.fontSize = 10.0f;
         b(assignB, juce::CharPointer_UTF8("Assign  \xE2\x96\xBE"), "Choose which outputs are the monitors (Main out A, B, C, ...), the phones and the cue, and which hardware channels or system output they use", [this] { showAssignMenu(); });
         spkB.fillOn = juce::Colour(0xffff9000); spkB.textOn = juce::Colours::black; spkB.fontSize = 10.0f;
         auto vo = [this](MockButton& x, const char* t, const char* tip) { x.setButtonText(t); x.setTooltip(tip); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.textCol = juce::Colours::white; x.fillOn = juce::Colours::white; x.textOn = juce::Colour(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.bold = true; sidebar.addAndMakeVisible(x); };
@@ -494,15 +504,34 @@ private:
         muteAll.setBounds(40, 62, 22, 22); soloAll.setBounds(88, 62, 22, 22);
         modeSub.setBounds(14, 126, 58, 16); modeFree.setBounds(78, 126, 58, 16); meterPost.setBounds(14, 158, 58, 16); meterRms.setBounds(78, 158, 58, 16);
         showFxB.setBounds(14, 190, 58, 16); showTrimB.setBounds(78, 190, 58, 16); show2Row.setBounds(14, 210, 58, 16); showNamesB.setBounds(78, 210, 58, 16);
-        const int o = juce::jmax(0, sidebar.getHeight() - 597);   // Store, control room and the menus sit at the bottom, beside the control room strips
+        const int o = juce::jmax(0, sidebar.getHeight() - 620);   // Store, control room and the menus sit at the bottom, beside the control room strips
         sidebar.crOff = o;
-        snaps.setBounds(10, 260, 130, 84); storeB.setBounds(6, 348 + o, 138, 20);
-        crDim.setBounds(6, 398 + o, 66, 18); crMono.setBounds(78, 398 + o, 66, 18); dimKnob.setBounds(14, 422 + o, 30, 30); crLink.setBounds(52, 428 + o, 44, 18); crNoise.setBounds(100, 428 + o, 44, 18); assignB.setBounds(6, 478 + o, 138, 18); syncCr();   // syncCr places the monitor buttons (A B C ...) in the row above Assign
-        groupsB.setBounds(6, 506 + o, 138, 18); presetsB.setBounds(6, 528 + o, 138, 18); reverbB.setBounds(6, 550 + o, 138, 18); remoteB.setBounds(6, 572 + o, 138, 18);
+        snaps.setBounds(10, 260, 130, 44 + o); storeB.setBounds(6, 308 + o, 138, 20);
+        crDim.setBounds(6, 356 + o, 66, 18); crMono.setBounds(78, 356 + o, 66, 18); dimKnob.setBounds(14, 380 + o, 30, 30); crLink.setBounds(52, 386 + o, 44, 18); crNoise.setBounds(100, 386 + o, 44, 18);
+        crRecall.setBounds(6, 436 + o, 66, 18); crTalk.setBounds(78, 436 + o, 66, 18); crExt.setBounds(6, 458 + o, 66, 18); crMuteFx.setBounds(78, 458 + o, 66, 18); crFed.setBounds(6, 480 + o, 138, 18);
+        assignB.setBounds(6, 502 + o, 138, 18); syncCr();   // syncCr places the monitor buttons (A B C ...) in the row under the dim knob
+        groupsB.setBounds(6, 530 + o, 138, 18); presetsB.setBounds(6, 552 + o, 138, 18); reverbB.setBounds(6, 574 + o, 138, 18); remoteB.setBounds(6, 596 + o, 138, 18);
     }
     static juce::String hwName(int hw, bool stereo) {
         if (hw >= 32) return stereo ? "PH 33/34" : "PH " + juce::String(hw + 1);
         return "ADAT " + juce::String(hw + 1) + (stereo ? "/" + juce::String(hw + 2) : juce::String());
+    }
+    // "Main fed by": the hardware inputs as one group, each software playback strip, and the external input. Ticks show what plays on the monitors.
+    void showFedMenu() {
+        auto& st = mx.state(); juce::PopupMenu m;
+        bool anyIn = false, allIn = true;
+        for (auto& c : st.channels) if (!c.playback) { anyIn = true; allIn = allIn && !c.mainFeedOff; }
+        if (anyIn) m.addItem(1, "Hardware inputs (mix)", true, allIn);
+        for (int i = 0; i < int(st.channels.size()); ++i) if (st.channels[size_t(i)].playback) m.addItem(100 + i, juce::String(st.channels[size_t(i)].name), true, !st.channels[size_t(i)].mainFeedOff);
+        m.addSeparator(); m.addItem(2, "External input", st.fn.extIn >= 0, st.fn.extInput);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&crFed), [this, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
+            if (!safe || r <= 0) return;
+            auto& s2 = mx.state();
+            if (r == 1) { bool all = true; for (auto& c : s2.channels) if (!c.playback) all = all && !c.mainFeedOff; for (auto& c : s2.channels) if (!c.playback) c.mainFeedOff = all; }
+            else if (r == 2) s2.fn.extInput = !s2.fn.extInput;
+            else if (r >= 100 && r - 100 < int(s2.channels.size())) { auto& c = s2.channels[size_t(r - 100)]; c.mainFeedOff = !c.mainFeedOff; }
+            refreshStrips(); if (onControlRoom) onControlRoom();
+        });
     }
     // Assign dropdown, like TotalMix: Main Out, Main Out B, Phones 1-4, Cue/PFL to; each takes one hardware output pair (or None).
     // Any pair can be picked; a pair without a strip gets one, and the strip moves into the control room section.
@@ -559,7 +588,7 @@ private:
             g.setColour(juce::Colours::white); g.setFont(mx_::f(7.0f, true));
             g.drawText("ROUTING MODE", 6, 114, 138, 10, juce::Justification::centred, false); g.drawText("LEVEL METERS", 6, 146, 138, 10, juce::Justification::centred, false); g.drawText("SHOW", 6, 178, 138, 10, juce::Justification::centred, false);
             bar(238, "Snapshots");
-            if (showCr) { bar(376 + crOff, "Control room"); g.setColour(mx_::mute); g.setFont(mx_::f(8.0f)); g.drawText("Dim amount", 52, 430 + crOff, 90, 10, juce::Justification::centredLeft, false); }
+            if (showCr) bar(334 + crOff, "Control room");
         }
     };
     struct SnapModel : juce::ListBoxModel {
@@ -575,7 +604,7 @@ private:
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; wm::engine::AudioEngine& eng;
     MockRow rIn, rPb, rOut, rCr; MockSettings settings; MockFxPanel fxPanel;
     std::vector<std::unique_ptr<MockStrip>> strips, stripsOwned;
-    Side sidebar; juce::Label devLabel; MockButton spkB, monBtn[5], crLink, crNoise, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
+    Side sidebar; juce::Label devLabel; MockButton spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
     bool fxOpen_ = false, panelOpen_ = false, showFx = true, showTrim = true, showNames = true; int areaW = 816, settingsX = 0;
 };
 }  // namespace wmui

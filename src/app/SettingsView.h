@@ -251,8 +251,18 @@ private:
         auto dim = real(L("Main out dim", "maindim", -20, -60, 0, 1, " dB", "How far Dim lowers the control room outputs"), [] { return 0.0f; }, [](float) {});
         dim.get = [this] { for (auto& b : mx.state().buses) if (b.controlRoom) return b.dimDb; return -20.0f; };
         dim.set = [this](float v) { for (auto& b : mx.state().buses) if (b.controlRoom) b.dimDb = v; };
-        addCard("Mixer", {D("Talkback input", "talkIn", 0, none), L("Talkback dim", "talkDim", -20, -60, 0, 1, " dB"), D("Listenback input", "listenIn", 0, none),
-            L("Main out recall", "recall", -10, -60, 0, 1, " dB"), dim, D("External input", "extIn", 0, none),
+        // Talkback, listenback, recall and external input act on the mixer (see the control room buttons); the inputs are the hardware input strips.
+        auto chanToDrop = [this](int ch) { int k = 0; for (int i = 0; i < int(mx.state().channels.size()); ++i) { if (mx.state().channels[size_t(i)].playback) continue; ++k; if (i == ch) return float(k); } return 0.0f; };
+        auto dropToChan = [this](float v) { const int want = int(v + 0.5f); int k = 0; for (int i = 0; i < int(mx.state().channels.size()); ++i) { if (mx.state().channels[size_t(i)].playback) continue; if (++k == want) return i; } return -1; };
+        auto& fn = mx.state().fn; (void)fn;
+        addCard("Mixer", {real(D("Talkback input", "talkIn", 0, none, "The talkback microphone (control room). Talkback sends it to the Phones outputs and lowers what else plays there"), [this, chanToDrop] { return chanToDrop(mx.state().fn.talkIn); }, [this, dropToChan](float v) { mx.state().fn.talkIn = dropToChan(v); }),
+            real(L("Talkback dim", "talkDim", -20, -60, 0, 1, " dB", "How far the Phones outputs are lowered while Talkback is on"), [this] { return mx.state().fn.talkDimDb; }, [this](float v) { mx.state().fn.talkDimDb = v; }),
+            real(D("Listenback input", "listenIn", 0, none, "The listenback microphone (recording room). Listenback plays it on the monitor outputs and lowers the mix there"), [this, chanToDrop] { return chanToDrop(mx.state().fn.listenIn); }, [this, dropToChan](float v) { mx.state().fn.listenIn = dropToChan(v); }),
+            real(L("Listenback dim", "listenDim", -20, -60, 0, 1, " dB", "How far the monitor outputs are lowered while Listenback is on"), [this] { return mx.state().fn.listenDimDb; }, [this](float v) { mx.state().fn.listenDimDb = v; }),
+            real(L("Main out recall", "recall", -10, -60, 6, 1, " dB", "The listening level the Recall button sets on the playing monitor"), [this] { return mx.state().fn.recallDb; }, [this](float v) { mx.state().fn.recallDb = v; }),
+            dim,
+            real(D("External input", "extIn", 0, none, "The stereo input the Ext. input button plays on the monitor outputs instead of the mix (for example a reference player)"), [this, chanToDrop] { return chanToDrop(mx.state().fn.extIn); }, [this, dropToChan](float v) { mx.state().fn.extIn = dropToChan(v); }),
+            real(L("External input gain", "extGain", 0, -60, 6, 1, " dB", "Level of the external input on the monitor outputs, to match it to the mix"), [this] { return mx.state().fn.extGainDb; }, [this](float v) { mx.state().fn.extGainDb = v; }),
             S("Solo mode", "soloMode", 0, {"Solo", "PFL (live)"}), T("Exclusive solo", "exSolo", false), T("2-row: inputs only on top", "twoRowTop", false)});
         addCard("Level meters", {L("Full scale samples for OVR", "clipN", 3, 1, 10, 1, "", "Samples in a row at full scale before the clip light turns on"),
             real(L("Peak hold time", "peak", 2, 0, 10, 0.5f, " s", "How long meter peaks stay. 0 = off"), [&st] { return st.peakHoldSec; }, [&st](float v) { st.peakHoldSec = v; }),

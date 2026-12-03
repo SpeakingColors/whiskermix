@@ -1,5 +1,5 @@
 // Text commands for the monitor outputs, one per line, as sent by tools/wm-monitor from keyboard shortcuts or other programs.
-// Pure C++. Commands: next, prev, a, b, c, d, vol+ [dB], vol- [dB], mute, dim, link. Case does not matter. Unknown lines are ignored.
+// Pure C++. Commands: next, prev, a, b, c, d, vol+ [dB], vol- [dB], mute, dim, link, recall, talkback, listenback, extin, mutefx. Case does not matter. Unknown lines are ignored.
 #pragma once
 #include <cctype>
 #include <cstdlib>
@@ -39,6 +39,11 @@ inline bool parseMonitorCmd(const std::string& line, ParsedMonitorCmd& out) {
     else if (w == "mute") out.cmd = MonitorCmd::MuteToggle;
     else if (w == "dim") out.cmd = MonitorCmd::DimToggle;
     else if (w == "link") out.cmd = MonitorCmd::LinkToggle;
+    else if (w == "recall") out.cmd = MonitorCmd::Recall;
+    else if (w == "talkback") out.cmd = MonitorCmd::TalkbackToggle;
+    else if (w == "listenback") out.cmd = MonitorCmd::ListenbackToggle;
+    else if (w == "extin") out.cmd = MonitorCmd::ExtInputToggle;
+    else if (w == "mutefx") out.cmd = MonitorCmd::MuteFxToggle;
     else return false;
     return true;
 }

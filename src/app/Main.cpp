@@ -45,7 +45,7 @@ public:
     void initialise(const juce::String&) override {
         juce::LookAndFeel::setDefaultLookAndFeel(&look);
         // Starts from the studio layout (hardware inputs, software playback, hardware outputs, control room).
-        auto built = wm::mixer::buildFromLayout(wm::mixer::studioLayout());
+        auto built = wm::mixer::buildFromLayout(wm::mixer::defaultLayout());   // I/O names; your own names come from the autosave or a workspace
         mixer = std::make_unique<wm::mixer::Mixer>(built.mixer);
         routing = std::make_unique<wm::mixer::RoutingMatrix>(built.routing);
         engine = std::make_unique<wm::engine::AudioEngine>(*mixer, *routing);

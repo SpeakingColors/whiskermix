@@ -15,9 +15,9 @@ public:
     std::function<void()> resetSize;   // asks the window for 100%
     explicit MockFrame(AppView& a) : app(a) {
         app.setChromeless(true); addAndMakeVisible(app);
-        static const char* names[5] = {"Mixer", "Routing", "MIDI hub", "Pulse 16", "Settings"};
-        static const int widths[5] = {61, 73, 80, 76, 76};
-        for (int i = 0; i < 5; ++i) {
+        static const char* names[6] = {"Mixer", "Routing", "MIDI hub", "Pulse 16", "FX", "Settings"};
+        static const int widths[6] = {61, 73, 80, 76, 44, 76};
+        for (int i = 0; i < 6; ++i) {
             auto* b = tabsBtn.add(new MockButton(names[i])); b->fill = juce::Colours::transparentBlack; b->edge = juce::Colours::transparentBlack; b->textCol = mock::mute;
             b->radius = 6.0f; b->fontSize = 12.0f; b->bold = true; tabW[i] = widths[i];
             b->onClick = [this, i] { showPage(i); }; b->setTooltip(juce::String("Open ") + names[i]); addAndMakeVisible(b);
@@ -37,6 +37,12 @@ public:
         for (auto* b : {&saveB, &loadB}) { b->fill = mock::btn; b->radius = 7.0f; b->bold = true; }
         mk(undoB, juce::CharPointer_UTF8("\xE2\x86\xB6"), "Undo", [this] { app.doUndo(); }); mk(redoB, juce::CharPointer_UTF8("\xE2\x86\xB7"), "Redo", [this] { app.doRedo(); });
         for (auto* b : {&undoB, &redoB}) b->fontSize = 14.0f;
+        for (int k = 0; k < 2; ++k) {   // FX tab: channel FX or the FX bus (reverb and echo)
+            auto* b = fxSubB.add(new MockButton(k == 0 ? "Channel FX" : juce::String(juce::CharPointer_UTF8("Reverb \xC2\xB7 Echo"))));
+            b->setTooltip(k == 0 ? "EQ, dynamics and the effect chain of the selected channel" : "The FX bus: reverb and echo every channel can send to");
+            b->fill = mock::btn; b->radius = 7.0f; b->bold = true; b->fillOn = mock::aqua; b->textOn = juce::Colours::black;
+            b->onClick = [this, k] { app.showFxSub(k); layoutPage(); }; addChildComponent(b);
+        }
         app.openPage = [this](int p) { showPage(p); };
         showPage(0); refreshQuick(); startTimerHz(8);
     }
@@ -60,7 +66,7 @@ public:
         g.setColour(ink); { juce::Font f(19.0f, juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.drawText("WHISKERMIX", 102, 22, 160, 21, juce::Justification::centredLeft, false); }
         g.setColour(mute); g.setFont(10.0f); g.drawText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 43, 160, 11, juce::Justification::centredLeft, false);
         // nav pill
-        g.setColour(dark); g.fillRoundedRectangle(270.0f, 18.0f, 389.0f, 40.0f, 8.0f); g.setColour(line); g.drawRoundedRectangle(270.5f, 18.5f, 388.0f, 39.0f, 8.0f, 1.0f);
+        g.setColour(dark); g.fillRoundedRectangle(270.0f, 18.0f, 436.0f, 40.0f, 8.0f); g.setColour(line); g.drawRoundedRectangle(270.5f, 18.5f, 435.0f, 39.0f, 8.0f, 1.0f);
     }
     void resized() override {
         using namespace mock;
@@ -72,7 +78,8 @@ public:
     }
     void layoutPage() {
         using namespace mock;
-        const bool pulse = page == 3 || page == 4;   // Pulse 16 and Settings have no workspace row in the mockup
+        const bool pulse = page == 3 || page == 5;   // Pulse 16 and Settings have no workspace row in the mockup
+        for (int k = 0; k < fxSubB.size(); ++k) { fxSubB[k]->setVisible(page == 4); fxSubB[k]->setToggleState(app.fxSubPage() == k, juce::dontSendNotification); fxSubB[k]->setBounds(580 + k * 104, 64, 100, 28); }
         wsB.setVisible(!pulse); saveB.setVisible(!pulse); loadB.setVisible(!pulse); undoB.setVisible(!pulse); redoB.setVisible(!pulse); for (auto* q : quick) q->setVisible(!pulse);
         const int y = pulse ? 66 : kContentY;
         app.setBounds(kCheek + kPadX, y, kW - 2 * (kCheek + kPadX), kH - y - 18);
@@ -101,7 +108,7 @@ private:
         }
         g.setColour(juce::Colours::black.withAlpha(0.6f)); g.strokePath(clip, juce::PathStrokeType(2.0f));   // 1 px inside the clip
     }
-    AppView& app; int page = 0, pct = 100; int tabW[5] = {};
+    AppView& app; int page = 0, pct = 100; int tabW[6] = {}; juce::OwnedArray<MockButton> fxSubB;
     juce::OwnedArray<MockButton> tabsBtn, quick; MockButton sizeB, infoB, gearB, wsB, saveB, loadB, undoB, redoB;
 };
 
