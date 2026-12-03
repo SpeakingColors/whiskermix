@@ -20,6 +20,7 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 - **Solo and cue:** master mute / solo switch off and back on, exclusive solo, Cue on output strips, Cue/PFL to (Assign), PFL live mode (19.3, 19.5, 19.7.1).
 - **Speaker care:** listen checks (L, R, side, swap), polarity, speaker trim, safety limiter per output (software path).
 - **Groups:** temporary fader group (Shift-click), 4 stored fader, mute and solo groups (19.3, 19.5.2).
+- **Pulse page:** Link pairs and All +20 on the levels (confirmed gain command only).
 - **Submix mode:** faders send to the selected output, Trim, solo in the current mix only, copy / mirror / clear a mix (19.3, 21.2 to 21.4).
 
 ## TotalMix FX features still missing or partial
@@ -52,7 +53,7 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 | Partial preset load (only gains, levels or routing) | missing: bit meaning unclear |
 | BNC termination, MIDI control source | missing: commands unknown |
 | Level meters | partial: experimental, scale and order unchecked |
-| Channel names on gains and levels, linked pairs, "all +20" | missing (in the mockup) |
+| Channel names on gains and levels | missing (which mixer name belongs to which Pulse input depends on the routing) |
 | PIN lock, power | missing: front panel only in the manual |
 
 Clock source, sample rate, gains, levels, routing matrix, headphone settings, six presets, keyclick and brightness, and backup/restore to a file are already in the app (Pulse 16 page).
@@ -60,7 +61,7 @@ Clock source, sample rate, gains, levels, routing matrix, headphone settings, si
 ## In the mockups, not in the app
 - **FX page:** EQ with 4 bands and presets, drive, auto level, expander; chorus on the FX bus; room EQ A/B/C that follows the speaker switch; FX latency and CPU readout.
 - **Routing page:** audio device aggregation settings (stored only).
-- **Pulse page:** status header (firmware, clock lock, ADAT rates); levels with names, link pairs and "all +20"; MIDI routing, language and delay compensation.
+- **Pulse page:** status header (firmware, clock lock, ADAT rates); levels with names; MIDI routing, language and delay compensation.
 - **MIDI hub:** clock send and receive (stored only), port sharing.
 
 ## Common studio monitor-controller features not covered yet
