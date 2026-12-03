@@ -261,6 +261,7 @@ private:
             real(L("Listenback dim", "listenDim", -20, -60, 0, 1, " dB", "How far the monitor outputs are lowered while Listenback is on"), [this] { return mx.state().fn.listenDimDb; }, [this](float v) { mx.state().fn.listenDimDb = v; }),
             real(L("Main out recall", "recall", -10, -60, 6, 1, " dB", "The listening level the Recall button sets on the playing monitor"), [this] { return mx.state().fn.recallDb; }, [this](float v) { mx.state().fn.recallDb = v; }),
             dim,
+            L("Maximum monitor volume", "monCap", 6, -40, 6, 1, " dB", "The monitor outputs (A, B, C, ...) never play louder than this, whatever the fader, a key, MIDI or OSC asks. Protects ears and speakers"),
             real(D("External input", "extIn", 0, none, "The stereo input the Ext. input button plays on the monitor outputs instead of the mix (for example a reference player)"), [this, chanToDrop] { return chanToDrop(mx.state().fn.extIn); }, [this, dropToChan](float v) { mx.state().fn.extIn = dropToChan(v); }),
             real(L("External input gain", "extGain", 0, -60, 6, 1, " dB", "Level of the external input on the monitor outputs, to match it to the mix"), [this] { return mx.state().fn.extGainDb; }, [this](float v) { mx.state().fn.extGainDb = v; }),
             S("Solo mode", "soloMode", 0, {"Solo", "PFL (live)"}), T("Exclusive solo", "exSolo", false, "Only one solo at a time: a new solo switches the previous one off")});

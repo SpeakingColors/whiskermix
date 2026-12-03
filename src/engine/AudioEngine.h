@@ -265,7 +265,8 @@ public:
             const auto& rbus = st.buses[size_t(ref)];
             bool isMon = false; for (int k = 0; k < crCount; ++k) isMon |= mons[k] == ref;
             const bool silenced = crCount > 1 && isMon && ref != crActive;
-            float v = (rbus.mute || silenced) ? 0.0f : dbToLin(rbus.volumeDb + (rbus.dim ? rbus.dimDb : 0.0f));
+            const float capped = isMon ? std::min(rbus.volumeDb, st.fn.monitorCapDb) : rbus.volumeDb;   // Settings: maximum monitor volume
+            float v = (rbus.mute || silenced) ? 0.0f : dbToLin(capped + (rbus.dim ? rbus.dimDb : 0.0f));
             if (int(b) == cueDest && (cueOn || pflOn)) {
                 const float* srcL = pflOn ? pflL_.data() : cueL_.data(); const float* srcR = pflOn ? pflR_.data() : cueR_.data();
                 std::memcpy(out[b * 2], srcL, size_t(n) * sizeof(float)); std::memcpy(out[b * 2 + 1], srcR, size_t(n) * sizeof(float));
