@@ -39,8 +39,8 @@ inline void mirrorSubmix(State& st, RoutingMatrix& rt, int from, int to) {
 // Solo works in the current submix only (19.3): with soloBus set, a solo silences the other channels on that output (and on the outputs that
 // follow it) and leaves every other output alone. soloBus = -1: solo works on all outputs (FREE mode).
 template <class S> inline bool soloAppliesTo(const S& st, int bus) {
-    const int sb = st.fn.soloBus;
-    return sb < 0 || busReference(st, bus) == busReference(st, sb);
+    const int sb = st.fn.soloBus;   // an output that no longer exists counts as "no current submix": solo applies everywhere
+    return sb < 0 || sb >= int(st.buses.size()) || busReference(st, bus) == busReference(st, sb);
 }
 
 }  // namespace wm::mixer
