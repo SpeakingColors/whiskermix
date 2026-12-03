@@ -150,7 +150,7 @@ inline std::string toJson(const State& st) {
     const auto& f = st.fn;
     o += "],\"cr\":{\"tb\":" + std::string(b01(f.talkback)) + ",\"lb\":" + b01(f.listenback) + ",\"ext\":" + b01(f.extInput) + ",\"mfx\":" + b01(f.muteFx)
        + ",\"tbIn\":" + std::to_string(f.talkIn) + ",\"lbIn\":" + std::to_string(f.listenIn) + ",\"extIn\":" + std::to_string(f.extIn)
-       + ",\"tbDim\":" + num(f.talkDimDb, 1) + ",\"lbDim\":" + num(f.listenDimDb, 1) + ",\"extGain\":" + num(f.extGainDb, 1) + ",\"recall\":" + num(f.recallDb, 1) + ",\"soloBus\":" + std::to_string(f.soloBus) + "}";
+       + ",\"tbDim\":" + num(f.talkDimDb, 1) + ",\"lbDim\":" + num(f.listenDimDb, 1) + ",\"extGain\":" + num(f.extGainDb, 1) + ",\"recall\":" + num(f.recallDb, 1) + ",\"soloBus\":" + std::to_string(f.soloBus) + ",\"cue\":" + std::to_string(f.cueBus) + "}";
     return o + "}";
 }
 
@@ -190,6 +190,7 @@ inline void sanitizeState(State& st) {
     auto chIdx = [&](int& i) { if (i < -1 || i >= int(st.channels.size())) i = -1; };
     chIdx(st.fn.talkIn); chIdx(st.fn.listenIn); chIdx(st.fn.extIn);
     if (st.fn.soloBus < -1 || st.fn.soloBus >= int(st.buses.size())) st.fn.soloBus = -1;
+    if (st.fn.cueBus < -1 || st.fn.cueBus >= int(st.buses.size())) st.fn.cueBus = -1;
     cl(st.fn.talkDimDb, -60, 0, -20); cl(st.fn.listenDimDb, -60, 0, -20); cl(st.fn.extGainDb, -60, 6, 0); cl(st.fn.recallDb, -120, 6, -10);
     sanitizeBusGroups(st);
 }
@@ -257,7 +258,7 @@ inline bool fromJson(const std::string& s, State& st) {
             auto& f = n.fn;
             boolField(s, cr, ce, "tb", f.talkback); boolField(s, cr, ce, "lb", f.listenback); boolField(s, cr, ce, "ext", f.extInput); boolField(s, cr, ce, "mfx", f.muteFx);
             intField(s, cr, ce, "tbIn", f.talkIn, -1, int(kStateMaxChannels)); intField(s, cr, ce, "lbIn", f.listenIn, -1, int(kStateMaxChannels)); intField(s, cr, ce, "extIn", f.extIn, -1, int(kStateMaxChannels));
-            numField(s, cr, ce, "tbDim", f.talkDimDb, -60, 0); numField(s, cr, ce, "lbDim", f.listenDimDb, -60, 0); numField(s, cr, ce, "extGain", f.extGainDb, -60, 6); numField(s, cr, ce, "recall", f.recallDb, -120, 6); intField(s, cr, ce, "soloBus", f.soloBus, -1, int(kStateMaxBuses));
+            numField(s, cr, ce, "tbDim", f.talkDimDb, -60, 0); numField(s, cr, ce, "lbDim", f.listenDimDb, -60, 0); numField(s, cr, ce, "extGain", f.extGainDb, -60, 6); numField(s, cr, ce, "recall", f.recallDb, -120, 6); intField(s, cr, ce, "soloBus", f.soloBus, -1, int(kStateMaxBuses)); intField(s, cr, ce, "cue", f.cueBus, -1, int(kStateMaxBuses));
         }
     }
     if (!sawCr) for (size_t i = 0; i < n.buses.size() && i < 2; ++i) { n.buses[i].controlRoom = true; n.buses[i].crRole = int(i) + 1; }

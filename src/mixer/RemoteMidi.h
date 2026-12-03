@@ -11,7 +11,7 @@
 //  - fader numbers count the strips of a row in order, a stereo strip taking two numbers (as TotalMix counts channels). The manual's
 //    rule gives 16 faders per MIDI channel (channel 1 = faders 1-16, channel 2 = 17-32, ...); its own example "B1 6A 0 = input 5"
 //    does not fit that rule. WhiskerMix follows the rule;
-//  - Speaker B steps to the next monitor (A, B, C, ...); Master Mute / Solo clear all mutes / solos (what the M and S buttons do);
+//  - Speaker B steps to the next monitor (A, B, C, ...); Master Mute / Solo work like the master buttons (off, then the same ones on again);
 //  - Cue Main Out / Phones 1 / Phones 2 (notes 62-64) are not supported yet and are ignored.
 // Mackie Control and OSC are not supported. WhiskerMix sends no MIDI back, so no MIDI loop can form.
 #pragma once
@@ -20,6 +20,7 @@
 #include "MixerModel.h"
 #include "RoutingMatrix.h"
 #include "Submix.h"
+#include "MasterSolo.h"
 
 namespace wm::mixer {
 
@@ -68,7 +69,7 @@ template <class S> inline bool remoteMainVolume(S& st, float db) {
 }
 
 // Handles one short MIDI message (status, data1, data2). submixBus is the current submix (the output the channel faders send to).
-inline RemoteResult handleRemoteMidi(State& st, RoutingMatrix& rt, int submixBus, const uint8_t* m, int n) {
+inline RemoteResult handleRemoteMidi(State& st, RoutingMatrix& rt, int submixBus, const uint8_t* m, int n, MasterMemory* mem = nullptr) {
     RemoteResult r;
     if (n < 3) return r;
     const int type = m[0] & 0xF0, ch = m[0] & 0x0F, d1 = m[1] & 0x7F, d2 = m[2] & 0x7F;
@@ -104,8 +105,8 @@ inline RemoteResult handleRemoteMidi(State& st, RoutingMatrix& rt, int submixBus
             case 95: r.changed = applyMonitorCmd(st, MonitorCmd::Recall); return r;
             case 50: r.changed = applyMonitorCmd(st, MonitorCmd::Next); return r;
             case 45: { bool all = !st.channels.empty(); for (auto& c : st.channels) all = all && c.trim; for (auto& c : st.channels) c.trim = !all; r.changed = true; return r; }
-            case 44: for (auto& c : st.channels) c.mute = false; r.changed = true; return r;
-            case 43: for (auto& c : st.channels) c.solo = false; r.changed = true; return r;
+            case 44: { MasterMemory tmp; r.changed = toggleMasterMute(st, mem ? *mem : tmp); return r; }
+            case 43: { MasterMemory tmp; r.changed = toggleMasterSolo(st, mem ? *mem : tmp); return r; }
             case 62: case 63: case 64: r.ignored = true; return r;
             default: if (d1 >= 54 && d1 <= 61) r.snapshot = d1 - 54; return r;
         }

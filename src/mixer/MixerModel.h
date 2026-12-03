@@ -70,6 +70,9 @@ struct MonitorFunctions {
     int talkIn = -1, listenIn = -1, extIn = -1;                 // channel index, -1 = none
     float talkDimDb = -20.0f, listenDimDb = -20.0f, extGainDb = 0.0f, recallDb = -10.0f;
     int soloBus = -1;   // SUBMIX mode: solo works on this output only (and the outputs that follow it); -1 = solo works on every output
+    int cueBus = -1;    // TotalMix Cue on an output strip: this output plays on the Cue/PFL destination (19.3); -1 = off
+    bool pfl = false;   // Settings, Solo mode "PFL (live)": Solo becomes pre-fader listening on the Cue/PFL destination (19.7.1). Not saved with the
+                        // mix: the app copies it from the settings.
 };
 
 // A snapshot is a full copy of the state, so recalling it is exact.
