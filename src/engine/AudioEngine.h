@@ -12,6 +12,7 @@
 #include "../mixer/MixerModel.h"
 #include "../mixer/RoutingMatrix.h"
 #include "../mixer/Submix.h"
+#include "../mixer/MasterSolo.h"
 #include "Dsp.h"
 #include "LevelMeter.h"
 #include "Loudness.h"
@@ -52,6 +53,7 @@ public:
         tapIn_.reset(new MeterTap[kMaxChannels * 2]); tapOut_.reset(new MeterTap[kMaxBuses * 2]);
         mIn_.assign(kMaxChannels * 2, LevelMeter{}); mOut_.assign(kMaxBuses * 2, LevelMeter{});
         loud_.prepare(double(sr_));
+        pflL_.assign(size_t(maxFrames), 0.0f); pflR_.assign(size_t(maxFrames), 0.0f); cueL_.assign(size_t(maxFrames), 0.0f); cueR_.assign(size_t(maxFrames), 0.0f);
         rev_.assign(kMaxBuses, ReverbUnit{}); dly_.assign(kMaxBuses, ShimmerDelay{});
         for (auto& r : rev_) r.prepare(sr_);
         for (auto& d : dly_) d.prepare(sr_);
@@ -124,6 +126,10 @@ public:
         bool anySolo = false;
         for (const auto& c : st.channels) anySolo = anySolo || c.solo;
         const float ra = rmsCoef(sr_); const int ovrN = ovrSamples_.load(std::memory_order_relaxed);
+        // PFL (live solo mode): soloed channels play pre-fader on the Cue/PFL destination and nothing is soloed in place
+        const bool pflOn = st.fn.pfl && anySolo;
+        if (st.fn.pfl) anySolo = false;
+        if (pflOn) { std::fill(pflL_.begin(), pflL_.begin() + n, 0.0f); std::fill(pflR_.begin(), pflR_.begin() + n, 0.0f); }
         // Pass 1: peaks and channel EQ/compressor.
         for (size_t c = 0; c < nc; ++c) {
             const auto& ch = st.channels[c];
@@ -209,6 +215,7 @@ public:
                 pl = std::cos((ch.pan + 1.0f) * 0.78539816f); pr = std::sin((ch.pan + 1.0f) * 0.78539816f);   // constant power
                 sgnR = sgnL;
             }
+            if (pflOn && ch.solo) for (int i = 0; i < n; ++i) { pflL_[size_t(i)] += sl[i]; pflR_[size_t(i)] += srr ? srr[i] : sl[i]; }   // pre fader, mono on both sides
             for (size_t b = 0; b < nb; ++b) {
                 const bool rtd = rt.routed(int(c), int(b));
                 float sdb = wm::mixer::monitorSendDb(st, int(c), int(b), rtd, rtd ? rt.get(int(c), int(b)) : -120.0f);
@@ -242,6 +249,15 @@ public:
         int crActive = crCount > 0 ? mons[0] : -1;
         for (int k = 0; k < crCount; ++k) if (st.buses[size_t(mons[k])].solo) { crActive = mons[k]; break; }
         if (crActive < 0 && noiseLeft_.load(std::memory_order_relaxed) > 0) noiseLeft_.fetch_sub(n);   // no monitor to play it on: the timer still runs out
+        // Cue: the cued output's mix (after its own volume) replaces what the Cue/PFL destination plays; PFL does the same with the solo sum
+        const int cueDest = wm::mixer::cueDestination(st, crActive);
+        const int cued = st.fn.cueBus;
+        const bool cueOn = !pflOn && cueDest >= 0 && cued >= 0 && cued < int(nb) && cued != cueDest;
+        if (cueOn) {
+            const auto& cb = st.buses[size_t(wm::mixer::busReference(st, cued))];
+            const float cv = cb.mute ? 0.0f : dbToLin(cb.volumeDb);
+            for (int i = 0; i < n; ++i) { cueL_[size_t(i)] = out[size_t(cued) * 2][i] * cv; cueR_[size_t(i)] = out[size_t(cued) * 2 + 1][i] * cv; }
+        }
         for (size_t b = 0; b < nb; ++b) {
             const auto& bus = st.buses[b];
             const int ref = wm::mixer::busReference(st, int(b));   // a 5.1 companion (FC/LFE, SL/SR) follows its front pair
@@ -249,6 +265,10 @@ public:
             bool isMon = false; for (int k = 0; k < crCount; ++k) isMon |= mons[k] == ref;
             const bool silenced = crCount > 1 && isMon && ref != crActive;
             float v = (rbus.mute || silenced) ? 0.0f : dbToLin(rbus.volumeDb + (rbus.dim ? rbus.dimDb : 0.0f));
+            if (int(b) == cueDest && (cueOn || pflOn)) {
+                const float* srcL = pflOn ? pflL_.data() : cueL_.data(); const float* srcR = pflOn ? pflR_.data() : cueR_.data();
+                std::memcpy(out[b * 2], srcL, size_t(n) * sizeof(float)); std::memcpy(out[b * 2 + 1], srcR, size_t(n) * sizeof(float));
+            }
             if (int(b) == crActive && noiseLeft_.load(std::memory_order_relaxed) > 0) {   // test noise on the playing monitor, before its volume
                 const float amp = dbToLin(noiseDb_.load(std::memory_order_relaxed)); float *L = out[b * 2], *R = out[b * 2 + 1];
                 for (int i = 0; i < n; ++i) { L[i] += pinkL_.next() * amp; R[i] += pinkR_.next() * amp; }
@@ -317,6 +337,7 @@ private:
     std::vector<LevelMeter> mIn_, mOut_;
     std::atomic<int> ovrSamples_{3};
     LoudnessMeter loud_;
+    std::vector<float> pflL_, pflR_, cueL_, cueR_;   // PFL sum and the cued output, for the Cue/PFL destination
 };
 
 }  // namespace wm::engine

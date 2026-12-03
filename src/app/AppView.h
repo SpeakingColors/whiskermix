@@ -340,7 +340,7 @@ private:
             bool changed = false;
             for (const auto& m : remote.poll()) {
                 if (!want) break;
-                const auto r = wm::mixer::handleRemoteMidi(mx.state(), rt, mixerView.submixBus(), m.data(), 3);
+                const auto r = wm::mixer::handleRemoteMidi(mx.state(), rt, mixerView.submixBus(), m.data(), 3, &mixerView.masterMemory());
                 changed = changed || r.changed;
                 if (r.submixBus >= 0) mixerView.remoteSelectSubmix(r.submixBus);
                 if (r.snapshot >= 0) { const auto names = mx.snapshotNames(); if (r.snapshot < int(names.size())) recallSnap(names[size_t(r.snapshot)]); }

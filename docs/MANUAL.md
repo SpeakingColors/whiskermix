@@ -22,6 +22,9 @@ See INSTALL.txt in your system's folder. Linux needs PipeWire and libusb; the in
 - Undo and redo cover every change.
 - **Meters** (as in TotalMix): the bar is the RMS level, the yellow line the peak, the white line the held peak (Settings, peak hold time). Red on top and OVR in the number mean an over: a number of samples in a row at 0 dBFS or above (Settings, 1 to 10). The number above the fader shows the held peak, or the RMS level when View options, RMS is on; it updates twice per second. RMS +3 dB (Settings) makes a full scale sine read 0 dBFS on both.
 - **Loudness** (sidebar, under the snapshots, when the window is tall enough): the monitor that is playing, before its volume. M = momentary (0.4 s), S = short term (3 s), I = integrated since the last reset (ITU-R BS.1770-4 gating), TP = highest true peak (turns red above -1 dBTP). The bar is the correlation: right = mono, left (red) = out of phase. Click the panel to reset I and TP. The true peak filter is WhiskerMix's own, so it can read a few tenths of a dB apart from other meters.
+- **Master M and S** (sidebar, top): lit while any channel is muted / soloed. Click to switch them all off; click again to switch the same ones back on.
+- **Exclusive solo** (Settings, Mixer): only one solo at a time. **Solo mode PFL (live)**: S plays that channel before its fader on the Cue/PFL output and leaves the other outputs alone.
+- **C (Cue)** on an output strip: that output's mix plays on the Cue/PFL output (Assign, Cue/PFL to; the playing monitor when none is set). One output at a time; click again to stop.
 - **Routing mode SUBMIX** (View options, the default, as in TotalMix): click an output's name to make it the current mix; it gets an orange outline. The input and playback faders then set how much of each channel goes to that output, and a fader at the bottom removes the route. Solo only acts on the current mix. Right-click an output for: use as current mix, copy to, mirror to (copy plus volume and mute), clear. With **TRIM** on, the faders move the channel level for every output instead.
 - **Routing mode FREE**: the faders are plain channel faders for every output; per-output levels are set on the Routing page. Solo acts on every output.
 - On the Digiface, the hardware Main mix gets the channel fader plus the send to Main. The Digiface's other hardware mixes (phones, cue) are not decoded yet, so those mixes run on the computer.
@@ -101,7 +104,7 @@ Works like TotalMix FX MIDI control (Digiface USB User's Guide, chapter 22.5). P
 | Note 50 (ch 1) | Speaker B: next monitor (A, B, C, ...) |
 | Notes 54 to 61 (ch 1) | Load snapshot 1 to 8 (the snapshot list, in order) |
 | Note 45 (ch 1) | Trim Gains on/off (all channels) |
-| Note 44 / 43 (ch 1) | Master Mute / Master Solo: clear all mutes / solos |
+| Note 44 / 43 (ch 1) | Master Mute / Master Solo: all off, press again for the same ones on |
 | CC 102 to 117 (ch 1 to 4) | Hardware input faders 1 to 64 (16 per channel) |
 | CC 102 to 117 (ch 5 to 8) | Playback faders |
 | CC 102 to 117 (ch 9 to 12) | Output faders |

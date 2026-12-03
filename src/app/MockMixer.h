@@ -4,6 +4,7 @@
 // settings column, the FX panel and the right sidebar. Every control writes into the mixer state the engine reads.
 #pragma once
 #include "../mixer/Submix.h"
+#include "../mixer/MasterSolo.h"
 #include "MixerView.h"
 #include "MockKit.h"
 
@@ -136,7 +137,8 @@ public:
     struct SubmixCtx { wm::mixer::RoutingMatrix* rt = nullptr; int bus = -1; bool active = false; };
     SubmixCtx* sub = nullptr;
     bool submixSelected = false;   // this output strip is the current submix
-    std::function<void(MockStrip*)> onSubmixMenu;   // right-click on an output strip: copy, mirror, clear its mix
+    std::function<void(MockStrip*)> onSubmixMenu;
+    std::function<void()> onSoloOrCue;   // a solo or cue changed: other strips may change too (exclusive solo, one cue at a time)   // right-click on an output strip: copy, mirror, clear its mix
     std::function<void(MockStrip*)> onSelect, onWrench, onFx, onSplit, onRoute, onLook;
     bool isBus, selected = false; int idx;
     MockStrip(wm::mixer::Mixer& m, bool asBus, int i) : mx(m), isBus(asBus), idx(i) {
@@ -158,7 +160,12 @@ public:
         fader.onChange = [this](float v) { float old = isBus ? bus().volumeDb : gainNow(); setGain(v); if (isBus && bus().link && onGain) onGain(this, v - old); gainBox.setText(mx_::dbText(v), juce::dontSendNotification); };
         pan.onValueChange = [this] { if (isBus) bus().pan = float(pan.getValue()); else ch().pan = float(pan.getValue()); };
         m_.onClick = [this] { if (isBus) bus().mute = !bus().mute; else ch().mute = !ch().mute; refresh(); };
-        s_.onClick = [this] { if (!isBus) { ch().solo = !ch().solo; refresh(); } };
+        if (isBus) { s_.setButtonText("C"); s_.setTooltip("Cue: this output plays on the Cue/PFL output (Assign, Cue/PFL to; the playing monitor when none is set). Click again to stop"); s_.fillOn = juce::Colour(0xff01fcdc); }
+        s_.onClick = [this] {
+            if (isBus) wm::mixer::toggleCue(mx.state(), idx);
+            else wm::mixer::setSolo(mx.state(), idx, !ch().solo, wm::mixer::settings().getOpt("exSolo", 0) > 0.5f);   // Settings: exclusive solo
+            if (onSoloOrCue) onSoloOrCue(); else refresh();
+        };
         dim_.onClick = [this] { if (isBus && onLinkToggle) onLinkToggle(this); };
         t_.onClick = [this] { if (!isBus) { ch().trim = !ch().trim; refresh(); } };
         d_.onClick = [this] { if (!isBus) { ch().fx.compOn = !ch().fx.compOn; refresh(); } };
@@ -191,7 +198,7 @@ public:
     void refresh() {
         float g = isBus ? bus().volumeDb : gainNow();
         fader.set(g); gainBox.setText(mx_::dbText(g), juce::dontSendNotification);
-        if (isBus) { dim_.setToggleState(bus().link, juce::dontSendNotification); m_.setToggleState(bus().mute, juce::dontSendNotification); pan.setValue(bus().pan, juce::dontSendNotification); pan.setDoubleClickReturnValue(wm::mixer::settings().doubleClickReset, 0.0); }
+        if (isBus) { dim_.setToggleState(bus().link, juce::dontSendNotification); m_.setToggleState(bus().mute, juce::dontSendNotification); s_.setToggleState(mx.state().fn.cueBus == idx, juce::dontSendNotification); pan.setValue(bus().pan, juce::dontSendNotification); pan.setDoubleClickReturnValue(wm::mixer::settings().doubleClickReset, 0.0); }
         else {
             auto& c = ch(); m_.setToggleState(c.mute, juce::dontSendNotification); s_.setToggleState(c.solo, juce::dontSendNotification); t_.setToggleState(c.trim, juce::dontSendNotification);
             d_.setToggleState(c.fx.compOn, juce::dontSendNotification); st_.setToggleState(c.stereoLinked, juce::dontSendNotification); pan.setValue(c.pan, juce::dontSendNotification);
@@ -222,7 +229,7 @@ public:
     }
     void resized() override {
         pan.setBounds(14, 25, 26, 26); pan.setVisible(true);
-        m_.setBounds(12, 56, 24, 16); s_.setBounds(38, 56, 24, 16); s_.setVisible(!isBus);
+        m_.setBounds(12, 56, 24, 16); s_.setBounds(38, 56, 24, 16); s_.setVisible(!isBus || !bus().controlRoom);
         dim_.setBounds(38, 56, 24, 16); dim_.setVisible(isBus && bus().controlRoom);
         fader.setBounds(3, 90, 67, 120);
         t_.setBounds(55, 92, 18, 18);
@@ -421,6 +428,7 @@ public:
     void refreshAll() { rebuild(); for (auto& s : strips) s->refresh(); refreshSnaps(); settings.sync(); syncCr(); }
     // MIDI remote control: the output the channel faders send to (MIDI always works in submix mode), selecting it, and a light repaint.
     int submixBus() const { return subCtx.bus; }
+    wm::mixer::MasterMemory& masterMemory() { return master; }
     void remoteSelectSubmix(int bus) { selectSubmix(bus); }
     void refreshValues() { for (auto& s : strips) { s->refresh(); s->repaint(); } syncCr(); }
     void paint(juce::Graphics&) override {}
@@ -435,6 +443,9 @@ private:
         const double now = juce::Time::getMillisecondCounterHiRes() * 0.001; const auto& prefs = wm::mixer::settings();
         const float holdSec = prefs.peakHoldSec; const bool rms3 = prefs.getOpt("rms3", 1) > 0.5f;
         eng.setOverSamples(int(prefs.getOpt("clipN", 3) + 0.5f));
+        mx.state().fn.pfl = prefs.getOpt("soloMode", 0) > 0.5f;   // Settings, Solo mode: PFL (live)
+        { const bool am = wm::mixer::anyChannelMute(mx.state()), as = wm::mixer::anyChannelSolo(mx.state());
+          if (muteAll.getToggleState() != am) muteAll.setToggleState(am, juce::dontSendNotification); if (soloAll.getToggleState() != as) soloAll.setToggleState(as, juce::dontSendNotification); }
         for (auto& s : strips) {
             if (!s->isShowing()) continue;
             float pk[2], rms[2]; int ov[2];
@@ -458,6 +469,7 @@ private:
             s->sub = &subCtx;
             s->onSelect = [this](MockStrip* st) { if (!st->isBus) pick(st->idx); else selectSubmix(st->idx); };
             s->onSubmixMenu = [this](MockStrip* st) { submixMenu(st->idx); };
+            s->onSoloOrCue = [this] { refreshStrips(); };
             s->onWrench = [this](MockStrip* st) { bool same = st->idx == selectedChannel; pick(st->idx); setPanelOpen(!(same && panelOpen_)); };
             s->onFx = [this](MockStrip* st) { bool same = st->idx == selectedChannel; pick(st->idx); setFxOpen(!(same && fxOpen_)); };
             s->onSplit = [this](MockStrip* st) { split(st->idx); };
@@ -558,8 +570,8 @@ private:
         devLabel.setTooltip("Interface and connection status"); devLabel.setJustificationType(juce::Justification::centred); sidebar.addAndMakeVisible(devLabel);
         b(undoB, juce::CharPointer_UTF8("\xE2\x86\xB6"), "Undo", [this] { if (onUndo) onUndo(); }); b(redoB, juce::CharPointer_UTF8("\xE2\x86\xB7"), "Redo", [this] { if (onRedo) onRedo(); });
         for (auto* x : {&undoB, &redoB}) { x->circle = true; x->fontSize = 12.0f; }
-        b(muteAll, "M", "Clear all mutes", [this] { for (auto& c : mx.state().channels) c.mute = false; refreshStrips(); });
-        b(soloAll, "S", "Clear all solos", [this] { for (auto& c : mx.state().channels) c.solo = false; refreshStrips(); });
+        b(muteAll, "M", "Master mute: lit while any channel is muted. Click to switch all mutes off; click again to switch the same ones on", [this] { wm::mixer::toggleMasterMute(mx.state(), master); refreshStrips(); });
+        b(soloAll, "S", "Master solo: lit while any channel is soloed. Click to switch all solos off; click again to switch the same ones on", [this] { wm::mixer::toggleMasterSolo(mx.state(), master); refreshStrips(); });
         for (auto* x : {&muteAll, &soloAll}) { x->circle = true; x->fontSize = 9.0f; }
         auto sh = [this, &b](MockButton& x, const juce::String& t, const char* tip, bool* flag) { b(x, t, tip, [this, &x, flag] { *flag = !*flag; x.setToggleState(*flag, juce::dontSendNotification); applyShow(); }); x.setToggleState(*flag, juce::dontSendNotification); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.fillOn = juce::Colour(0xff01fcdc); x.textOn = juce::Colours::black; };
         sh(showFxB, "FX", "Show the FX button on channel strips", &showFx); sh(showTrimB, "TRIM", "Show the T (trim) button on channel strips", &showTrim); sh(showNamesB, "NAMES", "Show the hardware label under each strip", &showNames);
@@ -721,6 +733,7 @@ private:
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; wm::engine::AudioEngine& eng;
     MockRow rIn, rPb, rOut, rCr; MockSettings settings; MockFxPanel fxPanel;
     std::vector<std::unique_ptr<MockStrip>> strips, stripsOwned;
+    wm::mixer::MasterMemory master;   // what the master mute / solo buttons switched off
     Side sidebar; LoudPanel loudPanel; juce::Label devLabel; MockButton spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
     bool fxOpen_ = false, panelOpen_ = false, showFx = true, showTrim = true, showNames = true; int areaW = 816, settingsX = 0;
 };
