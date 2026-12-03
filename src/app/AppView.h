@@ -38,9 +38,18 @@ private:
 
 class AppView : public juce::Component, private juce::Timer {
 public:
+    // Settings, "F-keys A / B / C speakers": F10, F11, F12 select monitor A, B, C while the window has the focus.
+    bool keyPressed(const juce::KeyPress& k) override {
+        if (wm::mixer::settings().getOpt("rcFkeys", 1) < 0.5f) return false;
+        const int code = k.getKeyCode(), n = code == juce::KeyPress::F10Key ? 0 : code == juce::KeyPress::F11Key ? 1 : code == juce::KeyPress::F12Key ? 2 : -1;
+        if (n < 0 || k.getModifiers().isAnyModifierKeyDown()) return false;
+        if (wm::mixer::selectMonitor(mx.state(), n)) { eng.sync(); mixerView.refreshValues(); }
+        return true;
+    }
+public:
     AppView(wm::mixer::Mixer& m, wm::mixer::RoutingMatrix& r, wm::engine::AudioEngine& e)
         : mx(m), rt(r), mixerView(m, r, e), routing(m, r), reverb(m, [this] { eng.sync(); }), eng(e), midi(hub), settingsView(m, r) {
-        loadPrefs();
+        loadPrefs(); setWantsKeyboardFocus(true);
         tabs.addTab("Mixer", col::panel, &mixerView, false);
         tabs.addTab("EQ / Comp", col::panel, &fxPage, false);
         tabs.addTab("Routing", col::panel, &routing, false);
@@ -332,7 +341,12 @@ private:
             };
             for (const auto& line : control.poll()) run(line);
             if (keyScan++ % 150 == 0) keys.openDevices();   // every five seconds: find keyboards that appeared
-            for (const auto& line : keys.poll()) run(line);
+            const bool desktopVolKeys = wm::mixer::settings().getOpt("rcVolKeys", 0) > 0.5f;   // Settings: volume keys belong to the desktop
+            for (const auto& line : keys.poll()) {
+                wm::mixer::ParsedMonitorCmd pc;
+                if (desktopVolKeys && wm::mixer::parseMonitorCmd(line, pc) && (pc.cmd == wm::mixer::MonitorCmd::VolumeUp || pc.cmd == wm::mixer::MonitorCmd::VolumeDown || pc.cmd == wm::mixer::MonitorCmd::MuteToggle)) continue;
+                run(line);
+            }
         }
         {   // MIDI remote control: the port chosen in the gear menu, reopened every second so a replugged controller comes back
             auto& s = wm::mixer::settings(); const bool want = s.getOpt("rcMidi", 0) > 0.5f && !s.rcMidiIn.empty();
@@ -389,7 +403,9 @@ private:
     }
     void recallSnap(const std::string& name) {
         auto before = current();
+        const auto keepGroups = mx.state().groups;   // Settings, "Load groups with snapshot" off (TotalMix default): groups stay
         if (mx.recall(name)) {
+            if (wm::mixer::settings().getOpt("snapGroups", 0) < 0.5f) { mx.state().groups = keepGroups; wm::mixer::sanitizeGroups(mx.state()); }
             rt.resize(int(mx.state().channels.size()), int(mx.state().buses.size())); ensurePorts();
             undo.push(before); last = sig(); mixerView.refreshAll(); settingsView.rebuild(); reverb.refresh(); syncFx(); fxPage.repaint();
         }

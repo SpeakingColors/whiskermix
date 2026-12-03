@@ -46,6 +46,8 @@ inline void drawWrench(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour
 class MockKnob : public juce::Slider {
 public:
     juce::Colour fill{0xff3a3e45};
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
+        if (wm::mixer::settings().getOpt("noWheel", 0) > 0.5f) juce::Component::mouseWheelMove(e, w); else juce::Slider::mouseWheelMove(e, w); }
     MockKnob() { setSliderStyle(RotaryVerticalDrag); setTextBoxStyle(NoTextBox, false, 0, 0); setRotaryParameters(juce::MathConstants<float>::pi * 1.2f, juce::MathConstants<float>::pi * 2.8f, true); }
     void paint(juce::Graphics& g) override {
         auto r = getLocalBounds().toFloat().reduced(1.0f); float d = juce::jmin(r.getWidth(), r.getHeight()); auto c = r.getCentre();
@@ -96,7 +98,9 @@ public:
     void mouseDrag(const juce::MouseEvent& e) override { drag(e); }
     void mouseUp(const juce::MouseEvent&) override { dragging = false; }
     void mouseDoubleClick(const juce::MouseEvent&) override { if (wm::mixer::settings().doubleClickReset) { set(0.0f); if (onChange) onChange(0.0f); } }
-    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { set(db + w.deltaY * 3.0f); if (onChange) onChange(db); }
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
+        if (wm::mixer::settings().getOpt("noWheel", 0) > 0.5f) { juce::Component::mouseWheelMove(e, w); return; }   // Settings: wheel off (the page still scrolls)
+        set(db + w.deltaY * 3.0f); if (onChange) onChange(db); }
 private:
     void drag(const juce::MouseEvent& e) { set(std::round(mx_::dbFromTop(float(e.y) - 11.0f) * 10.0f) / 10.0f); if (onChange) onChange(db); }
 };
@@ -221,7 +225,7 @@ public:
         g.setColour(mx_::ink); g.setFont(mx_::f(10.0f, true));
         g.drawText((em.empty() ? juce::String() : juce::String(juce::CharPointer_UTF8(em.c_str())) + " ") + nm, 2, 3, kW - 5, 18, juce::Justification::centred, true);
         if (selected) { g.setColour(juce::Colour(0xff01fcdc)); g.drawRect(getLocalBounds().withTrimmedRight(1), 1); }
-        if (submixSelected) { g.setColour(juce::Colour(0xffff9000)); g.drawRect(getLocalBounds().withTrimmedRight(1), 2); }
+        if (submixSelected && wm::mixer::settings().getOpt("hiSubmix", 1) > 0.5f) { g.setColour(juce::Colour(0xffff9000)); g.drawRect(getLocalBounds().withTrimmedRight(1), 2); }
         {   // M/S pill, pan value box
             g.setColour(mx_::pill); g.fillRoundedRectangle(11.0f, 55.0f, 52.0f, 18.0f, 10.0f);
             g.setColour(mx_::slot); g.fillRoundedRectangle(44.0f, 32.0f, 14.0f, 13.0f, 3.0f);
@@ -556,6 +560,8 @@ private:
         if (mx.state().channels[size_t(c)].stereoLinked) { if (mx.splitStereo(c)) rt.duplicateInput(c); }
         else if (mx.joinStereo(c)) rt.eraseInput(c + 1);
         else return;
+        if (wm::mixer::settings().getOpt("centerPan", 1) > 0.5f)   // Settings: centre pan / balance when changing mono/stereo
+            for (int k = c; k <= c + 1 && k < int(mx.state().channels.size()); ++k) if (k == c || !mx.state().channels[size_t(c)].stereoLinked) mx.state().channels[size_t(k)].pan = 0.0f;
         eng.sync(); if (onStructure) onStructure(); rebuild(); pick(c);
     }
     // SUBMIX mode: click an output to make its mix the one the channel faders show (TotalMix 19.3). Solo then works on that output only.
