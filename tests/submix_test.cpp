@@ -37,13 +37,14 @@ int main() {
     { mixer::State back; st.fn.soloBus = 1; CHECK(mixer::fromJson(mixer::toJson(st), back) && back.fn.soloBus == 1); }
     // hardware Main mix: channel fader plus the send to Main; not routed to Main = silent there
     {
-        mixer::Mixer h(2, 1); mixer::RoutingMatrix hr(2, 1); auto& hs = h.state();
+        mixer::Mixer h(2, 2); mixer::RoutingMatrix hr(2, 2); auto& hs = h.state();
         hs.buses[0].controlRoom = true; hs.buses[0].crRole = 1; hs.channels[0].hwFirst = 0; hs.channels[1].hwFirst = 2;
         hs.channels[0].gainDb = -3.0f; hr.set(0, 0, -6.0f);
         digiface::RecordingTransport t; digiface::Sync sy(t); sy.setRouting(&hr);
         CHECK(std::fabs(sy.mainFaderDb(h, 0) - -9.0f) < 1e-4f && sy.mainFaderDb(h, 1) == -120.0f);
         digiface::Sync legacy(t); CHECK(legacy.mainFaderDb(h, 0) == -3.0f);              // without routing: channel fader only, as before
-        hs.channels[1].solo = true; hs.fn.soloBus = 5; CHECK(std::fabs(sy.mainFaderDb(h, 0) - -9.0f) < 1e-4f);   // solo in another submix leaves Main alone
+        hs.channels[1].solo = true; hs.fn.soloBus = 1; CHECK(std::fabs(sy.mainFaderDb(h, 0) - -9.0f) < 1e-4f);   // solo in another submix leaves Main alone
+        hs.fn.soloBus = 7; CHECK(sy.mainFaderDb(h, 0) == -120.0f);   // a submix that no longer exists: solo applies everywhere, no out-of-range read
         hs.fn.soloBus = -1; CHECK(sy.mainFaderDb(h, 0) == -120.0f);
     }
     std::printf("submix: passed\n");

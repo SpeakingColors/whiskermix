@@ -316,6 +316,7 @@ template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volume
 inline const char* const kSurroundNames[3] = {"System out 5.1 FL/FR", "System out 5.1 FC/LFE", "System out 5.1 SL/SR"};
 // The bus whose volume, mute, dim and monitor state apply to bus i: its primary for a 5.1 companion, else i itself.
 template <class S> inline int busReference(const S& st, int i) {
+    if (i < 0 || i >= int(st.buses.size())) return i;   // not a bus: nothing to follow
     const int f = st.buses[size_t(i)].followOf;
     return (f >= 0 && f < int(st.buses.size()) && f != i && st.buses[size_t(f)].followOf < 0) ? f : i;
 }
