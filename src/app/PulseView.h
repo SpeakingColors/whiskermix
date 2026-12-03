@@ -91,10 +91,21 @@ public:
                     if (guard) return;
                     if (o == 0) session.setInputGain(i + 1, int(s.getValue()));
                     else session.setOutputLevel(i + 1, wm::pulse16::dbuToOutputLevel(int(s.getValue())));
+                    if (linkPairs.getToggleState()) {   // Link pairs: 1/2, 3/4, ... move together (each side is sent with the same command)
+                        auto& other = o == 0 ? inGain[size_t(i ^ 1)] : outLvl[size_t(i ^ 1)];
+                        if (int(other.getValue()) != int(s.getValue())) other.setValue(s.getValue(), juce::sendNotificationSync);
+                    }
                 };
                 addAndMakeVisible(s);
             }
         }
+
+        linkPairs.setButtonText("Link pairs"); linkPairs.setTooltip("Inputs and outputs 1/2, 3/4, ... move together"); addAndMakeVisible(linkPairs);
+        allPlus20.setButtonText("All +20"); allPlus20.setTooltip("Set every input to +20 dBu (gain 0 dB, the most headroom)"); addAndMakeVisible(allPlus20);
+        allPlus20.onClick = [this] {
+            juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::QuestionIcon).withTitle("All inputs to +20 dBu").withMessage("This sets the gain of all 16 inputs to 0 dB on the Pulse.").withButton("Set").withButton("Cancel").withAssociatedComponent(this),
+                [safe = juce::Component::SafePointer<PulseView>(this)](int r) { if (!safe || r != 1) return; for (auto& g : safe->inGain) g.setValue(0, juce::sendNotificationSync); });
+        };
 
         // presets
         for (int i = 0; i < 6; ++i) {
@@ -174,7 +185,7 @@ public:
             juce::Font hf(12.0f, juce::Font::bold); hf.setExtraKerningFactor(0.08f); g.setFont(hf);
             g.setColour(col::teal); g.drawText("INPUT GAIN 1-16", x0 + 4, lvlR.getY() + 8, 16 * sw, 16, juce::Justification::centredLeft);
             g.setColour(col::orange); g.drawText("OUTPUT LEVEL 1-16", mid + 8, lvlR.getY() + 8, 16 * sw, 16, juce::Justification::centredLeft);
-            g.setColour(mute); g.setFont(juce::Font(9.0f)); g.drawText("input dBu = 20 - gain, double-click resets", x0, lvlR.getY() + 9, 16 * sw - 6, 14, juce::Justification::centredRight, false);
+            g.setColour(mute); g.setFont(juce::Font(9.0f)); g.drawText("dBu = 20 - gain", x0 + 110, lvlR.getY() + 9, 90, 14, juce::Justification::centredLeft, false);
             g.drawText("output dBu = 20 + level, double-click resets", mid, lvlR.getY() + 9, 16 * sw - 6, 14, juce::Justification::centredRight, false);
             g.setColour(juce::Colour(0xff4a4e57)); g.fillRect(float(mid) - 1.0f, float(lvlR.getY() + 30), 1.0f, float(lvlR.getHeight() - 60));
             if (metersTgl.getToggleState() && session.state().metersKnown) {   // experimental signal lights, order unverified
@@ -244,6 +255,7 @@ public:
         auto l = lvlR.reduced(8, 0).withTrimmedTop(36).withTrimmedBottom(18); int sw = l.getWidth() / 32;
         for (int i = 0; i < 16; ++i) inGain[size_t(i)].setBounds(l.getX() + i * sw, l.getY(), sw, l.getHeight());
         for (int i = 0; i < 16; ++i) outLvl[size_t(i)].setBounds(l.getX() + (16 + i) * sw, l.getY(), sw, l.getHeight());
+        { const int right = l.getX() + 16 * sw - 6; allPlus20.setBounds(right - 62, lvlR.getY() + 6, 62, 20); linkPairs.setBounds(right - 62 - 90, lvlR.getY() + 6, 86, 20); }
 
         { int bw = (presetR.getWidth() - 22) / 6; for (int i = 0; i < 6; ++i) { auto c = juce::Rectangle<int>(presetR.getX() + 11 + i * bw, presetR.getY() + 28, bw - 6, 64); auto row = c.removeFromBottom(38).reduced(4, 0);
             loadB[size_t(i)].setBounds(row.removeFromTop(18)); saveB[size_t(i)].setBounds(row.withTrimmedTop(2)); } }
@@ -358,6 +370,7 @@ private:
         for (juce::Component* c : std::initializer_list<juce::Component*>{&clockBox, &rateBox, &resendRateB, &hpVol, &hpSrc, &hpCh, &hpMono, &bright, &keyClick, &metersTgl, &backupB}) c->setEnabled(on);
         restoreB.setEnabled(on);
         for (auto& s : inGain) s.setEnabled(on);
+        allPlus20.setEnabled(on);
         for (auto& s : outLvl) s.setEnabled(on);
         for (auto& b : loadB) b.setEnabled(on);
         for (auto& b : saveB) b.setEnabled(on);
@@ -384,7 +397,7 @@ private:
     juce::Label unitNote, inLab, outLab, statusLab, clockLab, rateLab, clockHint, hpLab, hpSrcLab, hpChLab, brLab;
     juce::ComboBox inBox, outBox, clockBox, rateBox, hpSrc, hpCh;
     juce::TextButton findB, connectB, resendRateB, backupB, restoreB; juce::ToggleButton metersTgl; std::unique_ptr<juce::FileChooser> chooser; std::array<juce::TextButton, 6> loadB, saveB;
-    juce::Slider hpVol, bright; juce::ToggleButton hpMono, keyClick; std::array<juce::Slider, 16> inGain, outLvl;
+    juce::Slider hpVol, bright; juce::ToggleButton hpMono, keyClick; std::array<juce::Slider, 16> inGain, outLvl; juce::ToggleButton linkPairs; juce::TextButton allPlus20;
 };
 
 }  // namespace wmui
