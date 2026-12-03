@@ -21,6 +21,7 @@
 #include "ControlFifo.h"
 #include "KeyListener.h"
 #include "RemoteMidiIn.h"
+#include "RemoteOscIn.h"
 #include "../mixer/RemoteMidi.h"
 #include "DigifaceAlsa.h"
 #include "../mixer/StateJson.h"
@@ -137,7 +138,7 @@ public:
         for (size_t i = 0; i < ports.size() && i < 64; ++i) midiIn.addItem(301 + int(i), juce::String(ports[i]), true, ports[i] == st.rcMidiIn);
         if (!st.rcMidiIn.empty() && std::find(ports.begin(), ports.end(), st.rcMidiIn) == ports.end()) midiIn.addItem(299, juce::String(st.rcMidiIn) + " (not connected)", false, true);
         m.addSubMenu("MIDI control input", midiIn);
-        m.addItem(4, "Enable OSC control (not available yet)", false, false);
+        m.addItem(4, "Enable OSC control", true, st.getOpt("rcOsc", 0) > 0.5f);
         m.addSeparator();
         m.addItem(10, "Preferences..."); m.addItem(11, "Settings..."); m.addItem(12, "Channel layout..."); m.addItem(13, "Key commands and remote...");
         static const char* rn[] = {"Straight playback with all to Main Out", "Straight playback", "Clear all submixes", nullptr, "Clear all channel effects", "Set output volumes", "Reset channel names", nullptr,
@@ -152,6 +153,7 @@ public:
             if (r == 1) { bool v = s.getOpt("noSaver", 0) < 0.5f; s.setOpt("noSaver", v); juce::Desktop::getInstance().setScreenSaverEnabled(!v); savePrefs(); }
             else if (r == 2) { bool v = s.getOpt("alwaysTop", 0) < 0.5f; s.setOpt("alwaysTop", v); if (onAlwaysOnTop) onAlwaysOnTop(v); savePrefs(); }
             else if (r == 3) { s.setOpt("rcMidi", s.getOpt("rcMidi", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
+            else if (r == 4) { s.setOpt("rcOsc", s.getOpt("rcOsc", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
             else if (r == 300) { s.rcMidiIn.clear(); remote.close(); settingsView.syncSettings(); savePrefs(); }
             else if (r > 300 && r < 365) { const auto ports = RemoteMidiIn::ports(); if (size_t(r - 301) < ports.size()) { s.rcMidiIn = ports[size_t(r - 301)]; s.setOpt("rcMidi", 1.0f); remote.open(s.rcMidiIn); settingsView.syncSettings(); savePrefs(); } }
             else if (r == 10) go(2); else if (r == 11) go(3); else if (r == 12) go(0); else if (r == 13) go(4);
@@ -361,6 +363,19 @@ private:
             }
             if (changed) { eng.sync(); mixerView.refreshValues(); }
         }
+        {   // OSC remote control: listen on the port from Settings while OSC is on
+            auto& s = wm::mixer::settings(); const bool want = s.getOpt("rcOsc", 0) > 0.5f; const int port = juce::jlimit(1024, 65535, int(s.getOpt("oscPort", 7001) + 0.5f));
+            if (ticks % 30 == 0) { if (want) oscIn.open(port); else if (oscIn.isOpen()) oscIn.close(); }
+            bool changed = false;
+            for (const auto& m : oscIn.poll()) {
+                if (!want) break;
+                const auto r = wm::mixer::handleRemoteOsc(mx.state(), rt, oscCtx, mixerView.submixBus(), m, &mixerView.masterMemory());
+                changed = changed || r.changed;
+                if (r.submixBus >= 0) mixerView.remoteSelectSubmix(r.submixBus);
+                if (r.undo) doUndo(); if (r.redo) doRedo();
+            }
+            if (changed) { eng.sync(); mixerView.refreshValues(); }
+        }
         if (++ticks >= 1800) { ticks = 0; if (wm::mixer::settings().autosave) autosave(); }
         if (ticks % 15 == 0) settingsView.repaint();
         if (ticks % 15 == 0) mixerView.syncNoiseButton();   // the noise switches itself off after five minutes
@@ -440,6 +455,8 @@ private:
             if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) { undo.push(current()); apply({s, rt}); if (onWorkspaceLoaded) onWorkspaceLoaded(); } });
     }
     RemoteMidiIn remote;   // MIDI remote control input (TotalMix 22.5 notes and CCs)
+    RemoteOscIn oscIn;     // OSC remote control (RME's TotalMix OSC table), receive only
+    wm::mixer::OscContext oscCtx;
     wmkeys::KeyListener keys{wmkeys::loadKeyMap()};   // mapped keys (volume keys by default; ~/.config/whiskermix/keys.conf changes them)
     int keyScan = 0;
     int fxSub = 0;   // FX tab part: 0 channel FX, 1 reverb and echo

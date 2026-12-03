@@ -698,7 +698,17 @@ private:
         menuBar(groupsB, juce::CharPointer_UTF8("Groups   \xE2\x96\xB8"), "Fader, mute and solo groups (4 each), and the temporary fader group (Shift-click faders)", "Groups");
         groupsB.onClick = [this] { showGroupsMenu(); };
         menuBar(presetsB, juce::CharPointer_UTF8("Layout presets   \xE2\x96\xB8"), "Saved strip layouts (coming soon)", "Layout presets");
-        menuBar(remoteB, juce::CharPointer_UTF8("Remote \xC2\xB7 Mackie / OSC   \xE2\x96\xB8"), "Hardware controller and OSC remote (coming soon)", "Mackie / OSC remote");
+        menuBar(remoteB, juce::CharPointer_UTF8("Remote \xC2\xB7 MIDI / OSC   \xE2\x96\xB8"), "MIDI and OSC remote control: what is on", "Remote");
+        remoteB.onClick = [this] {
+            auto& p = wm::mixer::settings(); juce::PopupMenu m;
+            const bool midiOn = p.getOpt("rcMidi", 0) > 0.5f, oscOn = p.getOpt("rcOsc", 0) > 0.5f;
+            m.addItem(1, "MIDI control" + (p.rcMidiIn.empty() ? juce::String(": no input (gear menu, MIDI control input)") : ": " + juce::String(p.rcMidiIn)), !p.rcMidiIn.empty(), midiOn && !p.rcMidiIn.empty());
+            m.addItem(2, "OSC control, UDP port " + juce::String(int(p.getOpt("oscPort", 7001) + 0.5f)) + " (receive only)", true, oscOn);
+            m.addItem(3, "Mackie Control (not available yet)", false);
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&remoteB), [](int r) {
+                auto& q = wm::mixer::settings();
+                if (r == 1) q.setOpt("rcMidi", q.getOpt("rcMidi", 0) < 0.5f); else if (r == 2) q.setOpt("rcOsc", q.getOpt("rcOsc", 0) < 0.5f); });
+        };
         snaps.setTooltip("Snapshots: click to recall"); snaps.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); snaps.setModel(&snapModel); snapModel.owner = this; snaps.setRowHeight(14); sidebar.addAndMakeVisible(snaps);
         sidebar.addAndMakeVisible(loudPanel); loudPanel.onReset = [this] { eng.loudness().resetRequest = true; };
     }

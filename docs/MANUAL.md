@@ -120,3 +120,24 @@ Works like TotalMix FX MIDI control (Digiface USB User's Guide, chapter 22.5). P
 - The manual's rule (16 faders per MIDI channel) and one of its examples ("B1 6A 0 = input 5") disagree; WhiskerMix follows the rule.
 - Not supported yet: Cue Main Out and Cue Phones (notes 62 to 64, ignored), Mackie Control, OSC.
 - Tested with the unit tests only, not with a MIDI controller yet.
+
+## OSC remote control
+Turn it on in the gear menu (Enable OSC control) or Settings, Remote control; Settings also has the UDP port (7001 by default, as in TotalMix). WhiskerMix follows RME's OSC table for TotalMix FX (OscTableTotalMix_121020, from RME's download archive) and only receives: a remote such as TouchOSC can control the mixer, but gets no fader positions, names or meters back. While OSC is on, any device on your network that reaches the port can control the mixer.
+
+| Address | Does |
+|---|---|
+| /1/busInput, /1/busPlayback, /1/busOutput | Choose the row the faders control |
+| /1/bank+ /1/bank- /1/track+ /1/track- | Move the bank by 8 strips or by 1 |
+| /1/volume1 to /1/volume8 | Fader of strip 1 to 8 of the bank (send to the current submix; volume on outputs) |
+| /1/pan1 to /1/pan8 | Pan, 0 to 1 (0.5 = centre) |
+| /1/mute/1/1 to 8, /1/solo/1/1 to 8 | Mute, solo (on outputs: Cue), value 0 or 1 |
+| /1/mastervolume | Volume of the playing monitor |
+| /1/mainDim, mainMono, mainTalkback, mainRecall, mainSpeakerB, mainMuteFx, mainExtIn | Control room buttons (value 1) |
+| /1/globalMute, /1/globalSolo, /1/trim | Master mute / solo, Trim Gains (value 1) |
+| /2/volume, pan, mute, solo, phase, phaseRight, cue | The first strip of the bank |
+| /3/reverbEnable, /3/echoEnable, /3/undo, /3/redo | Reverb / echo on the FX bus, undo, redo |
+| /setSubmix n, /setBankStart n | Current submix, first strip of the bank (single-channel numbering from 0) |
+
+- The fader curve is not in RME's table: WhiskerMix uses the MIDI curve (0 = off, 0.819 = 0 dB, 1 = +6 dB).
+- Not handled: select, names, levels, gain, phantom, loopback, stereo, width, sends, reverb and echo parameters.
+- Checked here with test packets sent to the running app; not yet with TouchOSC.
