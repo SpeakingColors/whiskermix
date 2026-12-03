@@ -141,7 +141,8 @@ inline std::string toJson(const State& st) {
         o += "\"name\":\"" + jsonEscape(bu.name) + "\",\"volume\":" + num(bu.volumeDb, 3) + ",\"dim\":" + b01(bu.dim) + ",\"dimDb\":" + num(bu.dimDb, 1) + ",\"mono\":" + b01(bu.mono)
            + ",\"bmute\":" + b01(bu.mute) + ",\"crm\":" + b01(bu.controlRoom) + ",\"crr\":" + std::to_string(bu.crRole) + ",\"bpan\":" + num(bu.pan, 3) + ",\"blink\":" + b01(bu.link)
            + ",\"bsolo\":" + b01(bu.solo) + ",\"rvOn\":" + b01(bu.reverbOn) + ",\"dlOn\":" + b01(bu.delayOn) + ",\"rvType\":" + std::to_string(int(bu.reverb.type))
-           + ",\"hw\":" + std::to_string(bu.hwFirst) + ",\"st\":" + b01(bu.stereo) + ",\"fol\":" + std::to_string(bu.followOf) + ",\"fxr\":" + b01(bu.fxReturn);
+           + ",\"hw\":" + std::to_string(bu.hwFirst) + ",\"st\":" + b01(bu.stereo) + ",\"fol\":" + std::to_string(bu.followOf) + ",\"fxr\":" + b01(bu.fxReturn)
+           + ",\"chk\":" + std::to_string(bu.check) + ",\"polL\":" + b01(bu.polL) + ",\"polR\":" + b01(bu.polR) + ",\"trim\":" + num(bu.trimDb, 2) + ",\"lim\":" + b01(bu.limiter);
 #define X(k) o += ",\"bx_" #k "\":" + num(bu.k, 4);
         WM_BUS_FIELDS(X)
 #undef X
@@ -244,6 +245,7 @@ inline bool fromJson(const std::string& s, State& st) {
         intField(s, p, e, "hw", b.hwFirst, -1, 33); boolField(s, p, e, "st", b.stereo);
         intField(s, p, e, "fol", b.followOf, -1, int(kStateMaxBuses));
         boolField(s, p, e, "fxr", b.fxReturn);
+        intField(s, p, e, "chk", b.check, 0, 4); boolField(s, p, e, "polL", b.polL); boolField(s, p, e, "polR", b.polR); numField(s, p, e, "trim", b.trimDb, -12, 12); boolField(s, p, e, "lim", b.limiter);
 #define X(k) numField(s, p, e, "bx_" #k, b.k, -1e6f, 1e6f);
         WM_BUS_FIELDS(X)
 #undef X

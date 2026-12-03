@@ -51,6 +51,11 @@ struct Bus {
     int hwFirst = -1;           // Digiface hardware output (0-based); -1 = software only
     bool stereo = true;
     bool fxReturn = false;      // the FX send of every strip plays into this bus (one bus at most; none flagged = the last bus, as before)
+    // Monitor checks and speaker care (WhiskerMix's own output path, common studio monitor-controller functions):
+    int check = 0;              // 0 = stereo, 1 = left on both speakers, 2 = right on both, 3 = side (L-R) only, 4 = left and right swapped
+    bool polL = false, polR = false;   // polarity flip per side
+    float trimDb = 0.0f;        // speaker calibration trim (-12..+12 dB), after the volume; Recall and linking leave it alone
+    bool limiter = false;       // safety limiter at -0.3 dBFS after volume and trim (protection, not a mastering limiter)
     int followOf = -1;          // 5.1 output: this bus is the FC/LFE or SL/SR pair of the 5.1 monitor whose front pair is bus N; it takes that bus's volume, mute, dim and monitor switching and carries its own signal
     // Bus effects (use a dedicated bus as an FX return): reverb/shimmer reverb and shimmer delay.
     bool reverbOn = false, delayOn = false;

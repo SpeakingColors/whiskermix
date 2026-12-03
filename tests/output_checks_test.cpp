@@ -1,0 +1,36 @@
+// Output listen checks (left/right/side/swap), polarity, speaker trim and the safety limiter.
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+#include "../src/engine/AudioEngine.h"
+#include "../src/mixer/StateJson.h"
+using namespace wm;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); std::exit(1); } } while (0)
+
+int main() {
+    // a stereo strip (own right input) to one output: left 0.4, right 0.1
+    mixer::Mixer m(1, 1); mixer::RoutingMatrix rt(1, 1); auto& st = m.state(); st.channels[0].stereoLinked = true; rt.set(0, 0, 0.0f);
+    engine::AudioEngine e(m, rt); e.prepare(256);
+    std::vector<float> l(256, 0.4f), r(256, 0.1f); std::vector<std::vector<float>> out(2, std::vector<float>(256));
+    auto run = [&]() { const float* in[1] = {l.data()}; const float* inR[1] = {r.data()}; float* op[2] = {out[0].data(), out[1].data()}; e.sync(); for (int i = 0; i < 200; ++i) e.processStereo(in, inR, op, 256); };
+    auto near = [](float a, float b) { return std::fabs(a - b) < 1e-3f; };
+    auto& b = st.buses[0];
+    run(); CHECK(near(out[0][255], 0.4f) && near(out[1][255], 0.1f));
+    b.check = 1; run(); CHECK(near(out[0][255], 0.4f) && near(out[1][255], 0.4f));
+    b.check = 2; run(); CHECK(near(out[0][255], 0.1f) && near(out[1][255], 0.1f));
+    b.check = 3; run(); CHECK(near(out[0][255], 0.15f) && near(out[1][255], 0.15f));
+    b.check = 4; run(); CHECK(near(out[0][255], 0.1f) && near(out[1][255], 0.4f));
+    b.check = 0; b.polR = true; run(); CHECK(near(out[0][255], 0.4f) && near(out[1][255], -0.1f));
+    b.polR = false; b.trimDb = -6.0f; b.volumeDb = -6.0f; run(); CHECK(near(out[0][255], 0.4f * std::pow(10.0f, -12.0f / 20.0f)));
+    // limiter: a +12 dB boost would give 1.6; the limiter keeps every sample at or under -0.3 dBFS
+    b.trimDb = 12.0f; b.volumeDb = 0.0f; b.limiter = true; run();
+    float pk = 0; for (int k = 0; k < 2; ++k) for (float v : out[size_t(k)]) pk = std::fmax(pk, std::fabs(v));
+    CHECK(pk <= 0.96606f && pk > 0.95f);
+    b.limiter = false; run(); CHECK(out[0][255] > 1.5f);   // off: no limiting
+    // saved and loaded
+    { b.check = 3; b.polL = true; b.trimDb = -2.5f; b.limiter = true; mixer::State back; CHECK(mixer::fromJson(mixer::toJson(st), back));
+      const auto& x = back.buses[0]; CHECK(x.check == 3 && x.polL && !x.polR && std::fabs(x.trimDb + 2.5f) < 0.01f && x.limiter); }
+    std::printf("output checks: passed\n");
+    return 0;
+}

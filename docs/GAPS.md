@@ -18,6 +18,7 @@ Nothing in WhiskerMix has been run on the real Digiface USB or Pulse 16 yet.
 - **Loudness:** momentary, short term and integrated LUFS (ITU-R BS.1770-4, EBU Tech 3341 tests 1 and 3 pass), true peak (4x oversampling), correlation, on the playing monitor.
 - **MIDI control:** the 22.5 notes and CCs (main volume, Dim, Mono, Talkback, Recall, Speaker B, snapshots, Trim Gains, master mute/solo, faders of all three rows, submix select).
 - **Solo and cue:** master mute / solo switch off and back on, exclusive solo, Cue on output strips, Cue/PFL to (Assign), PFL live mode (19.3, 19.5, 19.7.1).
+- **Speaker care:** listen checks (L, R, side, swap), polarity, speaker trim, safety limiter per output (software path).
 - **Submix mode:** faders send to the selected output, Trim, solo in the current mix only, copy / mirror / clear a mix (19.3, 21.2 to 21.4).
 
 ## TotalMix FX features still missing or partial
@@ -57,14 +58,13 @@ Clock source, sample rate, gains, levels, routing matrix, headphone settings, si
 
 ## In the mockups, not in the app
 - **Fader group:** CUE on output strips; F (clear the temporary fader group).
-- **FX page:** EQ with 4 bands and presets, drive, auto level, expander; chorus on the FX bus; a main-out safety limiter; room EQ A/B/C that follows the speaker switch; FX latency and CPU readout.
+- **FX page:** EQ with 4 bands and presets, drive, auto level, expander; chorus on the FX bus; room EQ A/B/C that follows the speaker switch; FX latency and CPU readout.
 - **Routing page:** audio device aggregation settings (stored only).
 - **Pulse page:** status header (firmware, clock lock, ADAT rates); levels with names, link pairs and "all +20"; MIDI routing, language and delay compensation.
 - **MIDI hub:** clock send and receive (stored only), port sharing.
 
 ## Common studio monitor-controller features not covered yet
-- **Speaker trims and bass:** per-speaker calibration trim (separate from volume); sub on/off and bass management.
-- **Mono checks:** solo left, solo right, side only, left/right swap; output polarity flip.
+- **Bass:** sub on/off and bass management.
 - **Meters:** goniometer (vector scope).
 - **References:** reference track A/B with level matching.
 - **Level control:** a maximum-volume cap; a MIDI knob for monitor volume.
