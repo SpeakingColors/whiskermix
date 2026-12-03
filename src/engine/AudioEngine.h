@@ -53,6 +53,7 @@ public:
         tapIn_.reset(new MeterTap[kMaxChannels * 2]); tapOut_.reset(new MeterTap[kMaxBuses * 2]);
         mIn_.assign(kMaxChannels * 2, LevelMeter{}); mOut_.assign(kMaxBuses * 2, LevelMeter{});
         loud_.prepare(double(sr_));
+        for (auto& g : limGain_) g = 1.0f;
         pflL_.assign(size_t(maxFrames), 0.0f); pflR_.assign(size_t(maxFrames), 0.0f); cueL_.assign(size_t(maxFrames), 0.0f); cueR_.assign(size_t(maxFrames), 0.0f);
         rev_.assign(kMaxBuses, ReverbUnit{}); dly_.assign(kMaxBuses, ShimmerDelay{});
         for (auto& r : rev_) r.prepare(sr_);
@@ -276,6 +277,13 @@ public:
             }
             if (int(b) == crActive) loud_.process(out[b * 2], out[b * 2 + 1], n);   // loudness of what the monitors play, before mono and the monitor volume
             if (bus.mono) { float *L = out[b * 2], *R = out[b * 2 + 1]; for (int i = 0; i < n; ++i) { float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; } }
+            if (bus.check > 0) {   // monitor checks: left only, right only, side only, swap
+                float *L = out[b * 2], *R = out[b * 2 + 1];
+                for (int i = 0; i < n; ++i) {
+                    const float l = L[i], r = R[i];
+                    switch (bus.check) { case 1: R[i] = l; break; case 2: L[i] = r; break; case 3: L[i] = R[i] = 0.5f * (l - r); break; default: L[i] = r; R[i] = l; break; }
+                }
+            }
             if (bus.pan != 0.0f) { float *L = out[b * 2], *R = out[b * 2 + 1]; const float gl = bus.pan > 0 ? 1.0f - bus.pan : 1.0f, gr = bus.pan < 0 ? 1.0f + bus.pan : 1.0f; for (int i = 0; i < n; ++i) { L[i] *= gl; R[i] *= gr; } }
             if ((bus.delayOn || bus.reverbOn) && !st.fn.muteFx) {   // Mute FX: no reverb or echo anywhere
                 float *L = out[b * 2], *R = out[b * 2 + 1];
@@ -286,11 +294,23 @@ public:
                     L[i] = l; R[i] = r;
                 }
             }
-            for (size_t k = 0; k < 2; ++k) {
-                float* o = out[b * 2 + k];
-                for (int i = 0; i < n; ++i) o[i] *= v;
-                mOut_[b * 2 + k].block(o, n, ra, ovrN, tapOut_[b * 2 + k]);
+            {   // volume, speaker trim and polarity, then the safety limiter (stereo linked, instant attack, 50 ms release, -0.3 dBFS)
+                const float tl = dbToLin(std::min(12.0f, std::max(-12.0f, bus.trimDb)));
+                const float vl = v * tl * (bus.polL ? -1.0f : 1.0f), vr = v * tl * (bus.polR ? -1.0f : 1.0f);
+                float *L = out[b * 2], *R = out[b * 2 + 1];
+                for (int i = 0; i < n; ++i) { L[i] *= vl; R[i] *= vr; }
+                float g = limGain_[b];
+                if (bus.limiter) {
+                    const float rel = 1.0f - std::exp(-1.0f / (0.05f * sr_));
+                    for (int i = 0; i < n; ++i) {
+                        const float pk = std::max(std::fabs(L[i]), std::fabs(R[i])), t = pk > kLimCeil ? kLimCeil / pk : 1.0f;
+                        g = std::min(t, g + (1.0f - g) * rel);
+                        L[i] *= g; R[i] *= g;
+                    }
+                } else g = 1.0f;
+                limGain_[b] = g;
             }
+            for (size_t k = 0; k < 2; ++k) mOut_[b * 2 + k].block(out[b * 2 + k], n, ra, ovrN, tapOut_[b * 2 + k]);
         }
     }
     // UI thread readers (atomics).
@@ -337,7 +357,9 @@ private:
     std::vector<LevelMeter> mIn_, mOut_;
     std::atomic<int> ovrSamples_{3};
     LoudnessMeter loud_;
-    std::vector<float> pflL_, pflR_, cueL_, cueR_;   // PFL sum and the cued output, for the Cue/PFL destination
+    std::vector<float> pflL_, pflR_, cueL_, cueR_;
+    static constexpr float kLimCeil = 0.96605088f;   // -0.3 dBFS
+    float limGain_[kMaxBuses] = {};   // PFL sum and the cued output, for the Cue/PFL destination
 };
 
 }  // namespace wm::engine

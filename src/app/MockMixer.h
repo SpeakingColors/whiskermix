@@ -225,7 +225,16 @@ public:
         }
         g.setFont(mx_::f(8.0f));
         for (int k = 0; k < 2; ++k) { g.setColour(readOvr[k] ? juce::Colour(0xffff2a2a) : mx_::mute); g.drawText(readTxt[k], 14 + 23 * k, 75, 23, 11, juce::Justification::centred, false); }
-        if (showNames) { g.setFont(mx_::f(9.0f)); g.setColour(mx_::mute); g.drawText(hwLabel(), 0, 230, kW - 1, 12, juce::Justification::centred, false); }
+        juce::String tag;   // an output with a listen check, polarity flip, trim or limiter shows it instead of its I/O name
+        if (isBus) {
+            const auto& ob = bus(); static const char* ck[5] = {"", "L ONLY", "R ONLY", "SIDE", "SWAP"};
+            tag = ck[juce::jlimit(0, 4, ob.check)];
+            if (ob.polL || ob.polR) tag += juce::String(tag.isEmpty() ? "" : " ") + (ob.polL && ob.polR ? "POL" : ob.polL ? "POL L" : "POL R");
+            if (std::fabs(ob.trimDb) > 0.05f) tag += juce::String(tag.isEmpty() ? "" : " ") + "T" + juce::String(ob.trimDb, 0);
+            if (ob.limiter) tag += juce::String(tag.isEmpty() ? "" : " ") + "LIM";
+        }
+        if (tag.isNotEmpty()) { g.setFont(mx_::f(8.0f)); g.setColour(juce::Colour(0xffff9000)); g.drawFittedText(tag, 1, 230, kW - 3, 12, juce::Justification::centred, 1, 0.7f); }
+        else if (showNames) { g.setFont(mx_::f(9.0f)); g.setColour(mx_::mute); g.drawText(hwLabel(), 0, 230, kW - 1, 12, juce::Justification::centred, false); }
     }
     void resized() override {
         pan.setBounds(14, 25, 26, 26); pan.setVisible(true);
@@ -523,10 +532,27 @@ private:
         for (int b = 0; b < int(st.buses.size()); ++b) if (b != bus && st.buses[size_t(b)].followOf < 0) { cp.addItem(1000 + b, juce::String(st.buses[size_t(b)].name)); mi.addItem(2000 + b, juce::String(st.buses[size_t(b)].name)); }
         m.addItem(1, "Use as current submix", true, !routeFree && subCtx.bus == bus);
         m.addSubMenu("Copy this mix to", cp); m.addSubMenu("Mirror this output to", mi); m.addItem(2, "Clear this mix");
+        {   // monitor checks and speaker care (this output only)
+            const auto& ob = st.buses[size_t(bus)]; juce::PopupMenu chk, trim;
+            static const char* cn[5] = {"Stereo", "Left on both speakers", "Right on both speakers", "Side only (L-R)", "Swap left and right"};
+            for (int k = 0; k < 5; ++k) chk.addItem(3000 + k, cn[k], true, ob.check == k);
+            for (int t = -12; t <= 12; ++t) trim.addItem(4100 + t, (t > 0 ? "+" : "") + juce::String(t) + " dB", true, std::fabs(ob.trimDb - float(t)) < 0.05f);
+            m.addSeparator(); m.addSubMenu("Listen check", chk);
+            m.addItem(3010, "Polarity left", true, ob.polL); m.addItem(3011, "Polarity right", true, ob.polR);
+            m.addSubMenu("Speaker trim (" + juce::String(ob.trimDb, 1) + " dB)", trim);
+            m.addItem(3012, "Safety limiter (-0.3 dBFS)", true, ob.limiter);
+        }
         m.showMenuAsync(juce::PopupMenu::Options(), [this, bus, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
             if (!safe || r <= 0) return;
             if (r == 1) { routeFree = false; selectSubmix(bus); return; }
             if (onBeforeEdit) onBeforeEdit();
+            if (r >= 3000 && r < 4200) {
+                if (bus >= int(mx.state().buses.size())) return;
+                auto& ob = mx.state().buses[size_t(bus)];
+                if (r < 3005) ob.check = r - 3000; else if (r == 3010) ob.polL = !ob.polL; else if (r == 3011) ob.polR = !ob.polR; else if (r == 3012) ob.limiter = !ob.limiter;
+                else if (r >= 4088) ob.trimDb = float(r - 4100);
+                refreshStrips(); if (onControlRoom) onControlRoom(); return;
+            }
             if (r == 2) wm::mixer::clearSubmix(rt, bus);
             else if (r >= 2000) wm::mixer::mirrorSubmix(mx.state(), rt, bus, r - 2000);
             else if (r >= 1000) wm::mixer::copySubmix(rt, bus, r - 1000);
