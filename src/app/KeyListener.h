@@ -3,7 +3,8 @@
 // not in the key map are ignored. Linux only; on other systems it does nothing. No JUCE.
 // The key map is a text file, one rule per line:   KEY_VOLUMEUP = vol+ 1      F5 = link      # comment
 // A key is a KEY_ name from linux/input-event-codes.h (the KEY_ prefix may be left out), F1 to F12, or a number. The command is a line
-// for parseMonitorCmd. Holding a volume key repeats it; every other command runs once per press.
+// for parseMonitorCmd. Holding a volume key repeats it; every other command runs once per press. Shift + volume key = fine step; Ctrl or Alt +
+// a mapped key is left to the desktop.
 #pragma once
 #include <cctype>
 #include <cstdlib>
@@ -81,13 +82,32 @@ inline KeyMap loadKeyMap(const std::string& path = keyMapPath(), std::vector<std
     return parseKeyMap(ss.str(), errors);
 }
 
+// Modifier keys held right now, over all keyboards (after totalmix-volume-control: Shift + volume key = fine step, Ctrl or Alt + volume key =
+// the system's own volume).
+struct Mods {
+    bool shiftL = false, shiftR = false, ctrlL = false, ctrlR = false, altL = false, altR = false;
+    bool shift() const { return shiftL || shiftR; }
+    bool ctrlOrAlt() const { return ctrlL || ctrlR || altL || altR; }
+    // Follows one event; returns true when it was a modifier key. Codes from linux/input-event-codes.h.
+    bool track(int type, int code, int value) {
+        if (type != 1) return false;
+        bool* k = code == 42 ? &shiftL : code == 54 ? &shiftR : code == 29 ? &ctrlL : code == 97 ? &ctrlR : code == 56 ? &altL : code == 100 ? &altR : nullptr;
+        if (!k) return false;
+        *k = value != 0; return true;
+    }
+};
+inline bool isModifierCode(int code) { return code == 42 || code == 54 || code == 29 || code == 97 || code == 56 || code == 100; }
+
 // Turns one input event into a command line, or "" when the key is not mapped or the event does not count. value: 1 = pressed, 2 = held (repeat),
-// 0 = released. Only volume commands repeat while the key is held.
-inline std::string commandForKey(const KeyMap& m, int type, int code, int value) {
+// 0 = released. Only volume commands repeat while the key is held. With Ctrl or Alt held a mapped key does nothing (the combination is left to
+// the desktop); with Shift held "vol+" / "vol-" without a step become "vol+ fine" / "vol- fine".
+inline std::string commandForKey(const KeyMap& m, int type, int code, int value, const Mods& mods = {}) {
     if (type != 1 /*EV_KEY*/ || (value != 1 && value != 2)) return "";
     auto it = m.byCode.find(code);
     if (it == m.byCode.end()) return "";
     if (value == 2 && it->second.rfind("vol", 0) != 0) return "";
+    if (mods.ctrlOrAlt()) return "";
+    if (mods.shift() && (it->second == "vol+" || it->second == "vol-")) return it->second + " fine";
     return it->second;
 }
 
@@ -120,6 +140,8 @@ public:
             char name[256] = {0}; ::ioctl(fd, EVIOCGNAME(sizeof name), name);
             unsigned char keys[KEY_MAX / 8 + 1] = {0}; ::ioctl(fd, EVIOCGBIT(EV_KEY, sizeof keys), keys);
             bool any = false; for (const auto& kv : map_.byCode) if (kv.first < KEY_MAX && (keys[kv.first / 8] & (1 << (kv.first % 8)))) any = true;
+            for (int mc : {42, 54, 29, 97, 56, 100}) if (keys[mc / 8] & (1 << (mc % 8))) any = true;   // keyboards with Shift, Ctrl, Alt: the modifiers
+                                                                                                        // can come from another device than the volume keys
             const bool nameOk = filter_.empty() || std::string(name).find(filter_) != std::string::npos;
             if (!any || !nameOk) { ::close(fd); known_.insert(path); continue; }   // not a device we want; do not look again
             known_.insert(path); fds_.push_back(fd); paths_.push_back(path); ++added;
@@ -138,11 +160,13 @@ public:
                 if (n < 0 && (errno == EAGAIN || errno == EINTR)) break;
                 if (n <= 0) { dead = true; break; }   // device removed
                 for (size_t k = 0; k < size_t(n) / sizeof(struct input_event) && out.size() < 64; ++k) {
-                    const std::string c = commandForKey(map_, ev[k].type, ev[k].code, ev[k].value);
+                    if (mods_.track(ev[k].type, ev[k].code, ev[k].value)) continue;
+                    const std::string c = commandForKey(map_, ev[k].type, ev[k].code, ev[k].value, mods_);
                     if (!c.empty()) out.push_back(c);
                 }
             }
             if (dead) {   // a removed device can come back under the same path: forget only that path, the others stay open once
+                mods_ = Mods{};   // a key held on the removed device would otherwise stay "held"
                 ::close(fds_[i]); known_.erase(paths_[i]); fds_.erase(fds_.begin() + long(i)); paths_.erase(paths_.begin() + long(i));
                 for (auto it = known_.begin(); it != known_.end();) { bool open = false; for (const auto& pth : paths_) open = open || pth == *it; if (!open) it = known_.erase(it); else ++it; }   // devices skipped earlier are looked at again too
             } else ++i;
@@ -157,7 +181,7 @@ public:
 #endif
 
 private:
-    KeyMap map_; std::string filter_; std::vector<int> fds_; std::vector<std::string> paths_; int denied_ = 0;   // paths_[i] = device path of fds_[i] ("" for addFd)
+    KeyMap map_; Mods mods_; std::string filter_; std::vector<int> fds_; std::vector<std::string> paths_; int denied_ = 0;   // paths_[i] = device path of fds_[i] ("" for addFd)
 #ifdef __linux__
     std::set<std::string> known_;
 #endif

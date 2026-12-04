@@ -37,6 +37,8 @@ Core (no dependencies): `sh tests/run.sh`. App: CMake, JUCE 8 in `third_party/JU
 ## License
 AGPL-3.0-or-later, see [LICENSE](LICENSE).
 
+The volume keys and the OSC fader curve follow [totalmix-volume-control](https://github.com/fgimian/totalmix-volume-control) by Fotis Gimian (MIT), see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 Not affiliated with or endorsed by RME, Ferrofish or any other maker named here. All trademarks belong to their owners.
 
 ## Support

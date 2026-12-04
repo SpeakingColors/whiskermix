@@ -20,6 +20,7 @@
 #include "../mixer/MonitorControl.h"
 #include "ControlFifo.h"
 #include "KeyListener.h"
+#include "VolumePopup.h"
 #include "RemoteMidiIn.h"
 #include "RemoteOscIn.h"
 #include "../mixer/RemoteMidi.h"
@@ -337,9 +338,20 @@ private:
     void timerCallback() override {
         eng.sync();   // hand the latest edits to the audio thread
         {   // commands from tools/wm-monitor (the pipe) and from mapped keys (key listener): monitor select, volume, mute, dim, link
-            auto run = [this](const std::string& line) {
+            // Settings, Volume keys: step and fine step (Shift) in dB, snap to whole steps, the pop-up (ideas from totalmix-volume-control)
+            auto& vs = wm::mixer::settings();
+            const float stepDb = juce::jlimit(0.5f, 6.0f, vs.getOpt("volStep", 2)), fineDb = juce::jlimit(0.25f, 3.0f, vs.getOpt("volFine", 1));
+            const bool snap = vs.getOpt("volSnap", 1) > 0.5f, popup = vs.getOpt("volPopup", 1) > 0.5f, muteIsDim = vs.getOpt("muteKey", 0) > 0.5f;
+            auto run = [&](const std::string& line) {
                 wm::mixer::ParsedMonitorCmd pc;
-                if (wm::mixer::parseMonitorCmd(line, pc) && wm::mixer::applyMonitorCmd(mx.state(), pc.cmd, pc.stepDb)) { eng.sync(); mixerView.refreshAll(); }
+                if (!wm::mixer::parseMonitorCmd(line, pc)) return;
+                const float step = pc.step == wm::mixer::ParsedMonitorCmd::Given ? pc.stepDb : pc.step == wm::mixer::ParsedMonitorCmd::Fine ? fineDb : stepDb;
+                if (!wm::mixer::applyMonitorCmd(mx.state(), pc.cmd, step, snap)) return;
+                eng.sync(); mixerView.refreshAll();
+                using MC = wm::mixer::MonitorCmd;
+                const bool shows = pc.cmd == MC::VolumeUp || pc.cmd == MC::VolumeDown || pc.cmd == MC::MuteToggle || pc.cmd == MC::DimToggle || pc.cmd == MC::Recall
+                    || pc.cmd == MC::Next || pc.cmd == MC::Prev || pc.cmd == MC::SelectA || pc.cmd == MC::SelectB || pc.cmd == MC::SelectC || pc.cmd == MC::SelectD;
+                if (popup && shows) showVolumePopup();
             };
             for (const auto& line : control.poll()) run(line);
             if (keyScan++ % 150 == 0) keys.openDevices();   // every five seconds: find keyboards that appeared
@@ -347,7 +359,7 @@ private:
             for (const auto& line : keys.poll()) {
                 wm::mixer::ParsedMonitorCmd pc;
                 if (desktopVolKeys && wm::mixer::parseMonitorCmd(line, pc) && (pc.cmd == wm::mixer::MonitorCmd::VolumeUp || pc.cmd == wm::mixer::MonitorCmd::VolumeDown || pc.cmd == wm::mixer::MonitorCmd::MuteToggle)) continue;
-                run(line);
+                run(muteIsDim && line == "mute" ? std::string("dim") : line);   // Settings, "Mute key": Dim, as in totalmix-volume-control
             }
         }
         {   // MIDI remote control: the port chosen in the gear menu, reopened every second so a replugged controller comes back
@@ -457,6 +469,13 @@ private:
     RemoteMidiIn remote;   // MIDI remote control input (TotalMix 22.5 notes and CCs)
     RemoteOscIn oscIn;     // OSC remote control (RME's TotalMix OSC table), receive only
     wm::mixer::OscContext oscCtx;
+    VolumePopup volPopup;   // volume shown in the screen corner after a volume key, Mute or Dim
+    void showVolumePopup() {
+        const auto& st = mx.state(); const auto v = wm::mixer::monitorBuses(st);
+        if (v.empty()) return;
+        const auto& b = st.buses[size_t(v[size_t(wm::mixer::monitorSelected(st))])];
+        volPopup.show(juce::String(b.name), b.volumeDb, b.dim, b.mute);
+    }
     wmkeys::KeyListener keys{wmkeys::loadKeyMap()};   // mapped keys (volume keys by default; ~/.config/whiskermix/keys.conf changes them)
     int keyScan = 0;
     int fxSub = 0;   // FX tab part: 0 channel FX, 1 reverb and echo

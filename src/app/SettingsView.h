@@ -285,7 +285,14 @@ private:
         OptSpec osc = T("OSC", "rcOsc", false, "Receive OSC on the port below (RME's TotalMix OSC table: /1/volume1-8, /1/mute/1/n, /1/mainDim, /setSubmix and more; see the manual). Receive only: the remote gets no feedback. Any device on your network that reaches the port can control the mixer while this is on"); osc.hint = "receive only";
         OptSpec mk{OptSpec::Note, "Mackie Control", "rcMackieNote"}; mk.hint = "not available yet";
         OptSpec fk = T("F-keys A / B / C speakers", "rcFkeys", true, "F10, F11 and F12 select monitor A, B and C while the WhiskerMix window has the focus (on the MX Keys: Fn + F10 ...)"); fk.hint = "F10 F11 F12";
-        addCard("Remote control", {midi, mk, osc, L("OSC port in", "oscPort", 7001, 1024, 65535, 1, "", "UDP port WhiskerMix listens on. Set the remote's outgoing port to this (TotalMix typical: 7001 or 8000)"), S("Keyboard volume keys control", "rcVolKeys", 0, {"Main", "Linux output"}, "Main: the volume and mute keys move the playing monitor (WhiskerMix's key listener). Linux output: WhiskerMix leaves them to the desktop"), fk});
+        addCard("Remote control", {midi, mk, osc, L("OSC port in", "oscPort", 7001, 1024, 65535, 1, "", "UDP port WhiskerMix listens on. Set the remote's outgoing port to this (TotalMix typical: 7001 or 8000)"), fk});
+        // after totalmix-volume-control (github.com/fgimian/totalmix-volume-control): same step limits (up to 6 dB in 0.5 steps, fine up to 3 dB in 0.25 steps)
+        addCard("Volume keys", {S("Keyboard volume keys control", "rcVolKeys", 0, {"Main", "Linux output"}, "Main: the volume and mute keys move the playing monitor (WhiskerMix's key listener). Linux output: WhiskerMix leaves them to the desktop. Ctrl or Alt + a volume key is always left to the desktop"),
+            L("Volume key step", "volStep", 2, 0.5f, 6, 0.5f, " dB", "How much one press of Volume up / down changes the playing monitor (also wm-monitor vol+ and vol- without a number)"),
+            L("Fine step (Shift + volume key)", "volFine", 1, 0.25f, 3, 0.25f, " dB", "Hold Shift while pressing a volume key for this smaller step (also wm-monitor vol+ fine)"),
+            T("Snap to whole steps", "volSnap", true, "The volume lands on whole steps: -13.3 dB up by 2 gives -12, then -10. Off: -11.3, then -9.3"),
+            S("Mute key", "muteKey", 0, {"Mute", "Dim"}, "What the keyboard's Mute key does to the playing monitor"),
+            T("Volume pop-up", "volPopup", true, "Shows the monitor's volume in the top-left corner of the screen for 2 seconds after a volume key, Mute or Dim, also when WhiskerMix is behind other windows")});
         rebuildDrops();
     }
     void rebuildDrops() {

@@ -1,3 +1,4 @@
+#include <cmath>
 // Monitor text commands and the control pipe.
 #include <cstdio>
 #include <cstdlib>
@@ -13,6 +14,18 @@ using namespace wm::mixer;
 int main() {
     ParsedMonitorCmd p;
     CHECK(parseMonitorCmd("vol+", p) && p.cmd == MonitorCmd::VolumeUp && p.stepDb == 2.0f);
+    CHECK(p.step == ParsedMonitorCmd::Default && parseMonitorCmd("vol- FINE", p) && p.cmd == MonitorCmd::VolumeDown && p.step == ParsedMonitorCmd::Fine && p.stepDb == 1.0f);
+    CHECK(parseMonitorCmd("vol+ 3", p) && p.step == ParsedMonitorCmd::Given && !parseMonitorCmd("mute fine", p) && !parseMonitorCmd("vol+ finer", p));
+    // volume key steps: snap to whole steps like totalmix-volume-control's dB mode, stop at the cap, never lower a volume above the cap
+    CHECK(volumeKeyStep(-13.3f, 2, true, true, 6) == -12.0f && volumeKeyStep(-13.3f, 2, false, true, 6) == -14.0f);
+    CHECK(volumeKeyStep(-12.0f, 2, true, true, 6) == -10.0f && volumeKeyStep(-12.0f, 2, false, true, 6) == -14.0f && volumeKeyStep(-11.99999f, 2, true, true, 6) == -10.0f);
+    CHECK(volumeKeyStep(-13.3f, 2, true, false, 6) == -11.3f && std::fabs(volumeKeyStep(-0.25f, 0.5f, true, true, 6) - 0.0f) < 1e-6f);
+    CHECK(volumeKeyStep(-1.0f, 2, true, true, -6) == -1.0f && volumeKeyStep(-7.0f, 2, true, true, -6) == -6.0f && volumeKeyStep(-1.0f, 2, false, true, -6) == -2.0f);
+    CHECK(volumeKeyStep(5.0f, 2, true, true, 6) == 6.0f && volumeKeyStep(-119.0f, 2, false, true, 6) == -120.0f && volumeKeyStep(-3.0f, 0, true, true, 6) == -3.0f);
+    { State s; s.buses.resize(2); s.buses[0].controlRoom = s.buses[1].controlRoom = true; s.buses[0].crRole = 1; s.buses[1].crRole = 2; s.buses[0].link = s.buses[1].link = true;
+      s.buses[0].volumeDb = -13.3f; s.buses[1].volumeDb = -23.3f; s.fn.monitorCapDb = -10.0f;
+      CHECK(applyMonitorCmd(s, MonitorCmd::VolumeUp, 2.0f, true) && s.buses[0].volumeDb == -12.0f && std::fabs(s.buses[1].volumeDb + 22.0f) < 1e-4f);   // the linked one moves by the same 1.3 dB
+      CHECK(applyMonitorCmd(s, MonitorCmd::VolumeUp, 2.0f, true) && s.buses[0].volumeDb == -10.0f && !applyMonitorCmd(s, MonitorCmd::VolumeUp, 2.0f, true)); }
     CHECK(parseMonitorCmd("  VOL- 0.5 ", p) && p.cmd == MonitorCmd::VolumeDown && p.stepDb == 0.5f);
     CHECK(parseMonitorCmd("vol+ 12", p) && p.stepDb == 12.0f);
     CHECK(!parseMonitorCmd("vol+ 0", p) && !parseMonitorCmd("vol+ 13", p) && !parseMonitorCmd("vol+ x", p) && !parseMonitorCmd("vol+ 1 2", p) && !parseMonitorCmd("vol+ nan", p));

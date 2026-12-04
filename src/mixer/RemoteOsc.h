@@ -18,6 +18,7 @@
 // (the TotalMix default). Not handled: select, labels, levels, gain, phantom, autoset, loopback, stereo, width, sends, reverb and echo
 // parameters (no matching WhiskerMix control, or no documented scale).
 #pragma once
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -67,7 +68,21 @@ inline void parse(const uint8_t* d, size_t n, std::vector<OscMessage>& out, int 
 // Parses one UDP packet (a message or a bundle). Malformed parts are skipped.
 inline std::vector<OscMessage> parseOscPacket(const uint8_t* d, size_t n) { std::vector<OscMessage> v; oscdetail::parse(d, n, v, 0); return v; }
 
-inline float oscFaderToDb(float v) { return remoteCcToDb(int(v * 127.0f + 0.5f) < 0 ? 0 : int(v * 127.0f + 0.5f)); }
+// OSC fader value (0..1) <-> dB, TotalMix's own curve as measured by the totalmix-volume-control project (github.com/fgimian/totalmix-volume-control,
+// MIT licence, Copyright (c) 2021 Fotis Gimian; VolumeManager.cs). RME does not publish it. Its tests pair fader values with the dB text TotalMix
+// sends back (0.19964331 = "-38.2 dB", 0.2764855 = "-29.9 dB"), which these formulas give. Fader position p = v * 1023: from p 649 (-6 dB) up
+// it is linear to +6 dB at 1023, below it a parabola down to -65 dB at p 0. WhiskerMix reads a value of 0 (or less) as off.
+inline float oscFaderToDb(float v) {
+    if (!(v > 0.0f)) return -120.0f;
+    const float p = std::min(v, 1.0f) * 1023.0f;
+    if (p >= 649.0f) return p * 0.0320855615f - 26.8235294118f;
+    return p * p * (-1.0f / 11033.0f) + p * 0.1497326203f - 65.0f;
+}
+inline float dbToOscFader(float db) {
+    const float v = db >= -6.0f ? (db + 26.8235294118f) * (1.0f / 0.0320855615f) / 1023.0f
+                                : (826.0f - std::sqrt(std::max(0.0f, -34869.0f - 11033.0f * db))) / 1023.0f;
+    return std::min(1.0f, std::max(0.0f, v));
+}
 
 struct OscContext { int row = 0; int bankStart = 0; static constexpr int kBank = 8; };   // row 0 inputs, 1 playbacks, 2 outputs; bankStart is a strip index in the row
 
