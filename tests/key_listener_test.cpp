@@ -41,6 +41,20 @@ int main() {
     { int a[2], b[2]; CHECK(::pipe(a) == 0 && ::pipe(b) == 0); ::fcntl(a[0], F_SETFL, O_NONBLOCK); ::fcntl(b[0], F_SETFL, O_NONBLOCK);
       KeyListener two(m); two.addFd(a[0]); two.addFd(b[0]); ::close(a[1]); CHECK(two.poll().empty() && two.deviceCount() == 1);
       (void)two.openDevices(); sendKey(b[1], KEY_F5, 1); auto r = two.poll(); CHECK(r.size() == 1 && r[0] == "link"); ::close(b[1]); }
+    // modifiers: Shift = fine step for plain vol+/vol-, Ctrl or Alt = left to the desktop (also across two devices)
+    { KeyMap d = defaultKeyMap(); Mods md;
+      CHECK(md.track(EV_KEY, KEY_LEFTSHIFT, 1) && md.shift() && commandForKey(d, EV_KEY, KEY_VOLUMEUP, 1, md) == "vol+ fine" && commandForKey(d, EV_KEY, KEY_MUTE, 1, md) == "mute");
+      CHECK(commandForKey(m, EV_KEY, KEY_VOLUMEUP, 1, md) == "vol+ 1");   // a step from the key map stays
+      md.track(EV_KEY, KEY_LEFTSHIFT, 0); md.track(EV_KEY, KEY_RIGHTCTRL, 1); CHECK(!md.shift() && commandForKey(d, EV_KEY, KEY_VOLUMEDOWN, 1, md).empty());
+      md.track(EV_KEY, KEY_RIGHTCTRL, 0); md.track(EV_KEY, KEY_LEFTALT, 2); CHECK(commandForKey(d, EV_KEY, KEY_VOLUMEDOWN, 1, md).empty());
+      md.track(EV_KEY, KEY_LEFTALT, 0); CHECK(commandForKey(d, EV_KEY, KEY_VOLUMEDOWN, 1, md) == "vol-" && !md.track(EV_KEY, KEY_A, 1) && !md.track(EV_SYN, KEY_LEFTSHIFT, 1));
+      int a[2], b[2]; CHECK(::pipe(a) == 0 && ::pipe(b) == 0); ::fcntl(a[0], F_SETFL, O_NONBLOCK); ::fcntl(b[0], F_SETFL, O_NONBLOCK);
+      KeyListener two(d); two.addFd(a[0]); two.addFd(b[0]);
+      sendKey(a[1], KEY_LEFTSHIFT, 1); sendKey(b[1], KEY_VOLUMEUP, 1); sendKey(b[1], KEY_VOLUMEUP, 0); auto r = two.poll(); CHECK(r.size() == 1 && r[0] == "vol+ fine");
+      sendKey(a[1], KEY_LEFTSHIFT, 0); sendKey(a[1], KEY_LEFTCTRL, 1); sendKey(b[1], KEY_VOLUMEUP, 1); r = two.poll(); CHECK(r.empty());
+      ::close(a[1]); r = two.poll(); sendKey(b[1], KEY_VOLUMEUP, 1); r = two.poll(); CHECK(r.size() == 1 && r[0] == "vol+");   // Ctrl was on the removed keyboard: forgotten
+      ::close(b[1]);
+      wm::mixer::ParsedMonitorCmd pc; CHECK(wm::mixer::parseMonitorCmd("vol+ fine", pc) && pc.step == wm::mixer::ParsedMonitorCmd::Fine && pc.cmd == wm::mixer::MonitorCmd::VolumeUp); }
     // commands from the listener are valid monitor commands
     for (const auto& kv : m.byCode) { wm::mixer::ParsedMonitorCmd pc; CHECK(wm::mixer::parseMonitorCmd(kv.second, pc)); }
     // no keyboards in this environment: opening devices must be harmless

@@ -1,5 +1,6 @@
 // Mixer model: channels, buses, snapshots. Pure C++, no hardware or UI calls.
 #pragma once
+#include <cmath>
 #include <algorithm>
 #include <string>
 #include <utility>
@@ -287,8 +288,21 @@ template <class S> inline int stepMonitor(S& st, int dir) {
 constexpr float kNewOutputDb = -40.0f;  // an output created from the Assign menu starts quiet, never at 0 dB
 constexpr float kMonitorMaxDb = 6.0f;   // same top as the monitor faders
 enum class MonitorCmd { Next, Prev, SelectA, SelectB, SelectC, SelectD, VolumeUp, VolumeDown, MuteToggle, DimToggle, LinkToggle, Recall, TalkbackToggle, ListenbackToggle, ExtInputToggle, MuteFxToggle };
-// Applies one command. volumeStepDb is used by VolumeUp/VolumeDown. Volume stays between -120 and +6 dB (the fader range). Returns true when something changed.
-template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volumeStepDb = 2.0f) {
+// The next volume for a volume key. snap: land on whole steps (-13.3 dB up by 2 gives -12, not -11.3), the way totalmix-volume-control does in
+// its dB mode (github.com/fgimian/totalmix-volume-control, MIT). The division is rounded to 0.1 first so -11.9999 counts as -12. Going up never
+// passes capDb (the "Maximum monitor volume" setting) and never lowers a volume that is already above it.
+inline float volumeKeyStep(float cur, float step, bool up, bool snap, float capDb) {
+    if (!(step > 0.0f)) return cur;
+    float nv;
+    if (snap) { const float q = std::round(cur / step * 10.0f) / 10.0f; nv = up ? std::floor(q) * step + step : std::ceil(q) * step - step; }
+    else nv = up ? cur + step : cur - step;
+    nv = std::min(kMonitorMaxDb, std::max(-120.0f, nv));
+    if (up) nv = std::max(cur, std::min(nv, capDb));
+    return nv;
+}
+// Applies one command. volumeStepDb is used by VolumeUp/VolumeDown. Volume stays between -120 and +6 dB (the fader range); a volume key never
+// goes above st.fn.monitorCapDb. snap: see volumeKeyStep. Returns true when something changed.
+template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volumeStepDb = 2.0f, bool snap = false) {
     const auto v = monitorBuses(st);
     if (v.empty()) return false;
     auto& sel = st.buses[size_t(v[size_t(monitorSelected(st))])];
@@ -300,8 +314,7 @@ template <class S> inline bool applyMonitorCmd(S& st, MonitorCmd c, float volume
         case MonitorCmd::SelectC: return selectMonitor(st, 2);
         case MonitorCmd::SelectD: return selectMonitor(st, 3);
         case MonitorCmd::VolumeUp: case MonitorCmd::VolumeDown: {
-            const float d = c == MonitorCmd::VolumeUp ? volumeStepDb : -volumeStepDb;
-            const float nv = std::min(kMonitorMaxDb, std::max(-120.0f, sel.volumeDb + d));
+            const float nv = volumeKeyStep(sel.volumeDb, volumeStepDb, c == MonitorCmd::VolumeUp, snap, st.fn.monitorCapDb), d = nv - sel.volumeDb;   // linked monitors move by what really changed
             if (nv == sel.volumeDb) return false;
             const int selIdx = v[size_t(monitorSelected(st))];
             sel.volumeDb = nv;

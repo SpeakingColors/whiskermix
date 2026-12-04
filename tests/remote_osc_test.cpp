@@ -30,16 +30,22 @@ int main() {
     Mixer mx(4, 2); RoutingMatrix rt(4, 2); auto& st = mx.state(); OscContext cx;
     st.channels[1].stereoLinked = true; st.channels[3].playback = true;
     st.buses[0].controlRoom = true; st.buses[0].crRole = 1;
-    CHECK(std::fabs(oscFaderToDb(104.0f / 127.0f)) < 1e-4f && oscFaderToDb(0.0f) == -120.0f && oscFaderToDb(1.0f) == 6.0f);
-    send(st, rt, cx, 0, "/1/volume2", 104.0f / 127.0f); CHECK(rt.routed(1, 0) && rt.get(1, 0) == 0.0f);   // strip 2 of the inputs = channel 1 (stereo counts once)
-    send(st, rt, cx, 0, "/1/volume3", 104.0f / 127.0f); CHECK(rt.get(2, 0) == 0.0f);
+    // TotalMix's OSC fader curve: the value/dB pairs from totalmix-volume-control's tests (VolumeManagerTests.cs), the first two being dB text
+    // TotalMix sent back for those values
+    { const float pr[][2] = {{0.19964331f, -38.2f}, {0.2764855f, -29.9f}, {0.2372316f, -34.0f}, {0.019291464f, -62.1f}, {0.16753459f, -42.0f}, {0.7715054f, -1.5f}, {0.90860224f, 3.0f}, {1.0f, 6.0f}};
+      for (auto& q : pr) { CHECK(std::fabs(oscFaderToDb(q[0]) - q[1]) < 0.05f); CHECK(std::fabs(dbToOscFader(q[1]) - q[0]) < 0.0015f); } }
+    CHECK(oscFaderToDb(0.0f) == -120.0f && oscFaderToDb(-1.0f) == -120.0f && oscFaderToDb(2.0f) == oscFaderToDb(1.0f) && dbToOscFader(-65.0f) == 0.0f && dbToOscFader(-200.0f) == 0.0f && dbToOscFader(12.0f) == 1.0f);
+    for (int i = 1; i <= 1023; ++i) { const float v = float(i) / 1023.0f; CHECK(std::fabs(dbToOscFader(oscFaderToDb(v)) - v) < 1e-4f); CHECK(oscFaderToDb(v) > oscFaderToDb(float(i - 1) / 1023.0f) || i == 1); }   // round trip, rising
+    const float v0 = dbToOscFader(0.0f);   // 0 dB
+    send(st, rt, cx, 0, "/1/volume2", v0); CHECK(rt.routed(1, 0) && std::fabs(rt.get(1, 0)) < 1e-3f);   // strip 2 of the inputs = channel 1 (stereo counts once)
+    send(st, rt, cx, 0, "/1/volume3", v0); CHECK(std::fabs(rt.get(2, 0)) < 1e-3f);
     send(st, rt, cx, 0, "/1/volume2", 0.0f); CHECK(!rt.routed(1, 0));
     send(st, rt, cx, 0, "/1/pan1", 0.0f); CHECK(st.channels[0].pan == -1.0f);
     send(st, rt, cx, 0, "/1/mute/1/3", 1.0f); CHECK(st.channels[2].mute); send(st, rt, cx, 0, "/1/mute/1/3", 0.0f); CHECK(!st.channels[2].mute);
     send(st, rt, cx, 0, "/1/solo/1/1", 1.0f); CHECK(st.channels[0].solo); st.channels[0].solo = false;
     // rows and banks
     send(st, rt, cx, 0, "/1/busPlayback", 1.0f); CHECK(cx.row == 1); send(st, rt, cx, 0, "/1/mute/1/1", 1.0f); CHECK(st.channels[3].mute);
-    send(st, rt, cx, 0, "/1/busOutput", 1.0f); send(st, rt, cx, 0, "/1/volume2", 104.0f / 127.0f); CHECK(st.buses[1].volumeDb == 0.0f);
+    send(st, rt, cx, 0, "/1/busOutput", 1.0f); send(st, rt, cx, 0, "/1/volume2", v0); CHECK(std::fabs(st.buses[1].volumeDb) < 1e-3f);
     send(st, rt, cx, 0, "/1/solo/1/2", 1.0f); CHECK(st.fn.cueBus == 1); send(st, rt, cx, 0, "/1/solo/1/2", 0.0f); CHECK(st.fn.cueBus == -1);
     send(st, rt, cx, 0, "/1/track+", 1.0f); CHECK(cx.bankStart == 1); send(st, rt, cx, 0, "/1/bank+", 1.0f); CHECK(cx.bankStart == 1);   // only 2 outputs: stays on the last
     send(st, rt, cx, 0, "/1/track-", 0.0f); CHECK(cx.bankStart == 1);   // release does nothing
@@ -49,7 +55,7 @@ int main() {
     // control room
     send(st, rt, cx, 0, "/1/mainDim", 1.0f); CHECK(st.buses[0].dim); send(st, rt, cx, 0, "/1/mainDim", 0.0f); CHECK(st.buses[0].dim);
     send(st, rt, cx, 0, "/1/mainMono", 1.0f); CHECK(st.buses[0].mono);
-    send(st, rt, cx, 0, "/1/mastervolume", 104.0f / 127.0f); CHECK(st.buses[0].volumeDb == 0.0f);
+    send(st, rt, cx, 0, "/1/mastervolume", v0); CHECK(std::fabs(st.buses[0].volumeDb) < 1e-3f);
     MasterMemory mem; st.channels[2].mute = true; send(st, rt, cx, 0, "/1/globalMute", 1.0f, &mem); CHECK(!st.channels[2].mute); send(st, rt, cx, 0, "/3/globalMute", 1.0f, &mem); CHECK(st.channels[2].mute);
     // submix and bank start (single-channel numbering)
     CHECK(send(st, rt, cx, 0, "/setSubmix", 2.0f).submixBus == 1);
