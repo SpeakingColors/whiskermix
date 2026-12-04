@@ -137,7 +137,7 @@ Works like TotalMix FX MIDI control (Digiface USB User's Guide, chapter 22.5). P
 - Tested with the unit tests only, not with a MIDI controller yet.
 
 ## OSC remote control
-Turn it on in the gear menu (Enable OSC control) or Settings, Remote control; Settings also has the UDP port (7001 by default, as in TotalMix). WhiskerMix follows RME's OSC table for TotalMix FX (OscTableTotalMix_121020, from RME's download archive) and only receives: a remote such as TouchOSC can control the mixer, but gets no fader positions, names or meters back. While OSC is on, any device on your network that reaches the port can control the mixer.
+Turn it on in the gear menu (Enable OSC control) or Settings, Remote control; Settings also has the UDP port (7001 by default, as in TotalMix). WhiskerMix follows RME's OSC table for TotalMix FX (OscTableTotalMix_121020, from RME's download archive) and sends page 1 back (OSC feedback, on by default): the bank's fader positions with their dB text, names, pan, mute and solo, the submix name, the monitor volume and the monitor buttons. Feedback goes to the device that last sent OSC, on "OSC port out" (9001 by default, as in TotalMix); set that as the remote's incoming port. Meter levels are not sent (RME's table does not describe their scale), nor pages 2 and 3. The dB text follows what TotalMix was seen sending ("-12.1 dB", "-oo" for off); above 0 dB WhiskerMix writes "+3.0 dB", which was not seen from TotalMix. While OSC is on, any device on your network that reaches the port can control the mixer.
 
 | Address | Does |
 |---|---|
@@ -155,4 +155,4 @@ Turn it on in the gear menu (Enable OSC control) or Settings, Remote control; Se
 
 - The fader curve is not in RME's table. WhiskerMix uses TotalMix's curve as measured by the totalmix-volume-control project (MIT): 1 = +6 dB, 0.634 = -6 dB (linear in dB between), a curve below that down to -65 dB near 0; 0.817 = 0 dB. Its tests pair these values with the dB text TotalMix sends back (0.1996 = -38.2 dB). A value of 0 is off.
 - Not handled: select, names, levels, gain, phantom, loopback, stereo, width, sends, reverb and echo parameters.
-- Checked here with test packets sent to the running app; not yet with TouchOSC.
+- Checked here with test packets sent to the running app (and the feedback read back); not yet with TouchOSC.

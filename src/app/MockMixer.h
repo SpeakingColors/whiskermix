@@ -704,7 +704,7 @@ private:
             auto& p = wm::mixer::settings(); juce::PopupMenu m;
             const bool midiOn = p.getOpt("rcMidi", 0) > 0.5f, oscOn = p.getOpt("rcOsc", 0) > 0.5f;
             m.addItem(1, "MIDI control" + (p.rcMidiIn.empty() ? juce::String(": no input (gear menu, MIDI control input)") : ": " + juce::String(p.rcMidiIn)), !p.rcMidiIn.empty(), midiOn && !p.rcMidiIn.empty());
-            m.addItem(2, "OSC control, UDP port " + juce::String(int(p.getOpt("oscPort", 7001) + 0.5f)) + " (receive only)", true, oscOn);
+            m.addItem(2, "OSC control, UDP port " + juce::String(int(p.getOpt("oscPort", 7001) + 0.5f)) + " in, " + juce::String(int(p.getOpt("oscPortOut", 9001) + 0.5f)) + " out", true, oscOn);
             m.addItem(3, "Mackie Control (not available yet)", false);
             m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&remoteB), [](int r) {
                 auto& q = wm::mixer::settings();
