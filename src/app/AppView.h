@@ -387,6 +387,16 @@ private:
                 if (r.undo) doUndo(); if (r.redo) doRedo();
             }
             if (changed) { eng.sync(); mixerView.refreshValues(); }
+            // OSC feedback: ten times a second, what changed goes back to the device that sent last; everything again every 5 s, after a bank,
+            // row or submix change and when another device takes over (Settings, OSC feedback and OSC port out)
+            if (want && oscIn.isOpen() && s.getOpt("oscFb", 1) > 0.5f && ticks % 3 == 0) {
+                const juce::String ip = oscIn.remoteIp(); const int sub = mixerView.submixBus();
+                if (ip != oscFbIp || oscCtx.row != oscFbRow || oscCtx.bankStart != oscFbBank || sub != oscFbSub || ticks % 150 == 0) { oscFbCache.clear(); oscFbIp = ip; oscFbRow = oscCtx.row; oscFbBank = oscCtx.bankStart; oscFbSub = sub; }
+                if (ip.isNotEmpty()) {
+                    const auto msgs = oscFbCache.changed(wm::mixer::oscFeedback(mx.state(), rt, oscCtx, sub));
+                    if (!msgs.empty()) oscIn.send(juce::jlimit(1024, 65535, int(s.getOpt("oscPortOut", 9001) + 0.5f)), wm::mixer::encodeOscBundles(msgs));
+                }
+            }
         }
         if (++ticks >= 1800) { ticks = 0; if (wm::mixer::settings().autosave) autosave(); }
         if (ticks % 15 == 0) settingsView.repaint();
@@ -467,8 +477,9 @@ private:
             if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) { undo.push(current()); apply({s, rt}); if (onWorkspaceLoaded) onWorkspaceLoaded(); } });
     }
     RemoteMidiIn remote;   // MIDI remote control input (TotalMix 22.5 notes and CCs)
-    RemoteOscIn oscIn;     // OSC remote control (RME's TotalMix OSC table), receive only
+    RemoteOscIn oscIn;     // OSC remote control (RME's TotalMix OSC table), with feedback to the last remote
     wm::mixer::OscContext oscCtx;
+    wm::mixer::OscFeedbackCache oscFbCache; juce::String oscFbIp; int oscFbRow = -1, oscFbBank = -1, oscFbSub = -2;   // what the OSC remote was last sent
     VolumePopup volPopup;   // volume shown in the screen corner after a volume key, Mute or Dim
     void showVolumePopup() {
         const auto& st = mx.state(); const auto v = wm::mixer::monitorBuses(st);

@@ -1,6 +1,6 @@
 // OSC remote control, after RME's "OSC table TotalMix" (OscTableTotalMix_121020.xls, for TotalMix FX 0.98beta4) and the Digiface USB
 // User's Guide 19.7.3 and 22.7. Pure C++: an OSC 1.0 packet parser and the command handler; the app owns the UDP socket.
-// WhiskerMix only receives; it sends nothing back (no labels, meters or fader feedback on the remote).
+// What WhiskerMix sends back (feedback) is in OscFeedback.h.
 // Handled (address -> what it does):
 //   /setSubmix v            output channel v (0-based, single channels) becomes the current submix
 //   /setBankStart v         channel v (0-based, single channels) starts the bank of the current row
@@ -27,7 +27,7 @@
 
 namespace wm::mixer {
 
-struct OscMessage { std::string address; std::vector<float> args; };
+struct OscMessage { std::string address; std::vector<float> args; std::vector<std::string> strings; };   // string arguments go to strings
 
 namespace oscdetail {
 inline bool readString(const uint8_t* d, size_t n, size_t& p, std::string& out) {
@@ -58,7 +58,7 @@ inline void parse(const uint8_t* d, size_t n, std::vector<OscMessage>& out, int 
             if (t == 'f') { float f; std::memcpy(&f, &u, 4); m.args.push_back(f); } else m.args.push_back(float(int32_t(u)));
         } else if (t == 'T') m.args.push_back(1.0f);
         else if (t == 'F' || t == 'N') m.args.push_back(0.0f);
-        else if (t == 's') { std::string s; if (!readString(d, n, p, s)) return; }
+        else if (t == 's') { std::string s; if (!readString(d, n, p, s)) return; m.strings.push_back(std::move(s)); }
         else return;   // other types are not used by the TotalMix commands
     }
     out.push_back(std::move(m));
