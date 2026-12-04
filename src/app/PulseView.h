@@ -103,8 +103,9 @@ public:
         linkPairs.setButtonText("Link pairs"); linkPairs.setTooltip("Inputs and outputs 1/2, 3/4, ... move together"); addAndMakeVisible(linkPairs);
         allPlus20.setButtonText("All +20"); allPlus20.setTooltip("Set every input to +20 dBu (gain 0 dB, the most headroom)"); addAndMakeVisible(allPlus20);
         allPlus20.onClick = [this] {
+            juce::Component::SafePointer<PulseView> safe(this);   // made here, not in the inner capture: MSVC rejects `this` there
             juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::QuestionIcon).withTitle("All inputs to +20 dBu").withMessage("This sets the gain of all 16 inputs to 0 dB on the Pulse.").withButton("Set").withButton("Cancel").withAssociatedComponent(this),
-                [safe = juce::Component::SafePointer<PulseView>(this)](int r) { if (!safe || r != 1) return; for (auto& g : safe->inGain) g.setValue(0, juce::sendNotificationSync); });
+                [safe](int r) { if (!safe || r != 1) return; for (auto& g : safe->inGain) g.setValue(0, juce::sendNotificationSync); });
         };
 
         // presets
