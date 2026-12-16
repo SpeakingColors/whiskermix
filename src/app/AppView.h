@@ -1,6 +1,7 @@
 // Top-level view: toolbar (undo, redo, snapshots, save, load) + tabs (Mixer, EQ/Comp, Routing).
 // Undo is automatic: when the state changes and no mouse drag is in progress, the previous state is pushed.
 #pragma once
+#include "CatHead.h"
 #include <algorithm>
 #include <fstream>
 #include <sstream>
@@ -231,11 +232,7 @@ public:
         g.fillAll(col::bg);
         // cat head logo + title
         auto lg = juce::Rectangle<float>(10, 4, 30, 28);
-        juce::Path head; head.addEllipse(lg.getX() + 3, lg.getY() + 6, 24, 20);
-        head.addTriangle(lg.getX() + 3, lg.getY() + 12, lg.getX() + 5, lg.getY() + 1, lg.getX() + 13, lg.getY() + 8);
-        head.addTriangle(lg.getX() + 27, lg.getY() + 12, lg.getX() + 25, lg.getY() + 1, lg.getX() + 17, lg.getY() + 8);
-        g.setColour(col::teal); g.strokePath(head, juce::PathStrokeType(2.0f));
-        g.fillEllipse(lg.getX() + 10, lg.getY() + 14, 3, 3); g.fillEllipse(lg.getX() + 17, lg.getY() + 14, 3, 3);
+        wmlogo::draw(g, lg);
         g.setColour(col::text); g.setFont(17.0f); g.drawText("WHISKERMIX", 48, 4, 130, 28, juce::Justification::centredLeft);
     }
     void resized() override {

@@ -3,6 +3,7 @@
 // window scales with the aspect kept; a click on a wood cheek or the 100% button returns to 100%.
 // Numbers come from the mockup page measured in a browser (tools/mockup_measure.py).
 #pragma once
+#include "CatHead.h"
 #include "BinaryData.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "AppView.h"
@@ -56,12 +57,8 @@ public:
         // everything below is drawn in design pixels (the frame is scaled by the window)
         g.setColour(body); g.fillRect(kCheek, 0, kW - 2 * kCheek, kH);
         wood(g, 0, true); wood(g, kW - kCheek, false);
-        // logo
-        juce::Path head; auto P = [](float x, float y) { return juce::Point<float>(54.0f + x * 38.0f / 40.0f, 24.0f + y * 28.0f / 30.0f); };
-        head.startNewSubPath(P(5, 26)); for (auto pt : {P(5, 10), P(10, 4), P(14, 10), P(26, 10), P(30, 4), P(35, 10), P(35, 26)}) head.lineTo(pt);
-        g.setColour(aqua); g.strokePath(head, juce::PathStrokeType(2.6f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
-        juce::Path wh; for (auto seg : {std::array<juce::Point<float>, 2>{P(2, 16), P(14, 18)}, {P(2, 21), P(14, 20)}, {P(38, 16), P(26, 18)}, {P(38, 21), P(26, 20)}}) { wh.startNewSubPath(seg[0]); wh.lineTo(seg[1]); }
-        g.setColour(orange); g.strokePath(wh, juce::PathStrokeType(2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
+        // logo: the Studio 87 cat head
+        wmlogo::draw(g, {55.0f, 21.0f, 36.0f, 34.0f}, juce::Colour(0xff0e0d0c), juce::Colour(0xfff4efe6), 22.0f);
         // title
         g.setColour(ink); { juce::Font f(19.0f, juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.drawText("WHISKERMIX", 102, 22, 160, 21, juce::Justification::centredLeft, false); }
         g.setColour(mute); g.setFont(10.0f); g.drawText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 43, 160, 11, juce::Justification::centredLeft, false);
