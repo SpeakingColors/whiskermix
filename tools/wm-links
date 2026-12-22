@@ -6,9 +6,9 @@
 #        wm-links list      show the device names you can use in rules
 # A rule is one line:  SOURCE -> DESTINATION
 #   node:TEXT     a device or app whose PipeWire name contains TEXT (see wm-links list)
-#   strip:NAME    a WhiskerMix channel strip (input side)        bus:NAME   a WhiskerMix output (source side)
+#   strip:NAME    a WhiskerMix channel strip (input side; IN ADAT 1/2 = hardware input, PB ADAT 1/2 = playback)        bus:NAME   a WhiskerMix output (source side)
 # Examples:  node:whiskermix-chat -> strip:DISCORD      bus:STREAM -> node:whiskermix-stream
-#            bus:PH -> node:bluez_output                node:bluez_input -> strip:ART VC
+#            bus:PH -> node:bluez_output                node:bluez_input -> strip:IN ADAT 16
 # Port names are read from pw-link; nothing is guessed, and names are never run as shell text.
 set -u
 conf="${WM_LINKS_CONF:-${XDG_CONFIG_HOME:-$HOME/.config}/whiskermix/links.conf}"
@@ -22,7 +22,10 @@ port_for() {
   case "$kind" in
     strip) [ "$2" = in ] || return 1
            if [ "$3" = L ]; then want="whiskermix:$name"; else want="whiskermix:$name R"; fi
-           grep -Fx -- "$want" "$4" | head -n 1 ;;
+           hit=$(grep -Fx -- "$want" "$4" | head -n 1)
+           # rules written before 0.6 say COMPUTER; that strip is the first playback pair
+           if [ -z "$hit" ] && [ "$name" = COMPUTER ]; then port_for "strip:PB ADAT 1/2" "$2" "$3" "$4"; return; fi
+           [ -n "$hit" ] && printf '%s\n' "$hit" ;;
     bus)   [ "$2" = out ] || return 1
            grep -Fx -- "whiskermix:$name $3" "$4" | head -n 1 ;;
     node)  # first matching node (not WhiskerMix itself); channel by the port's ending, a mono port serves both sides
@@ -67,14 +70,14 @@ case "$cmd" in
     cat > "$conf" <<'R'
 # WhiskerMix link rules. One rule per line: SOURCE -> DESTINATION. Lines starting with # are notes.
 # What plays into the mixer:
-node:whiskermix-computer -> strip:COMPUTER
+node:whiskermix-computer -> strip:PB ADAT 1/2
 node:whiskermix-chat -> strip:DISCORD
 # What other apps can record from the mixer:
 bus:STREAM -> node:whiskermix-stream
 bus:CHAT MIC -> node:whiskermix-mic
 # Bluetooth (remove the # and adjust; see "wm-links list" for the names when the device is connected):
 # bus:PH -> node:bluez_output
-# node:bluez_input -> strip:ART VC
+# node:bluez_input -> strip:IN ADAT 16
 R
     echo "wrote $conf" ;;
   apply) need; apply 0 ;;

@@ -12,8 +12,8 @@
 //    rule gives 16 faders per MIDI channel (channel 1 = faders 1-16, channel 2 = 17-32, ...); its own example "B1 6A 0 = input 5"
 //    does not fit that rule. WhiskerMix follows the rule;
 //  - Speaker B steps to the next monitor (A, B, C, ...); Master Mute / Solo work like the master buttons (off, then the same ones on again);
-//  - Cue Main Out / Phones 1 / Phones 2 (notes 62-64) are not supported yet and are ignored.
-// Mackie Control and OSC are not supported. WhiskerMix sends no MIDI back, so no MIDI loop can form.
+//  - Cue Main Out / Phones 1-4 (notes 62-66) switch the cue on, the same note again switches it off.
+// Mackie Control surfaces: Mackie.h. OSC: RemoteOsc.h.
 #pragma once
 #include <algorithm>
 #include <cstdint>
@@ -107,7 +107,12 @@ inline RemoteResult handleRemoteMidi(State& st, RoutingMatrix& rt, int submixBus
             case 45: { bool all = !st.channels.empty(); for (auto& c : st.channels) all = all && c.trim; for (auto& c : st.channels) c.trim = !all; r.changed = true; return r; }
             case 44: { MasterMemory tmp; r.changed = toggleMasterMute(st, mem ? *mem : tmp); return r; }
             case 43: { MasterMemory tmp; r.changed = toggleMasterSolo(st, mem ? *mem : tmp); return r; }
-            case 62: case 63: case 64: r.ignored = true; return r;
+            case 62: case 63: case 64: case 65: case 66: {   // Cue Main Out, Cue Phones 1-4: on, and off again
+                int b = -1;
+                if (d1 == 62) b = crMainIndex(st); else for (size_t i = 0; i < st.buses.size(); ++i) if (st.buses[i].controlRoom && st.buses[i].crRole == d1 - 60) b = int(i);
+                if (b < 0) return r;
+                st.fn.cueBus = st.fn.cueBus == b ? -1 : b; r.changed = true; return r;
+            }
             default: if (d1 >= 54 && d1 <= 61) r.snapshot = d1 - 54; return r;
         }
     }

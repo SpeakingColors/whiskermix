@@ -4,6 +4,7 @@
 #include "../src/mixer/StateJson.h"
 #include "../src/mixer/Settings.h"
 using namespace wm::mixer;
+#define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); return 1; } } while (0)
 int main() {
     MidiHub h;
     assert(h.rescan({"drumlogue MIDI 1", "MODX M6"}) == 2);
@@ -40,5 +41,8 @@ int main() {
     Settings a; a.tooltips = false; a.peakHoldSec = 99; a.autosave = false;
     a.setOpt("theme", 2); a.setOpt("clip", 3);
     Settings b2; assert(b2.fromJson(a.toJson()) && b2.getOpt("theme", 0) == 2 && b2.getOpt("clip", 0) == 3 && b2.getOpt("none", 7) == 7 && !b2.tooltips && !b2.autosave && b2.peakHoldSec == 10.0f && b2.doubleClickReset);
+    {   // clock: one sender, everyone set to receive gets it, never the sender itself
+        MidiHub c; c.rescan({"Drum", "Synth", "Pad"}); CHECK(c.clockTargets("Drum").empty()); c.devices()[0].clock = 1; auto t = c.clockTargets("Drum"); CHECK(t.size() == 2 && t[0] == "Synth" && t[1] == "Pad" && c.clockTargets("Synth").empty());
+        c.devices()[2].clock = 2; CHECK(c.clockTargets("Drum").size() == 1); c.devices()[1].outPort = "Drum"; CHECK(c.clockTargets("Drum").empty() && MidiHub::isClockMessage(0xF8) && !MidiHub::isClockMessage(0x90)); }
     std::puts("hub_test ok");
 }

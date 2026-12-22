@@ -69,7 +69,8 @@ struct Bus {
     bool subOn = true;          // Sub button: off = no crossover, this output plays the full range again
     float subHz = 80.0f, subDb = 0.0f;
     // Bus effects (use a dedicated bus as an FX return): reverb/shimmer reverb and shimmer delay.
-    bool reverbOn = false, delayOn = false;
+    bool reverbOn = false, delayOn = false, chorusOn = false;
+    wm::engine::StereoChorusParams chorus;
     wm::engine::ReverbSettings reverb;
     wm::engine::ShimmerDelayParams delay;
 };

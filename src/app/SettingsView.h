@@ -6,6 +6,7 @@
 #include "../mixer/MixerModel.h"
 #include "../mixer/RoutingMatrix.h"
 #include "../mixer/Settings.h"
+#include "../mixer/Layout.h"
 #include "MixerView.h"
 #include "MockKit.h"
 
@@ -29,15 +30,16 @@ public:
             row->name.setTooltip("Name");
             row->name.onTextChange = [this, c, r = row.get()] { if (mode == 2) mx.state().buses[size_t(c)].name = r->name.getText().toStdString(); else mx.rename(c, r->name.getText().toStdString()); if (onChanged) onChanged(); };
             for (auto& e : emojiList()) row->emoji.addItem(e.empty() ? juce::String("(none)") : juce::String(juce::CharPointer_UTF8(e.c_str())), row->emoji.getNumItems() + 1);
-            row->emoji.onChange = [this, c, r = row.get()] { mx.state().channels[size_t(c)].emoji = emojiList()[size_t(r->emoji.getSelectedId() - 1)]; if (onChanged) onChanged(); };
+            row->emoji.onChange = [this, c, r = row.get()] { (mode == 2 ? mx.state().buses[size_t(c)].emoji : mx.state().channels[size_t(c)].emoji) = emojiList()[size_t(r->emoji.getSelectedId() - 1)]; if (onChanged) onChanged(); };
             for (int k = 0; k < 9; ++k) row->colour.addItem(stripColourName(k), k + 1);
-            row->colour.onChange = [this, c, r = row.get()] { mx.state().channels[size_t(c)].colour = r->colour.getSelectedId() - 1; if (onChanged) onChanged(); repaint(); };
+            row->colour.onChange = [this, c, r = row.get()] { (mode == 2 ? mx.state().buses[size_t(c)].colour : mx.state().channels[size_t(c)].colour) = r->colour.getSelectedId() - 1; if (onChanged) onChanged(); repaint(); };
             row->stereo.setTooltip("Stereo pair (two hardware channels, one strip)");
-            row->stereo.onClick = [this, c, r = row.get()] { mx.state().channels[size_t(c)].stereoLinked = r->stereo.getToggleState(); if (onChanged) onChanged(); };
+            row->stereo.onClick = [this, c, r = row.get()] { (mode == 2 ? mx.state().buses[size_t(c)].stereo : mx.state().channels[size_t(c)].stereoLinked) = r->stereo.getToggleState(); if (onChanged) onChanged(); };
             row->hide.setTooltip("Hide this channel strip in the mixer");
-            row->hide.onClick = [this, c, r = row.get()] { mx.state().channels[size_t(c)].hidden = r->hide.getToggleState(); if (onChanged) onChanged(); };
+            row->hide.onClick = [this, c, r = row.get()] { (mode == 2 ? mx.state().buses[size_t(c)].hidden : mx.state().channels[size_t(c)].hidden) = r->hide.getToggleState(); if (onChanged) onChanged(); };
             addAndMakeVisible(row->name);
-            if (mode != 2) for (auto* x : std::initializer_list<juce::Component*>{&row->emoji, &row->colour, &row->stereo, &row->hide}) addAndMakeVisible(x);
+            row->hide.setEnabled(mode != 2 || c != wm::mixer::crMainIndex(mx.state()));
+            for (auto* x : std::initializer_list<juce::Component*>{&row->emoji, &row->colour, &row->stereo, &row->hide}) addAndMakeVisible(x);
             rows.push_back(std::move(row));
         }
         refresh(); setSize(getWidth(), neededHeight()); resized();
@@ -45,7 +47,7 @@ public:
     void refresh() {
         for (size_t i = 0; i < rows.size() && i < idx.size(); ++i) {
             auto& r = *rows[i]; const int c = idx[i];
-            if (mode == 2) { r.name.setText(mx.state().buses[size_t(c)].name, false); continue; }
+            if (mode == 2) { auto& b = mx.state().buses[size_t(c)]; r.name.setText(b.name, false); r.emoji.setSelectedId(emojiIndex(b.emoji) + 1, juce::dontSendNotification); r.colour.setSelectedId(b.colour + 1, juce::dontSendNotification); r.stereo.setToggleState(b.stereo, juce::dontSendNotification); r.hide.setToggleState(b.hidden, juce::dontSendNotification); continue; }
             auto& ch = mx.state().channels[size_t(c)];
             r.name.setText(ch.name, false); r.emoji.setSelectedId(emojiIndex(ch.emoji) + 1, juce::dontSendNotification);
             r.colour.setSelectedId(ch.colour + 1, juce::dontSendNotification);
@@ -56,14 +58,14 @@ public:
     }
     void hideUnused() {
         for (int c : idx) {
-            if (mode == 2) continue;
+            if (mode == 2) { if (c != wm::mixer::crMainIndex(mx.state())) mx.state().buses[size_t(c)].hidden = !outputUsed(c); continue; }
             bool used = false; for (int b = 0; b < rt.outputs(); ++b) used = used || rt.routed(c, b);
             mx.state().channels[size_t(c)].hidden = !used;
         }
         refresh(); if (onChanged) onChanged();
     }
     void resetNames() {
-        for (int c : idx) { if (mode == 2) continue; auto& ch = mx.state().channels[size_t(c)]; ch.name = "In " + std::to_string(c + 1); ch.emoji.clear(); ch.colour = 0; }
+        for (int c : idx) { if (mode == 2) { auto& b = mx.state().buses[size_t(c)]; if (b.hwFirst >= 0) b.name = wm::mixer::ioName(b.hwFirst, b.stereo); b.emoji.clear(); b.colour = 0; continue; } auto& ch = mx.state().channels[size_t(c)]; ch.name = ch.hwFirst >= 0 ? wm::mixer::ioName(ch.hwFirst, ch.stereoLinked) : "In " + std::to_string(c + 1); ch.emoji.clear(); ch.colour = 0; }
         refresh(); if (onChanged) onChanged();
     }
     juce::String label(int c) const {
@@ -79,12 +81,12 @@ public:
         g.setColour(mute); g.setFont(juce::Font(9.5f));
         auto head = [&](const char* t, int x) { g.drawText(t, x, 0, 100, headH, juce::Justification::centredLeft, false); };
         head("Channel", cX[0]); head("Name", cX[1]);
-        if (mode != 2) { head("Icon", cX[2]); head("Colour", cX[3]); head("Stereo", cX[4]); head("Hide in mixer", cX[5]); head("In use", cX[6]); }
+        { head("Icon", cX[2]); head("Colour", cX[3]); head("Stereo", cX[4]); head("Hide in mixer", cX[5]); head("In use", cX[6]); }
         for (size_t i = 0; i < rows.size() && i < idx.size(); ++i) {
             int y = headH + int(i) * rowH, c = idx[i];
             if (i % 2 == 0) { g.setColour(juce::Colour(0xff3a3d45)); g.fillRect(0, y, getWidth(), rowH); }
             g.setColour(ink); g.setFont(juce::Font(10.5f)); g.drawText(label(c), cX[0], y, 70, rowH, juce::Justification::centredLeft, false);
-            if (mode == 2) continue;
+            if (mode == 2) { g.setColour(outputUsed(c) ? aqua : juce::Colour(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6); g.setColour(stripColour(mx.state().buses[size_t(c)].colour)); g.fillEllipse(float(cX[3]) - 14, float(y + rowH / 2 - 5), 10, 10); continue; }
             bool used = false; for (int b = 0; b < rt.outputs(); ++b) used = used || (c < rt.inputs() && rt.routed(c, b));
             g.setColour(used ? aqua : juce::Colour(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6);
             g.setColour(stripColour(mx.state().channels[size_t(c)].colour)); g.fillEllipse(float(cX[3]) - 14, float(y + rowH / 2 - 5), 10, 10);
@@ -99,6 +101,8 @@ public:
             r.stereo.setBounds(cX[4] + 4, y + 2, 22, rowH - 4); r.hide.setBounds(cX[5] + 4, y + 2, 22, rowH - 4);
         }
     }
+    // An output is in use when something plays into its mix, or when it is a control room output or a subwoofer.
+    bool outputUsed(int b) const { const auto& st = mx.state(); if (st.buses[size_t(b)].controlRoom || st.buses[size_t(b)].followOf >= 0) return true; for (auto& o : st.buses) if (o.subBus == b) return true; for (int c = 0; c < rt.inputs(); ++c) if (b < rt.outputs() && rt.routed(c, b)) return true; return false; }
     int neededHeight() const { return headH + int(rows.size()) * rowH + 6; }
 private:
     struct Row { juce::TextEditor name; juce::ComboBox emoji, colour; juce::ToggleButton stereo, hide; };
@@ -118,7 +122,7 @@ public:
     std::function<void()> onChanged;           // channel layout changed
     std::function<void()> onSettingsChanged;   // preferences changed
     std::function<juce::String()> audioStatus;       // what the audio device really opened (set by the app)
-    std::function<juce::String()> loopStatus;
+    std::function<juce::String()> loopStatus, hwStatus;   // hwStatus: what the Digiface link says
     std::function<juce::String()> clockStatus;   // result of the last clock change (Devices card)
     std::function<juce::StringArray()> loopList;     // outputs whose sound can be captured as computer audio (Windows)
     std::function<juce::StringArray()> deviceList;   // audio interfaces the build can open (set by the app)
@@ -183,7 +187,7 @@ private:
         }
         void paint(juce::Graphics& g) override {
             g.setColour(juce::Colour(0xffeceae4)); g.setFont(juce::Font(11.0f)); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
-            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : s.hint;
+            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : s.hint;
             if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? juce::Colour(0xffffd100) : juce::Colour(0xffb9b6ae)); g.setFont(juce::Font(10.0f)); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
         }
         void resized() override {
@@ -270,22 +274,26 @@ private:
             T("RMS +3 dB", "rms3", true, "Shifts the RMS meters by +3 dB, so a full scale sine reads 0 dBFS on both peak and RMS"),
             real(T("Compressor/Expander meters", "gr", true, "Shows the compressor gain reduction under a strip when its compressor is on"), [&st] { return st.showGrOnStrips ? 1.0f : 0.0f; }, [&st](float v) { st.showGrOnStrips = v > 0.5f; })});
         addCard("Mixer views", {T("Center balance/pan when changing mono/stereo", "centerPan", true, "Splitting a stereo strip or joining two mono strips sets pan / balance to the centre"),
+            T("2-row inputs", "rowsIn", false, "The hardware input strips wrap onto a second line instead of scrolling (not together with 2 ROW)"),
             T("Highlight submix frame", "hiSubmix", true, "Orange frame around the output whose mix the faders show (SUBMIX mode)")});
         addCard("Operation", {real(T("Disable double-click fader actions", "noDbl", false, "Double-click on a fader or knob does not reset it"), [&st] { return st.doubleClickReset ? 0.0f : 1.0f; }, [&st](float v) { st.doubleClickReset = v < 0.5f; }),
+            T("Lock the mixer", "lockUi", false, "Faders, knobs and buttons of the strips cannot be moved by accident. The control room, snapshots and remotes still work"),
             T("Disable mouse wheel operation", "noWheel", false, "The mouse wheel does not move faders and knobs (scrolling the page still works)"),
             real(T("Save changes regularly (within 1 min)", "auto", true, "Writes autosave.wmix in the app data folder"), [&st] { return st.autosave ? 1.0f : 0.0f; }, [&st](float v) { st.autosave = v > 0.5f; }),
             real(T("Info bubbles on hover", "tips", true, "Show a short explanation when the mouse rests on a control"), [&st] { return st.tooltips ? 1.0f : 0.0f; }, [&st](float v) { st.tooltips = v > 0.5f; })});
-        addCard("Snapshots and workspaces", {T("Load groups with snapshot", "snapGroups", false, "Off (as in TotalMix): recalling a snapshot keeps the current groups. On: the snapshot's groups are loaded too"),
+        addCard("Snapshots and workspaces", {T("Snapshots keep the monitor volumes", "snapKeepMain", false, "Recalling a snapshot does not change how loud the monitors (Main out A, B, C, ...) are"),
+            T("Load groups with snapshot", "snapGroups", false, "Off (as in TotalMix): recalling a snapshot keeps the current groups. On: the snapshot's groups are loaded too"),
             real(T("Open the autosave at start", "onstart", true, "Come back to where you left off"), [&st] { return st.loadAutosaveOnStart ? 1.0f : 0.0f; }, [&st](float v) { st.loadAutosaveOnStart = v > 0.5f; })});
-        OptSpec hw{OptSpec::Note, "Hardware mixer control", "hwNote"}; hw.hint = juce::String(juce::CharPointer_UTF8("needs capture \xC2\xB7 software mix active"));
+        OptSpec hw{OptSpec::Note, "Hardware mixer control", "hwNote"}; hw.hint = "";
         OptSpec dv{OptSpec::Note, "Opened", "devStatus"};
         addCard("Devices", {D("Interface", "iface", 0, {"System default"}, "Pick the audio interface WhiskerMix opens (inputs included)"), dv, D("Computer audio from", "loopSrc", 0, {"Windows default output"}, "Windows: captures what is played to this output and feeds the COMPUTER strip. Choose an output WhiskerMix does not play to"), OptSpec{OptSpec::Note, "Capture", "loopStatus"}, S("Sample rate", "rate", 1, {"44.1", "48", "88.2", "96", "176.4", "192"}, "ADAT channels per direction: 32 at 44.1/48, 16 at 88.2/96, 8 at 176.4/192 (Digiface USB, ADAT)"), S("Clock master", "clkMaster", 0, {"Digiface USB", "Pulse 16"}, "Only one unit may lead. Changing this sets the Digiface clock source (Linux, through the kernel driver's Sync Source control) and, when the Pulse is connected on its page, the Pulse clock source and rate"), S("Pulse on Digiface input", "clkPort", 0, {"1", "2", "3", "4"}, "Which optical input of the Digiface the Pulse is plugged into; the Digiface follows this input when the Pulse leads"), OptSpec{OptSpec::Note, "Clock", "clkStatus"}, S("Buffer (samples)", "buf", 5, {"32", "64", "128", "256", "512", "1024", "2048"}, "Same list as the RME driver: 32 to 2048 samples"), hw});
-        OptSpec midi = T("MIDI control", "rcMidi", false, "TotalMix-style MIDI control: CC 7 on channel 1 = main volume, notes on channel 1 = Dim 93, Mono 42, Talkback 94, Recall 95, Speaker B 50, snapshots 54 to 61, and CC 102 to 117 for the faders. Pick the input port in the gear menu, MIDI control input. WhiskerMix sends no MIDI back");
-        midi.hint = "port: gear menu";
+        OptSpec midi = T("MIDI control", "rcMidi", false, "TotalMix-style MIDI control for up to four remotes: CC 7 on channel 1 = main volume, notes on channel 1 = Dim 93, Mono 42, Talkback 94, Recall 95, Speaker B 50, cue 62 to 66, snapshots 54 to 61, and CC 102 to 117 for the faders. Pick the ports in the gear menu, MIDI remote 1 to 4");
+        midi.hint = "ports: gear menu";
         OptSpec osc = T("OSC", "rcOsc", false, "Receive OSC on the port below (RME's TotalMix OSC table: /1/volume1-8, /1/mute/1/n, /1/mainDim, /setSubmix and more; see the manual). Any device on your network that reaches the port can control the mixer while this is on");
-        OptSpec mk{OptSpec::Note, "Mackie Control", "rcMackieNote"}; mk.hint = "not available yet";
+        OptSpec mk = T("Mackie Control", "rcMackie", true, "The MIDI remotes are Mackie Control surfaces (or a unit in Mackie mode): eight faders, pan, mute, solo, select, bank buttons, master fader. Pick an output port too, so the lights, motor faders and display follow the mixer");
+        OptSpec ld = T("Mackie display: names and values", "rcLcd", true, "Channel names and fader values on the unit's display. Off: only which strip the eight faders start at");
         OptSpec fk = T("F-keys A / B / C speakers", "rcFkeys", true, "F10, F11 and F12 select monitor A, B and C while the WhiskerMix window has the focus (on the MX Keys: Fn + F10 ...)"); fk.hint = "F10 F11 F12";
-        addCard("Remote control", {midi, mk, osc, L("OSC port in", "oscPort", 7001, 1024, 65535, 1, "", "UDP port WhiskerMix listens on. Set the remote's outgoing port to this (TotalMix typical: 7001 or 8000)"),
+        addCard("Remote control", {midi, mk, ld, osc, L("OSC port in", "oscPort", 7001, 1024, 65535, 1, "", "UDP port WhiskerMix listens on. Set the remote's outgoing port to this (TotalMix typical: 7001 or 8000)"),
             T("OSC feedback", "oscFb", true, "Sends fader positions, dB values, names, mute, solo and the monitor buttons back to the device that last sent OSC, so the remote follows the mixer. Meter levels are not sent"),
             L("OSC port out", "oscPortOut", 9001, 1024, 65535, 1, "", "UDP port on the remote that feedback goes to. Set the remote's incoming port to this (TotalMix typical: 9001 or 9000)"), fk});
         // after totalmix-volume-control (github.com/fgimian/totalmix-volume-control): same step limits (up to 6 dB in 0.5 steps, fine up to 3 dB in 0.25 steps)

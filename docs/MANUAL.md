@@ -4,8 +4,9 @@ WhiskerMix is a mixer and studio hub by Studio 87 for an RME Digiface USB with a
 
 ## How the mixer works
 The mixer is a blend of two things:
-- **Hardware control**: the faders, pan, phase, stereo link, M/S, main volume, dim and speaker B are written to the Digiface's own mixer over USB (the same messages the vendor mixer sends). Audio stays in the interface, no added latency.
-- **Audio on the computer**: everything the hardware does not take over USB (mute, solo, width, EQ, compressor, reverb, delay, pitch shift) runs in WhiskerMix through PipeWire or JACK on Linux, and through the system audio or ASIO on Windows and macOS. Your DAW sees the same device names.
+- **Hardware mixer**: every input and playback of the Digiface to every output of it is mixed inside the interface, with no added latency: faders, sends, pan, width, M/S, phase, mute, solo, talkback, cue, mono, volumes, dim, monitor A / B / C. The levels come from the Digiface's own meters.
+- **Audio on the computer**: strips and outputs without a Digiface channel (DISCORD, STREAM, CHAT MIC, HDMI) and all effects (EQ, dynamics, room EQ, reverb, delay, subwoofer crossover, limiter) run in WhiskerMix through PipeWire on Linux and the system audio on Windows and macOS. **Effects only change sound that passes through the computer**, not what the Digiface mixes by itself (it has no effects chip).
+- Do not send a WhiskerMix output such as Main back into the playback pair with the same number on a Digiface: the interface would apply that fader and volume a second time. Use a free pair.
 If no Digiface is found the app runs in dry run: every control works, the same messages are prepared, nothing is sent. The toolbar shows which mode you are in.
 
 ## Install
@@ -30,13 +31,23 @@ See INSTALL.txt in your system's folder. Linux needs PipeWire and libusb; the in
 - **Groups** (sidebar, Groups): Shift-click faders to put them in the temporary fader group (yellow outline); they move together by the same number of dB. Groups, Clear the temporary fader group empties it. Four stored groups each for faders, mutes and solos: store takes what is set now (the temporary group, the channels muted now, the channels soloed now); switching a group on gangs its faders, or mutes / solos its members, and off releases them. Groups are saved with the mix. Unlike TotalMix, a mute group mutes the channel on every output, not only in the current submix.
 - **Routing mode SUBMIX** (View options, the default, as in TotalMix): click an output's name to make it the current mix; it gets an orange outline. The input and playback faders then set how much of each channel goes to that output, and a fader at the bottom removes the route. Solo only acts on the current mix. Right-click an output for: use as current mix, copy to, mirror to (copy plus volume and mute), clear. With **TRIM** on, the faders move the channel level for every output instead.
 - **Routing mode FREE**: the faders are plain channel faders for every output; per-output levels are set on the Routing page. Solo acts on every output.
-- On the Digiface, the hardware Main mix gets the channel fader plus the send to Main. The Digiface's other hardware mixes (phones, cue) are not decoded yet, so those mixes run on the computer.
+- On the Digiface every output has its own hardware mix. Monitors B, C, D, E play the Main mix, as TotalMix's Speaker B does; right-click one, Own mix, to give it its own.
+- **Narrow strips**: the small arrow at the bottom right of a strip; the arrow on the narrow strip opens it again. Right-click a strip for the whole row.
+- **Right-click an input or playback**: copy, paste or clear its sends, narrow, hide, colour, icon.
+- **Right-click an output**: Talkback reaches this output, No Trim (channel faders do not change this mix), Room EQ, Subwoofer output, colour, icon, narrow, hide.
+- **2 ROW** (View options): inputs and playbacks side by side. **2-row inputs** (Settings, Mixer views): the inputs wrap onto a second line.
+- **Layout presets** (sidebar): six stored layouts (hidden and narrow strips, closed rows, 2 ROW), all strips, and the Sub view that shows only the strips of the current mix.
+- **Snapshots** hold the whole mix, routing included, and are kept on disk. Click recalls, right-click overwrites, renames or deletes. Settings: Snapshots keep the monitor volumes. Snapshots made before 0.6 have no routing in them: store them again once.
+- **Lock the mixer** (gear menu): strips cannot be moved by accident; the control room, snapshots and remotes still work.
+- **Subwoofer** (right-click a monitor): choose the output that feeds the sub, the crossover (40 to 150 Hz, 24 dB per octave) and the level. The sub follows that monitor's volume, dim and mute. Runs on the computer.
+- **Vector scope**: the small button in the corner of the loudness panel. Upright line = mono, wide cloud = wide stereo, flat line = out of phase.
+- **DAW mode** (gear menu, Operational mode): every playback goes to the output with the same number at 0 dB and the inputs are not mixed. Your mix is kept and comes back in Full mode.
 
 ### Routing
-Inputs and playbacks on the rows, outputs on the columns. Tap a square to route, drag up or down for the level, double-click resets, wheel steps by 1 dB. The Cables view lists the active routes.
+Inputs and playbacks on the rows, outputs on the columns. Tap a square to route, drag up or down for the level. Right-click a square to mute that route or invert its phase (M and the phase sign show it). Right-click a name for its whole row (copy, paste, clear) or column (copy to, clear, every playback at 0 dB). A pale square means that monitor plays the Main mix; editing it gives the monitor its own mix. The Cables view shows the active routes.
 
 ### MIDI hub
-Every MIDI device in one place: name, colour, icon, channel, in and out port, clock, filters (PC, CC, transport, SysEx). Snapshots recall a whole MIDI setup. The live log shows the last 10 minutes; filters narrow it. The debug report is anonymised and nothing is sent anywhere by itself.
+Every MIDI device in one place: name, colour, icon, channel, in and out port, clock, filters (PC, CC, transport, SysEx). Snapshots recall a whole MIDI setup. **Clock:** set the clock master to Send; its clock, start and stop go to every device set to Receive. The live log shows the last 10 minutes; filters narrow it. The debug report is anonymised and nothing is sent anywhere by itself.
 
 ### Pulse 16
 Controls a Ferrofish Pulse 16 over DIN MIDI (SysEx) through any class compliant MIDI interface; RemoteFish is not needed and must be closed because it holds the port.
@@ -50,7 +61,9 @@ Controls a Ferrofish Pulse 16 over DIN MIDI (SysEx) through any class compliant 
 Brightness and key click are not reported by the unit, so the page only shows what you set. Signal lights are experimental.
 
 ### FX
-Per channel, click the FX button on the strip: the FX panel opens beside the channel. Twelve FX: EQ (low cut, low, mid, high), Dynamics (compressor with gain reduction meter), Reverb, Echo, Chorus, Phaser, Flanger, M/S (on a linked pair), MB Comp (3 bands), Limiter, Purr Trio (Drive, Transistor, Fuzz) and Opto (LA-2A style). Each has its own On/Off, four knobs and IN/OUT meters; lit buttons in the chain row are on. Off means bypassed: the FX is not run, the sound passes untouched and its meters go idle. Channel settings (wrench) start closed. FX bus: reverb, delay and pitch shift with sends from every strip. All of it runs on the computer; the Digiface has no DSP.
+Per channel, click the FX button on the strip: the FX panel opens beside the channel. Fourteen FX: EQ (low cut, low, mid, high), Dynamics (compressor with gain reduction meter), Reverb, Echo, Chorus, Phaser, Flanger, M/S (on a linked pair), MB Comp (3 bands), Limiter, Purr Trio (Drive, Transistor, Fuzz) Opto (LA-2A style), Expander (a gate at high ratio and range) and Auto level (a slow gain rider). Each has its own On/Off, four knobs and IN/OUT meters; lit buttons in the chain row are on. Off means bypassed: the FX is not run, the sound passes untouched and its meters go idle. Channel settings (wrench) start closed. FX bus: reverb, delay and pitch shift with sends from every strip. All of it runs on the computer; the Digiface has no DSP.
+
+The FX page shows the EQ (four bands and low cut, with presets) and the compressor of the selected channel, or the **room EQ** of any output: pick it in the list. Every monitor has its own room EQ, so it follows the A / B / C switch. The top line shows the delay the channel's FX add (only the limiter's lookahead does) and how much of the processor the mixer uses. Reverb, Echo and Chorus sit on the output marked FX return, where every FX SEND knob goes.
 
 ### Settings
 Channel layout (names, icons, colours, stereo, hide), mixer preferences, devices, remote control (Mackie, OSC), UI size reset to 100%, tooltips on or off, autosave. MIDI filters are on by default.
@@ -104,12 +117,12 @@ Design phase. The pieces below were tested with stand-in commands and in the tes
 - **Strips and outputs for them.** The default layout has a DISCORD playback strip and two software outputs, STREAM and CHAT MIC. Nothing is routed to STREAM or CHAT MIC at first: on the Routing page send to each one exactly what should go there.
 - **Loopback for streaming.** Route everything the stream should hear to STREAM (music, your microphone, the DISCORD strip if viewers should hear the call). In OBS or any other app choose "WhiskerMix Stream" as the audio input.
 - **Calls (Discord and others).** In Discord set the input device to "WhiskerMix Mic" and the output device to "WhiskerMix Chat". Route your microphone strip (for example ART VC) to CHAT MIC. The other people arrive on the DISCORD strip, which plays to Main like any strip. Do not route DISCORD to CHAT MIC, or the others hear themselves.
-- **Bluetooth headsets and microphones.** They are ordinary PipeWire devices. Add a rule to `~/.config/whiskermix/links.conf`, for example `bus:PH -> node:bluez_output` (headset hears the PH output) or `node:bluez_input -> strip:ART VC` (headset microphone into a strip); `wm-links list` shows the names while the device is connected. A headset microphone usually switches the headset to its low-quality call mode; that is how Bluetooth works, not something WhiskerMix changes.
+- **Bluetooth headsets and microphones.** They are ordinary PipeWire devices. Add a rule to `~/.config/whiskermix/links.conf`, for example `bus:PH 33/34 -> node:bluez_output` (headset hears the PH output) or `node:bluez_input -> strip:IN ADAT 16` (headset microphone into a strip); `wm-links list` shows the names while the device is connected. A headset microphone usually switches the headset to its low-quality call mode; that is how Bluetooth works, not something WhiskerMix changes.
 - **Links that come back.** `wm-links apply` makes every link in the rules file; the `whiskermix-links` user service (installed with the virtual devices) repeats that every few seconds, so devices that connect later are wired up by themselves. `wm-links init` writes the default rules.
-- **System audio.** Apps play into the mixer when their output device is "WhiskerMix Computer" (it feeds the COMPUTER strip). Games that should stay in 5.1 keep the HDMI device as their output and do not pass through WhiskerMix.
+- **System audio.** Apps play into the mixer when their output device is "WhiskerMix Computer" (it feeds the first playback strip, ADAT 1/2). Games that should stay in 5.1 keep the HDMI device as their output and do not pass through WhiskerMix.
 
 ## MIDI remote control
-Works like TotalMix FX MIDI control (Digiface USB User's Guide, chapter 22.5). Pick the port in the gear menu, **MIDI control input**; that also turns MIDI control on (gear menu, Enable MIDI control). WhiskerMix only listens and sends no MIDI back.
+Works like TotalMix FX MIDI control (Digiface USB User's Guide, chapter 22.5). Pick the ports in the gear menu, **MIDI remote 1 to 4** (input, and output for lights and motors); that also turns MIDI control on.
 
 | Message (MIDI channel) | Does |
 |---|---|
@@ -120,6 +133,7 @@ Works like TotalMix FX MIDI control (Digiface USB User's Guide, chapter 22.5). P
 | Note 95 (ch 1) | Recall |
 | Note 50 (ch 1) | Speaker B: next monitor (A, B, C, ...) |
 | Notes 54 to 61 (ch 1) | Load snapshot 1 to 8 (the snapshot list, in order) |
+| Note 62 / 63 to 66 (ch 1) | Cue Main Out / Cue Phones 1 to 4, again = off |
 | Note 45 (ch 1) | Trim Gains on/off (all channels) |
 | Note 44 / 43 (ch 1) | Master Mute / Master Solo: all off, press again for the same ones on |
 | CC 102 to 117 (ch 1 to 4) | Hardware input faders 1 to 64 (16 per channel) |
@@ -133,8 +147,24 @@ Works like TotalMix FX MIDI control (Digiface USB User's Guide, chapter 22.5). P
 - Fader numbers count the strips of a row in order; a stereo strip takes two numbers.
 - Values: 0 = off, 104 = 0 dB, 127 = +6 dB (from the manual's examples). In between WhiskerMix uses its own curve, linear in dB (1 = -60 dB). TotalMix's exact curve is not documented.
 - The manual's rule (16 faders per MIDI channel) and one of its examples ("B1 6A 0 = input 5") disagree; WhiskerMix follows the rule.
-- Not supported yet: Cue Main Out and Cue Phones (notes 62 to 64, ignored), Mackie Control. OSC has its own section below.
 - Tested with the unit tests only, not with a MIDI controller yet.
+
+### Mackie Control
+On by default for the MIDI remotes (Settings, Remote control). The unit must be in Mackie Control mode. Elements as RME documents them for TotalMix FX:
+
+| Element | Does |
+|---|---|
+| Faders 1 to 8, master | Volume in the current submix, Main Out |
+| V-Pots, press | Pan, centre |
+| MUTE, SOLO, SELECT 1 to 8 | The same on the strip (SOLO on the output row = cue) |
+| REC 1 to 8 | Choose the submix |
+| BANK / arrows left, right; CHANNEL or REWIND / FAST FORWARD | Move the eight faders by 8 or by 1 |
+| ARROW up, down | Row: inputs, playbacks, outputs |
+| STOP, PLAY, RECORD, PAN, FLIP | Dim, Talkback, Recall, Mono, Speaker B |
+| EQ, PLUG-INS, DYN | Master Mute, Master Solo, Trim Gains |
+| F1 to F8, F9 to F12 | Snapshots 1 to 8, Cue Main Out and Phones 1 to 3 |
+
+Lights, motor faders, pan rings, meters and the display follow the mixer when an output port is chosen. Built from the documentation; not tried with a real unit yet.
 
 ## OSC remote control
 Turn it on in the gear menu (Enable OSC control) or Settings, Remote control; Settings also has the UDP port (7001 by default, as in TotalMix). WhiskerMix follows RME's OSC table for TotalMix FX (OscTableTotalMix_121020, from RME's download archive) and sends page 1 back (OSC feedback, on by default): the bank's fader positions with their dB text, names, pan, mute and solo, the submix name, the monitor volume and the monitor buttons. Feedback goes to the device that last sent OSC, on "OSC port out" (9001 by default, as in TotalMix); set that as the remote's incoming port. Meter levels are not sent (RME's table does not describe their scale), nor pages 2 and 3. The dB text follows what TotalMix was seen sending ("-12.1 dB", "-oo" for off); above 0 dB WhiskerMix writes "+3.0 dB", which was not seen from TotalMix. While OSC is on, any device on your network that reaches the port can control the mixer.

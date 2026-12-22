@@ -25,6 +25,7 @@
 #include "RemoteMidiIn.h"
 #include "RemoteOscIn.h"
 #include "../mixer/RemoteMidi.h"
+#include "../mixer/Mackie.h"
 #include "DigifaceAlsa.h"
 #include "../mixer/StateJson.h"
 
@@ -65,6 +66,7 @@ public:
         midi.page.onChanged = [this] { saveHub(); };
         settingsView.onChanged = [this] { mixerView.refreshAll(); routing.repaint(); };
         settingsView.audioStatus = [this] { return audioStatus ? audioStatus() : juce::String(); };
+        settingsView.hwStatus = [this] { const juce::String t = digifaceStatus ? juce::String(digifaceStatus()) : juce::String("not in this build"); return t.contains(": ") ? t.fromFirstOccurrenceOf(": ", false, false) : t; };
         settingsView.loopStatus = [this] { return loopStatus ? loopStatus() : juce::String(); };
         settingsView.loopList = [this] { return loopList ? loopList() : juce::StringArray{"Windows default output"}; };
         settingsView.deviceList = [this] { return deviceList ? deviceList() : juce::StringArray{"Digiface USB"}; };
@@ -72,9 +74,14 @@ public:
         settingsView.clockStatus = [this] { return clockNote; };
         mixerView.onOpenFx = [this] { fxSub = 0; if (openPage) openPage(4); else tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
+        routing.onBeforeEdit = [this] { undo.push(current()); }; routing.onEdited = [this] { eng.sync(); mixerView.refreshValues(); };
         portsIn = int(mx.state().channels.size()); portsBus = int(mx.state().buses.size());   // the audio ports that exist at start
         mixerView.addOutputPair = [this](int hw) { return addOutputPair(hw); };
         mixerView.addSurroundOutput = [this] { return addSurroundOutput(); };
+        mixerView.onStoreSnap = [this] { snapBox.setText("", juce::dontSendNotification); int k = 1; auto has = [this](const juce::String& n) { for (auto& s : mx.snapshotNames()) if (juce::String(s) == n) return true; return false; }; while (has("Mix " + juce::String(k))) ++k; const auto n = "Mix " + juce::String(k); writeSnap(n); refreshSnaps(n); };
+        mixerView.onSnapEdit = [this](int w, const std::string& n, const std::string& to) { editSnap(w, n, to); };
+        mixerView.onPrefs = [this] { savePrefs(); };
+        mixerView.onStructure = [this] { settingsView.rebuild(); routing.repaint(); };
         mixerView.onRecallSnap = [this](const std::string& n) { recallSnap(n); };
         mixerView.onControlRoom = [this] { eng.sync(); };
         mixerView.onBeforeEdit = [this] { undo.push(current()); };
@@ -98,15 +105,19 @@ public:
         btn(loadB, "Load", [this] { load(); });
         undoB.setTooltip("Undo the last change"); redoB.setTooltip("Redo"); addB.setTooltip("Add an input channel"); storeB.setTooltip("Store the whole mixer under the name in the snapshot box"); snapBox.setTooltip("Type a name and press Store; pick a name to recall it");
         recallB.setTooltip("Go back to the snapshot in the box"); saveB.setTooltip("Save the workspace to a .wmix file"); loadB.setTooltip("Open a .wmix workspace file");
-        fxPage.eq.params = fxPage.comp.params = [this] { return &mx.state().channels[size_t(mixerView.selectedChannel)].fx; };
+        fxPage.eq.params = [this] { return &fxShown(); }; fxPage.comp.params = [this] { return &fx(); };
+        fxPage.target.setTooltip("Edit the selected channel, or the room EQ of an output. Each monitor has its own room EQ, so it follows the A / B / C switch. Room EQ works on sound that passes through the computer, not on what the Digiface mixes by itself");
+        fxPage.target.onChange = [this] { fxPage.room = fxPage.target.getSelectedId() - 2; syncFx(); fxPage.resized(); fxPage.repaint(); };
+        fxPage.presets.setTooltip("EQ start points"); fxPage.presets.onClick = [this] { juce::PopupMenu m; int id = 1; for (auto& e : eqPresets()) m.addItem(id++, e.name); m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&fxPage.presets), [this, safe = juce::Component::SafePointer<AppView>(this)](int r) { if (safe && r > 0) { applyEqPreset(fxShown(), eqPresets()[size_t(r - 1)]); fxPage.repaint(); } }); };
         fxPage.comp.grDb = [this] { return eng.gainReductionDb(mixerView.selectedChannel); };
         for (auto* b : {&fxPage.eqOn, &fxPage.compOn}) { b->setClickingTogglesState(true); addAndMakeVisible(b); fxPage.addAndMakeVisible(b); }
         fxPage.eqOn.setButtonText("EQ"); fxPage.compOn.setButtonText("COMP");
-        fxPage.eqOn.onClick = [this] { fx().eqOn = fxPage.eqOn.getToggleState(); fxPage.repaint(); };
+        fxPage.eqOn.onClick = [this] { fxShown().eqOn = fxPage.eqOn.getToggleState(); if (auto* b = roomBus()) b->roomEqOn = b->room.eqOn; fxPage.repaint(); };
         fxPage.compOn.onClick = [this] { fx().compOn = fxPage.compOn.getToggleState(); fxPage.repaint(); };
         mixerView.onSelect = [this](int) { syncFx(); fxPage.repaint(); };
+        mixerView.hwMeter = [this](bool b, int i, float* p, float* r) { return hwMeter && hwMeter(b, i, p, r); };
         last = sig();
-        applyPrefs(); loadSnaps();
+        applyPrefs(); loadSnaps(); syncFx();
         juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AppView>(this)] { if (safe != nullptr) { safe->midi.rescan(); safe->loadAutosave(); } });
         startTimerHz(30);
     }
@@ -117,8 +128,8 @@ public:
         snapBox.setVisible(!c); dfLabel.setVisible(!c); resized(); repaint();
     }
     // Frame tabs: 0 Mixer, 1 Routing, 2 MIDI hub, 3 Pulse 16, 4 FX, 5 Settings. The FX tab has two parts: channel FX (EQ, dynamics, effect chain) and the FX bus (reverb, echo).
-    void showPage(int i) { static const int idx[6] = {0, 2, 4, 5, 1, 6}; i = juce::jlimit(0, 5, i); tabs.setCurrentTabIndex(i == 4 ? (fxSub == 1 ? 3 : 1) : idx[i]); }
-    void showFxSub(int k) { fxSub = juce::jlimit(0, 1, k); tabs.setCurrentTabIndex(fxSub == 1 ? 3 : 1); }
+    void showPage(int i) { syncFx(); static const int idx[6] = {0, 2, 4, 5, 1, 6}; i = juce::jlimit(0, 5, i); tabs.setCurrentTabIndex(i == 4 ? (fxSub == 1 ? 3 : 1) : idx[i]); }
+    void showFxSub(int k) { syncFx(); fxSub = juce::jlimit(0, 1, k); tabs.setCurrentTabIndex(fxSub == 1 ? 3 : 1); }
     int fxSubPage() const { return fxSub; }
     void doUndo() { if (undo.canUndo()) apply(undo.undo(current())); }
     void doRedo() { if (undo.canRedo()) apply(undo.redo(current())); }
@@ -133,13 +144,20 @@ public:
         auto& st = wm::mixer::settings(); juce::PopupMenu m, reset;
         m.addItem(1, "Deactivate screensaver", true, st.getOpt("noSaver", 0) > 0.5f);
         m.addItem(2, "Always on top", true, st.getOpt("alwaysTop", 0) > 0.5f);
+        m.addItem(5, "Lock the mixer", true, st.getOpt("lockUi", 0) > 0.5f);
         m.addSeparator();
         m.addItem(3, "Enable MIDI control", true, st.getOpt("rcMidi", 0) > 0.5f);
-        juce::PopupMenu midiIn; const auto ports = RemoteMidiIn::ports();
-        midiIn.addItem(300, "None", true, st.rcMidiIn.empty());
-        for (size_t i = 0; i < ports.size() && i < 64; ++i) midiIn.addItem(301 + int(i), juce::String(ports[i]), true, ports[i] == st.rcMidiIn);
-        if (!st.rcMidiIn.empty() && std::find(ports.begin(), ports.end(), st.rcMidiIn) == ports.end()) midiIn.addItem(299, juce::String(st.rcMidiIn) + " (not connected)", false, true);
-        m.addSubMenu("MIDI control input", midiIn);
+        // up to four MIDI remotes, each with its own input and output port and its own block of faders (TotalMix 19.7.2)
+        const auto ports = RemoteMidiIn::ports(), outs = RemoteMidiIn::outPorts();
+        for (int k = 0; k < kRemotes; ++k) {
+            juce::PopupMenu sub, in, out; const std::string ci = remoteIn(k), co = st.getStr("rcOut" + std::to_string(k + 1)); const int base = 1000 * (k + 1);
+            in.addItem(base, "None", true, ci.empty()); for (size_t i = 0; i < ports.size() && i < 64; ++i) in.addItem(base + 1 + int(i), juce::String(ports[i]), true, ports[i] == ci);
+            if (!ci.empty() && std::find(ports.begin(), ports.end(), ci) == ports.end()) in.addItem(base + 99, juce::String(ci) + " (not connected)", false, true);
+            out.addItem(base + 100, "None", true, co.empty()); for (size_t i = 0; i < outs.size() && i < 64; ++i) out.addItem(base + 101 + int(i), juce::String(outs[i]), true, outs[i] == co);
+            if (!co.empty() && std::find(outs.begin(), outs.end(), co) == outs.end()) out.addItem(base + 199, juce::String(co) + " (not connected)", false, true);
+            sub.addSubMenu("Input", in); sub.addSubMenu("Output (lights, motors, display)", out);
+            m.addSubMenu("MIDI remote " + juce::String(k + 1) + (ci.empty() ? juce::String() : ": " + juce::String(ci)), sub);
+        }
         m.addItem(4, "Enable OSC control", true, st.getOpt("rcOsc", 0) > 0.5f);
         m.addSeparator();
         m.addItem(10, "Preferences..."); m.addItem(11, "Settings..."); m.addItem(12, "Channel layout..."); m.addItem(13, "Key commands and remote...");
@@ -154,10 +172,16 @@ public:
             auto go = [this](int sec) { if (openPage) openPage(5); settingsView.showSection(sec); };
             if (r == 1) { bool v = s.getOpt("noSaver", 0) < 0.5f; s.setOpt("noSaver", v); juce::Desktop::getInstance().setScreenSaverEnabled(!v); savePrefs(); }
             else if (r == 2) { bool v = s.getOpt("alwaysTop", 0) < 0.5f; s.setOpt("alwaysTop", v); if (onAlwaysOnTop) onAlwaysOnTop(v); savePrefs(); }
+            else if (r == 5) { s.setOpt("lockUi", s.getOpt("lockUi", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
             else if (r == 3) { s.setOpt("rcMidi", s.getOpt("rcMidi", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
             else if (r == 4) { s.setOpt("rcOsc", s.getOpt("rcOsc", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
-            else if (r == 300) { s.rcMidiIn.clear(); remote.close(); settingsView.syncSettings(); savePrefs(); }
-            else if (r > 300 && r < 365) { const auto ports = RemoteMidiIn::ports(); if (size_t(r - 301) < ports.size()) { s.rcMidiIn = ports[size_t(r - 301)]; s.setOpt("rcMidi", 1.0f); remote.open(s.rcMidiIn); settingsView.syncSettings(); savePrefs(); } }
+            else if (r >= 1000 && r < 1000 * (kRemotes + 1)) {
+                const int k = r / 1000 - 1, v = r % 1000; const bool isOut = v >= 100; const int i = isOut ? v - 101 : v - 1; const auto list = isOut ? RemoteMidiIn::outPorts() : RemoteMidiIn::ports();
+                const std::string port = i >= 0 && i < int(list.size()) ? list[size_t(i)] : std::string();
+                if (isOut) s.setStr("rcOut" + std::to_string(k + 1), port); else if (k == 0) s.rcMidiIn = port; else s.setStr("rcIn" + std::to_string(k + 1), port);
+                if (!port.empty()) s.setOpt("rcMidi", 1.0f);
+                surf[k].clear(); settingsView.syncSettings(); savePrefs();
+            }
             else if (r == 10) go(2); else if (r == 11) go(3); else if (r == 12) go(0); else if (r == 13) go(4);
             else if (r >= 100 && r < 120) resetMix(r - 100);
             else if (r == 20) operationalMode();
@@ -166,9 +190,9 @@ public:
     void operationalMode() {
         const bool daw = wm::mixer::settings().getOpt("opMode", 0) > 0.5f;
         juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::QuestionIcon).withTitle("Operational mode")
-            .withMessage(juce::String("Full mode: mixer active, all routing options available.\nDAW mode: straight playback routing, no input mix.\n\nNow: ") + (daw ? "DAW mode" : "Full mode") + ". Stored for now; the mode does not change the mixer yet.")
+            .withMessage(juce::String("Full mode: mixer active, all routing options available.\nDAW mode: straight playback routing, no input mix.\n\nNow: ") + (daw ? "DAW mode" : "Full mode") + ". In DAW mode every playback goes to the output with the same number at 0 dB, the inputs are not mixed, and output volumes, the control room and the FX of the outputs keep working. Your mix is kept and comes back in Full mode.")
             .withButton("Full mode").withButton("DAW mode").withButton("Cancel"), [this](int r) {
-                if (r == 1 || r == 2) { wm::mixer::settings().setOpt("opMode", r == 2 ? 1.0f : 0.0f); savePrefs(); } });
+                if (r == 1 || r == 2) { wm::mixer::settings().setOpt("opMode", r == 2 ? 1.0f : 0.0f); eng.sync(); savePrefs(); } });
     }
     // Reset mix actions (each one can be undone).
     void resetMix(int what) {
@@ -220,6 +244,7 @@ public:
     }
     std::function<void(const std::string&)> onChannelAdded, onBusAdded;
     std::function<std::vector<MockRoutingView::Dev>()> audioDevices;   // Routing page device list (set by the app when the build can list devices)
+    std::function<bool(bool, int, float*, float*)> hwMeter;   // the Digiface's own meters (set by the app)
     std::function<juce::String()> audioStatus;      // what the audio device really opened
     std::function<void()> applyAudio;               // open the chosen audio interface / rate / buffer
     std::function<juce::StringArray()> deviceList;  // audio interfaces found
@@ -248,19 +273,28 @@ public:
     }
 private:
     struct FxPage : juce::Component {
-        EqGraph eq; CompGraph comp; juce::TextButton eqOn, compOn;
-        FxPage() { addAndMakeVisible(eq); addAndMakeVisible(comp); }
+        EqGraph eq; CompGraph comp; juce::TextButton eqOn, compOn, presets; juce::ComboBox target; juce::Label info; int room = -1;   // room = output whose room EQ is shown, -1 = the selected channel
+        FxPage() { addAndMakeVisible(eq); addAndMakeVisible(comp); addAndMakeVisible(presets); addAndMakeVisible(target); addAndMakeVisible(info); info.setFont(juce::Font(11.0f)); info.setColour(juce::Label::textColourId, mock::mute); info.setJustificationType(juce::Justification::centredRight); presets.setButtonText(juce::CharPointer_UTF8("Presets \xE2\x96\xBE")); }
         void paint(juce::Graphics& g) override { g.fillAll(col::bg); }
         void resized() override {
             auto r = getLocalBounds().reduced(10);
             auto top = r.removeFromTop(28);
-            eqOn.setBounds(top.removeFromLeft(70).reduced(2)); compOn.setBounds(top.removeFromLeft(70).reduced(2));
-            eq.setBounds(r.removeFromLeft(r.getWidth() * 3 / 5)); comp.setBounds(r.reduced(10, 0));
+            eqOn.setBounds(top.removeFromLeft(70).reduced(2)); compOn.setBounds(top.removeFromLeft(70).reduced(2)); presets.setBounds(top.removeFromLeft(90).reduced(2)); target.setBounds(top.removeFromLeft(210).reduced(2)); info.setBounds(top.reduced(4, 2));
+            compOn.setVisible(room < 0); comp.setVisible(room < 0);
+            eq.setBounds(room < 0 ? r.removeFromLeft(r.getWidth() * 3 / 5) : r); comp.setBounds(r.reduced(10, 0));
         }
     } fxPage;
 
+    // What the FX page edits: the selected channel, or the room EQ of an output.
+    wm::mixer::Bus* roomBus() { return fxPage.room >= 0 && fxPage.room < int(mx.state().buses.size()) ? &mx.state().buses[size_t(fxPage.room)] : nullptr; }
+    wm::engine::FxParams& fxShown() { auto* b = roomBus(); return b ? b->room : fx(); }
+    void fillFxTarget() {
+        auto& t = fxPage.target; t.clear(juce::dontSendNotification); t.addItem("Channel: " + juce::String(mx.state().channels[size_t(mixerView.selectedChannel)].name), 1);
+        for (int b = 0; b < int(mx.state().buses.size()); ++b) t.addItem("Room EQ: " + juce::String(mx.state().buses[size_t(b)].name), b + 2);
+        if (!roomBus()) fxPage.room = -1; t.setSelectedId(fxPage.room + 2, juce::dontSendNotification);
+    }
     wm::engine::FxParams& fx() { return mx.state().channels[size_t(mixerView.selectedChannel)].fx; }
-    void syncFx() { fxPage.eqOn.setToggleState(fx().eqOn, juce::dontSendNotification); fxPage.compOn.setToggleState(fx().compOn, juce::dontSendNotification); }
+    void syncFx() { fillFxTarget(); fxPage.eq.title = roomBus() ? "ROOM EQ, left and right alike" : "EQ, 4 bands + low cut (double-click: low cut, wheel: Q)"; fxPage.eqOn.setToggleState(fxShown().eqOn, juce::dontSendNotification); fxPage.compOn.setToggleState(fx().compOn, juce::dontSendNotification); }
     static std::string fxSig(const wm::engine::FxParams& p) {
         std::ostringstream o;
         o << p.eqOn << p.compOn << ',' << p.lowCutHz << ',' << p.lowGain << ',' << p.lowFreq << ',' << p.midGain << ',' << p.midFreq << ',' << p.midQ
@@ -333,6 +367,7 @@ private:
     }
     void apply(const wm::mixer::Workspace& w) { mx.state() = w.state; rt = w.routing; rt.resize(int(mx.state().channels.size()), int(mx.state().buses.size())); ensurePorts(); last = sig(); mixerView.refreshAll(); settingsView.rebuild(); reverb.refresh(); syncFx(); fxPage.repaint(); }
     void timerCallback() override {
+        mx.state().fn.dawMode = wm::mixer::settings().getOpt("opMode", 0) > 0.5f;
         eng.sync();   // hand the latest edits to the audio thread
         {   // commands from tools/wm-monitor (the pipe) and from mapped keys (key listener): monitor select, volume, mute, dim, link
             // Settings, Volume keys: step and fine step (Shift) in dB, snap to whole steps, the pop-up (ideas from totalmix-volume-control)
@@ -359,16 +394,25 @@ private:
                 run(muteIsDim && line == "mute" ? std::string("dim") : line);   // Settings, "Mute key": Dim, as in totalmix-volume-control
             }
         }
-        {   // MIDI remote control: the port chosen in the gear menu, reopened every second so a replugged controller comes back
-            auto& s = wm::mixer::settings(); const bool want = s.getOpt("rcMidi", 0) > 0.5f && !s.rcMidiIn.empty();
-            if (ticks % 30 == 0) { if (want) remote.open(s.rcMidiIn); else if (remote.isOpen()) remote.close(); }
-            bool changed = false;
-            for (const auto& m : remote.poll()) {
-                if (!want) break;
-                const auto r = wm::mixer::handleRemoteMidi(mx.state(), rt, mixerView.submixBus(), m.data(), 3, &mixerView.masterMemory());
-                changed = changed || r.changed;
-                if (r.submixBus >= 0) mixerView.remoteSelectSubmix(r.submixBus);
-                if (r.snapshot >= 0) { const auto names = mx.snapshotNames(); if (r.snapshot < int(names.size())) recallSnap(names[size_t(r.snapshot)]); }
+        {   // MIDI remotes: ports from the gear menu, looked for every second so a replugged controller comes back
+            auto& s = wm::mixer::settings(); const bool on = s.getOpt("rcMidi", 0) > 0.5f, mackie = s.getOpt("rcMackie", 1) > 0.5f; bool changed = false;
+            for (int k = 0; k < kRemotes; ++k) {
+                const std::string inPort = remoteIn(k), outPort = s.getStr("rcOut" + std::to_string(k + 1)); const bool want = on && !inPort.empty();
+                if (ticks % 30 == 0) { if (want) remote[k].open(inPort); else if (remote[k].isOpen()) remote[k].close(); if (remote[k].openOut(want && mackie ? outPort : std::string())) surf[k].clear(); }
+                surf[k].fullDisplay = s.getOpt("rcLcd", 1) > 0.5f;
+                for (const auto& m : remote[k].poll()) {
+                    if (!want) break;
+                    const auto r = mackie ? surf[k].handle(mx.state(), rt, mixerView.submixBus(), m.data(), 3, &mixerView.masterMemory()) : wm::mixer::handleRemoteMidi(mx.state(), rt, mixerView.submixBus(), m.data(), 3, &mixerView.masterMemory());
+                    changed = changed || r.changed;
+                    if (surf[k].selected >= 0) { mixerView.select(surf[k].selected); surf[k].selected = -1; }
+                    if (r.submixBus >= 0) mixerView.remoteSelectSubmix(r.submixBus);
+                    if (r.snapshot >= 0) { const auto names = mx.snapshotNames(); if (r.snapshot < int(names.size())) recallSnap(names[size_t(r.snapshot)]); }
+                }
+                if (want && mackie && remote[k].outOpen()) {
+                    wm::mixer::MackieLevels lv; const bool meters = ticks % 3 == 0;   // meters ten times a second, the rest as soon as it changes
+                    if (meters) { for (int c = 0; c < int(mx.state().channels.size()); ++c) lv.in.push_back(levelOf(false, c)); for (int b = 0; b < int(mx.state().buses.size()); ++b) lv.out.push_back(levelOf(true, b)); }
+                    for (const auto& m : surf[k].feedback(mx.state(), rt, mixerView.submixBus(), mixerView.selectedChannel, meters ? &lv : nullptr)) remote[k].send(m);
+                }
             }
             if (changed) { eng.sync(); mixerView.refreshValues(); }
         }
@@ -397,6 +441,10 @@ private:
         }
         if (++ticks >= 1800) { ticks = 0; if (wm::mixer::settings().autosave) autosave(); }
         if (ticks % 15 == 0) settingsView.repaint();
+        if (ticks % 15 == 0 && fxPage.isShowing()) {   // what the effects cost
+            const float ms = wm::engine::chainLatencyMs(mx.state().channels[size_t(mixerView.selectedChannel)].chain);
+            const juce::String t = juce::String(ms, 1) + " ms added by this channel's FX, mixer uses " + juce::String(eng.cpuLoad() * 100.0f, 1) + "% of a block"; if (t != fxPage.info.getText()) fxPage.info.setText(t, juce::dontSendNotification);
+        }
         if (ticks % 15 == 0) mixerView.syncNoiseButton();   // the noise switches itself off after five minutes
         if (ticks % 15 == 0 && digifaceStatus) { auto t = juce::String(digifaceStatus()); if (t != dfLabel.getText()) dfLabel.setText(t, juce::dontSendNotification); }
         // Commit an undo step once the user lets go (no drag in progress) and the state differs from the last commit.
@@ -426,28 +474,44 @@ private:
     static juce::String cleanName(juce::String n) { return n.retainCharacters("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 _-").trim().substring(0, 32); }
     void refreshSnaps(const juce::String& select) {
         snapBox.clear(juce::dontSendNotification); int id = 1, sel = 0;
+        mixerView.refreshSnaps();
         for (auto& n : mx.snapshotNames()) { snapBox.addItem(n, id); if (juce::String(n) == select) sel = id; ++id; }
         if (sel) snapBox.setSelectedId(sel, juce::dontSendNotification); else snapBox.setText(select, juce::dontSendNotification);
     }
     void storeSnap() {
         auto n = cleanName(snapBox.getText()); if (n.isEmpty()) n = "Snap " + juce::String(int(mx.snapshotNames().size()) + 1);
-        mx.store(n.toStdString());
-        snapDir().getChildFile(n + ".json").replaceWithText(juce::String(wm::mixer::toJson(mx.state())));
-        refreshSnaps(n);
+        writeSnap(n); refreshSnaps(n);
+    }
+    void writeSnap(const juce::String& n) {
+        mx.store(n.toStdString(), rt);
+        snapDir().getChildFile(n + ".json").replaceWithText(juce::String(wm::mixer::toJson(mx.state(), rt)));
+    }
+    void editSnap(int what, const std::string& name, const std::string& to) {
+        const auto file = snapDir().getChildFile(juce::String(name) + ".json");
+        if (what == 1) writeSnap(juce::String(name));
+        else if (what == 2) { const auto n = cleanName(juce::String(to)); if (n.isNotEmpty() && mx.renameSnapshot(name, n.toStdString())) file.moveFileTo(snapDir().getChildFile(n + ".json")); }
+        else if (what == 3 && mx.eraseSnapshot(name)) file.deleteFile();
+        refreshSnaps("");
     }
     void recallSnap(const std::string& name) {
         auto before = current();
+        const auto keepFn = mx.state().fn; std::map<std::string, float> monVol; if (wm::mixer::settings().getOpt("snapKeepMain", 0) > 0.5f) for (int b : wm::mixer::monitorBuses(mx.state())) monVol[mx.state().buses[size_t(b)].name] = mx.state().buses[size_t(b)].volumeDb;
         const auto keepGroups = mx.state().groups;   // Settings, "Load groups with snapshot" off (TotalMix default): groups stay
-        if (mx.recall(name)) {
+        if (mx.recall(name, rt)) {
+            mx.state().fn.dawMode = keepFn.dawMode; mx.state().fn.pfl = keepFn.pfl; mx.state().fn.monitorCapDb = keepFn.monitorCapDb;   // app settings, not part of a mix
+            for (auto& b : mx.state().buses) { auto it = monVol.find(b.name); if (it != monVol.end()) b.volumeDb = it->second; }   // Settings: snapshots do not change the monitor volumes
             if (wm::mixer::settings().getOpt("snapGroups", 0) < 0.5f) { mx.state().groups = keepGroups; wm::mixer::sanitizeGroups(mx.state()); }
             rt.resize(int(mx.state().channels.size()), int(mx.state().buses.size())); ensurePorts();
             undo.push(before); last = sig(); mixerView.refreshAll(); settingsView.rebuild(); reverb.refresh(); syncFx(); fxPage.repaint();
         }
     }
     void loadSnaps() {
-        auto keep = mx.state();
+        auto keep = mx.state(); const auto keepRt = rt;
         for (auto& f : snapDir().findChildFiles(juce::File::findFiles, false, "*.json")) {
-            wm::mixer::State st; if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), st)) { mx.state() = st; mx.store(f.getFileNameWithoutExtension().toStdString()); }
+            const auto text = f.loadFileAsString().toStdString(), n = f.getFileNameWithoutExtension().toStdString();
+            wm::mixer::State st; wm::mixer::RoutingMatrix r(1, 1);
+            if (text.find("\"routing\"") != std::string::npos && wm::mixer::fromJson(text, st, r)) { mx.state() = st; mx.store(n, r); }
+            else if (wm::mixer::fromJson(text, st)) { mx.state() = st; mx.store(n); }   // written before 0.6: no routing in it
         }
         mx.state() = keep; refreshSnaps("");
     }
@@ -473,7 +537,15 @@ private:
             wm::mixer::State s = mx.state(); wm::mixer::RoutingMatrix keep = rt;
             if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) { undo.push(current()); apply({s, rt}); if (onWorkspaceLoaded) onWorkspaceLoaded(); } });
     }
-    RemoteMidiIn remote;   // MIDI remote control input (TotalMix 22.5 notes and CCs)
+    static constexpr int kRemotes = 4;
+    static std::string remoteIn(int k) { auto& s = wm::mixer::settings(); return k == 0 ? s.rcMidiIn : s.getStr("rcIn" + std::to_string(k + 1)); }
+    float levelOf(bool bus, int i) {
+        float pk[2], rm[2]; float v = bus ? juce::jmax(eng.outputPeakDb(i * 2), eng.outputPeakDb(i * 2 + 1)) : juce::jmax(eng.inputPeakDb(i, 0), eng.inputPeakDb(i, 1));
+        if (mixerView.hwMeter && mixerView.hwMeter(bus, i, pk, rm)) v = juce::jmax(v, pk[0], pk[1]);
+        return v;
+    }
+    wm::mixer::MackieSurface surf[kRemotes];
+    RemoteMidiIn remote[kRemotes];   // MIDI remote control input (TotalMix 22.5 notes and CCs)
     RemoteOscIn oscIn;     // OSC remote control (RME's TotalMix OSC table), with feedback to the last remote
     wm::mixer::OscContext oscCtx;
     wm::mixer::OscFeedbackCache oscFbCache; juce::String oscFbIp; int oscFbRow = -1, oscFbBank = -1, oscFbSub = -2;   // what the OSC remote was last sent

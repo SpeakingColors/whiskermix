@@ -2,6 +2,8 @@
 #pragma once
 #include <cstdint>
 #include <cmath>
+#include <vector>
+#include <algorithm>
 #include <algorithm>
 #include <complex>
 #if defined(__SSE__) || defined(_M_X64)
@@ -155,6 +157,27 @@ public:
 private:
     static void copy(Biquad& d, const Biquad& s) { d.b0 = s.b0; d.b1 = s.b1; d.b2 = s.b2; d.a1 = s.a1; d.a2 = s.a2; }
     Biquad lp_, hp_, l_[2], h_[2]; float sr_ = 0, hz_ = 0;
+};
+
+// Ensemble chorus for the FX bus: three moving taps per side, the right side a third of a turn later (Width 0 = both sides alike).
+struct StereoChorusParams { float rateHz = 0.6f, depth = 40.0f, width = 100.0f, mix = 50.0f; };   // depth, width, mix in percent
+class StereoChorus {
+public:
+    void prepare(float sr) { sr_ = sr; for (auto& b : b_) b.assign(size_t(sr * 0.05f) + 8, 0.0f); w_ = 0; ph_ = 0; }
+    void reset() { for (auto& b : b_) std::fill(b.begin(), b.end(), 0.0f); }
+    void process(float& l, float& r, const StereoChorusParams& p) {
+        const int n = int(b_[0].size()); if (n < 8) return;
+        b_[0][size_t(w_)] = l; b_[1][size_t(w_)] = r;
+        ph_ += p.rateHz / sr_; if (ph_ >= 1) ph_ -= 1;
+        const float base = 0.014f * sr_, dep = 0.006f * sr_ * p.depth * 0.01f, off = p.width * 0.01f / 6.0f, m = p.mix * 0.01f;
+        float o[2];
+        for (int s = 0; s < 2; ++s) { float a = 0; for (int k = 0; k < 3; ++k) a += at(b_[s], base + dep * std::sin(2 * kPi * (ph_ + float(k) / 3.0f + float(s) * off))); o[s] = a * 0.57735f; }
+        l = l * (1 - m) + o[0] * m; r = r * (1 - m) + o[1] * m;
+        if (++w_ >= n) w_ = 0;
+    }
+private:
+    float at(const std::vector<float>& b, float d) const { const int n = int(b.size()); float p = float(w_) - d; if (p < 0) p += float(n); const int i = int(p) % n; const float f = p - std::floor(p); return b[size_t(i)] * (1 - f) + b[size_t(i + 1 >= n ? 0 : i + 1)] * f; }
+    std::vector<float> b_[2]; int w_ = 0; float ph_ = 0, sr_ = 48000;
 };
 
 // Pink noise (Paul Kellet's filter), scaled to an RMS of 1.0 (measured: the raw filter output has an RMS of 1.7661). Used as a test signal to

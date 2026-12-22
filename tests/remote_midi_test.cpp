@@ -39,7 +39,7 @@ int main() {
     send(st, rt, 0, 0x90, 45, 127); CHECK(st.channels[0].trim && st.channels[4].trim); send(st, rt, 0, 0x90, 45, 127); CHECK(!st.channels[0].trim);
     st.channels[1].mute = true; st.channels[2].solo = true; send(st, rt, 0, 0x90, 44, 127); send(st, rt, 0, 0x90, 43, 127); CHECK(!st.channels[1].mute && !st.channels[2].solo);
     CHECK(send(st, rt, 0, 0x90, 54, 127).snapshot == 0 && send(st, rt, 0, 0x90, 61, 127).snapshot == 7);
-    CHECK(send(st, rt, 0, 0x90, 62, 127).ignored);                         // cue: not supported yet
+{ State q; q.buses.resize(2); q.buses[0].controlRoom = q.buses[1].controlRoom = true; q.buses[0].crRole = 1; q.buses[1].crRole = 3; RoutingMatrix qr(0, 2); CHECK(send(q, qr, 0, 0x90, 63, 127).changed && q.fn.cueBus == 1 && send(q, qr, 0, 0x90, 63, 127).changed && q.fn.cueBus == -1 && !send(q, qr, 0, 0x90, 66, 127).changed); }   // cue: on, off, an output that is not there
     CHECK(!send(st, rt, 0, 0x91, 93, 127).changed);                         // notes on channel 2: nothing
     // channel 13: BC 66 = Trim Gains, BC 68/69 = select submix output 1/2, BC 6A = output 3/4 (and Trim Gains goes off)
     send(st, rt, 0, 0xBC, 0x66, 0); CHECK(st.channels[0].trim);

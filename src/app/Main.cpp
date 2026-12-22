@@ -50,7 +50,7 @@ public:
         routing = std::make_unique<wm::mixer::RoutingMatrix>(built.routing);
         engine = std::make_unique<wm::engine::AudioEngine>(*mixer, *routing);
         std::vector<std::string> ins, buses;
-        for (auto& c : mixer->state().channels) ins.push_back(c.name);
+        for (auto& c : mixer->state().channels) ins.push_back(wm::mixer::stripPortName(c));
         for (auto& b : mixer->state().buses) buses.push_back(b.name);
 #ifdef WM_JUCE_AUDIO
         jaudio = std::make_unique<JuceAudio>(*engine, feed);
@@ -72,7 +72,8 @@ public:
             return std::string(seen ? "Digiface USB found (audio only)" : "Digiface USB not found");
         };
 #else
-        view->digifaceStatus = [this] { return digiface->status(); };
+    view->digifaceStatus = [this] { return digiface->status(); };
+        view->hwMeter = [this](bool bus, int i, float* p, float* r) { return digiface->meter(bus, i, p, r); };
 #endif
 #ifdef WM_JUCE_AUDIO
         // Audio interface choice (Settings > Devices): every device of every driver type, e.g. "Windows Audio: Digiface USB". Index 0 = system default, no input.

@@ -7,9 +7,20 @@
 
 namespace wmui {
 
+// EQ start points (WhiskerMix's own settings). Frequencies and gains only; whether the EQ is on stays as it is.
+struct EqPreset { const char* name; float cut, lg, lf, mg, mf, mq, m2g, m2f, m2q, hg, hf; };
+inline const std::vector<EqPreset>& eqPresets() {
+    static const std::vector<EqPreset> v = {
+        {"Flat", 0, 0, 100, 0, 1000, 1, 0, 3500, 1, 0, 8000}, {"Clean up lows", 80, 0, 100, -3, 300, 1.2f, 0, 3500, 1, 0, 8000}, {"Voice", 90, 0, 120, -3, 280, 1.2f, 2.5f, 3500, 0.9f, 2, 10000},
+        {"Kick", 30, 3, 60, -4, 350, 1, 2.5f, 3500, 1.2f, 0, 8000}, {"Bass", 30, 2, 80, -2.5f, 250, 1, 1.5f, 1200, 1, -2, 8000}, {"Synth lead", 120, 0, 150, -2, 400, 1, 1.5f, 3000, 0.8f, 2, 10000},
+        {"Pads, make room", 180, 0, 200, -2.5f, 500, 0.7f, -1.5f, 3000, 0.7f, 1.5f, 12000}, {"Vinyl", 25, 0, 100, -1, 300, 0.8f, 0, 3500, 1, 1.5f, 9000}, {"Tame harshness", 0, 0, 100, 0, 1000, 1, -3, 3800, 1.4f, -1, 9000}};
+    return v;
+}
+inline void applyEqPreset(wm::engine::FxParams& p, const EqPreset& e) { p.lowCutHz = e.cut; p.lowGain = e.lg; p.lowFreq = e.lf; p.midGain = e.mg; p.midFreq = e.mf; p.midQ = e.mq; p.mid2Gain = e.m2g; p.mid2Freq = e.m2f; p.mid2Q = e.m2q; p.highGain = e.hg; p.highFreq = e.hf; }
+
 class EqGraph : public juce::Component {
 public:
-    std::function<wm::engine::FxParams*()> params;
+    std::function<wm::engine::FxParams*()> params; juce::String title{"EQ"};
     void paint(juce::Graphics& g) override {
         auto* p = params ? params() : nullptr;
         auto r = getLocalBounds().toFloat();
@@ -23,7 +34,7 @@ public:
             g.drawText(f >= 1000.f ? juce::String(int(f / 1000.f)) + "k" : juce::String(int(f)), int(xOf(f)) + 2, getHeight() - 16, 34, 14, juce::Justification::left);
         }
         for (float d : {-12.f, 0.f, 12.f}) { g.setColour(col::orange.withAlpha(0.9f)); g.drawText((d > 0 ? "+" : "") + juce::String(int(d)) + " dB", 4, int(yOf(d)) - 14, 50, 12, juce::Justification::left); }
-        g.setColour(col::title); g.setFont(12.0f); g.drawText("EQ", getLocalBounds().removeFromTop(18).withTrimmedRight(8), juce::Justification::right);
+        g.setColour(col::title); g.setFont(12.0f); g.drawText(title, getLocalBounds().removeFromTop(18).withTrimmedRight(8), juce::Justification::right);
         if (!p) return;
         juce::Path path;
         for (int x = 0; x < getWidth(); x += 2) {
@@ -32,7 +43,7 @@ public:
         }
         g.setColour(p->eqOn ? col::teal : col::teal.withAlpha(0.3f)); g.strokePath(path, juce::PathStrokeType(2.0f));
         auto dot = [&](float f, float gain, juce::Colour c) { g.setColour(c); g.fillEllipse(xOf(f) - 6, yOf(gain) - 6, 12, 12); };
-        dot(p->lowFreq, p->lowGain, col::violet); dot(p->midFreq, p->midGain, col::orange); dot(p->highFreq, p->highGain, col::yellow);
+        dot(p->lowFreq, p->lowGain, col::violet); dot(p->midFreq, p->midGain, col::orange); dot(p->mid2Freq, p->mid2Gain, col::teal); dot(p->highFreq, p->highGain, col::yellow);
         if (p->lowCutHz > 0) dot(p->lowCutHz, 0, col::pink);
     }
     void mouseDown(const juce::MouseEvent& e) override {
@@ -40,7 +51,7 @@ public:
         float best = 1e9f; drag = -1;
         auto test = [&](int id, float f, float gain) {
             float d = std::hypot(e.position.x - xOf(f), e.position.y - yOf(gain)); if (d < best && d < 16) { best = d; drag = id; } };
-        test(0, p->lowFreq, p->lowGain); test(1, p->midFreq, p->midGain); test(2, p->highFreq, p->highGain);
+        test(0, p->lowFreq, p->lowGain); test(1, p->midFreq, p->midGain); test(4, p->mid2Freq, p->mid2Gain); test(2, p->highFreq, p->highGain);
         if (p->lowCutHz > 0) test(3, p->lowCutHz, 0);
     }
     void mouseDrag(const juce::MouseEvent& e) override {
@@ -50,13 +61,15 @@ public:
         if (drag == 1) { p->midFreq = f; p->midGain = gdb; }
         if (drag == 2) { p->highFreq = f; p->highGain = gdb; }
         if (drag == 3) p->lowCutHz = f;
+        if (drag == 4) { p->mid2Freq = f; p->mid2Gain = gdb; }
+        if (drag >= 0) last = drag;
         repaint(); if (onChange) onChange();
     }
     void mouseDoubleClick(const juce::MouseEvent&) override {   // toggle low cut (default 80 Hz)
         if (auto* p = params ? params() : nullptr) { p->lowCutHz = p->lowCutHz > 0 ? 0.f : 80.f; repaint(); if (onChange) onChange(); }
     }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override {   // wheel = mid Q
-        if (auto* p = params ? params() : nullptr) { p->midQ = juce::jlimit(0.2f, 10.f, p->midQ * (1.f + w.deltaY * 0.5f)); repaint(); if (onChange) onChange(); }
+        if (auto* p = params ? params() : nullptr) { float& q = last == 4 ? p->mid2Q : p->midQ; q = juce::jlimit(0.2f, 10.f, q * (1.f + w.deltaY * 0.5f)); repaint(); if (onChange) onChange(); }
     }
     std::function<void()> onChange;
 private:
@@ -64,6 +77,7 @@ private:
         const float sr = 48000.f;
         float d = wm::engine::Biquad::lowShelf(sr, p.lowFreq, p.lowGain).magDb(sr, f) +
                   wm::engine::Biquad::peak(sr, p.midFreq, p.midGain, p.midQ).magDb(sr, f) +
+                  wm::engine::Biquad::peak(sr, p.mid2Freq, p.mid2Gain, p.mid2Q).magDb(sr, f) +
                   wm::engine::Biquad::highShelf(sr, p.highFreq, p.highGain).magDb(sr, f);
         if (p.lowCutHz > 0) d += wm::engine::Biquad::highPass(sr, p.lowCutHz).magDb(sr, f);
         return d;
@@ -72,7 +86,7 @@ private:
     float fOf(float x) const { return 20.f * std::exp(x / float(getWidth()) * std::log(1000.f)); }
     float yOf(float db) const { return float(getHeight()) * (0.5f - db / 36.f); }
     float dbOf(float y) const { return (0.5f - y / float(getHeight())) * 36.f; }
-    int drag = -1;
+    int drag = -1, last = 1;   // last = the bell the wheel sets the Q of
 };
 
 class CompGraph : public juce::Component {

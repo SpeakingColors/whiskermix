@@ -25,11 +25,27 @@ public:
     }
     void handleIncomingMidiMessage(juce::MidiInput* src, const juce::MidiMessage& m) override {
         std::string port = src ? src->getName().toStdString() : "?";
+        if (m.getRawDataSize() > 0 && wm::mixer::MidiHub::isClockMessage(m.getRawData()[0])) {   // straight on from the MIDI thread, so the clock stays tight
+            const juce::ScopedLock l(routeLock); auto it = routes.find(port); if (it != routes.end()) for (auto* o : it->second) o->sendMessageNow(m);
+        }
         juce::MidiMessage copy(m);
         auto flag = alive;
         juce::MessageManager::callAsync([this, flag, port, copy] { if (*flag) log(port, copy); });
     }
+    // Message thread: works out who gets whose clock and opens the outputs that need it. Cheap when nothing changed.
+    void updateClock() {
+        std::map<std::string, std::vector<std::string>> want; for (auto& d : hub.devices()) { auto t = hub.clockTargets(d.inPort); if (!t.empty()) want[d.inPort] = t; }
+        if (want == wanted) return;
+        wanted = want; std::map<std::string, std::unique_ptr<juce::MidiOutput>> open; std::map<std::string, std::vector<juce::MidiOutput*>> r;
+        for (auto& w : want) for (auto& name : w.second) {
+            if (!open.count(name)) for (auto& d : juce::MidiOutput::getAvailableDevices()) if (d.name.toStdString() == name) { open[name] = juce::MidiOutput::openDevice(d.identifier); break; }
+            if (open.count(name) && open[name]) r[w.first].push_back(open[name].get());
+        }
+        const juce::ScopedLock l(routeLock); routes.swap(r); outs.swap(open);
+    }
+    void forgetClock() { wanted.clear(); }   // after a rescan: ports may have come back
 private:
+    juce::CriticalSection routeLock; std::map<std::string, std::vector<juce::MidiOutput*>> routes; std::map<std::string, std::unique_ptr<juce::MidiOutput>> outs; std::map<std::string, std::vector<std::string>> wanted;
     static std::string hex(const juce::MidiMessage& m, int maxBytes) {
         std::string s; auto* d = m.getRawData(); int n = juce::jmin(m.getRawDataSize(), maxBytes);
         for (int i = 0; i < n; ++i) { char b[8]; std::snprintf(b, sizeof b, "%s%02X", i ? " " : "", d[i]); s += b; }
@@ -115,7 +131,7 @@ public:
         singleB.onClick = [this] { edit.multi = false; layoutEdit(); }; multiB.onClick = [this] { edit.multi = true; layoutEdit(); };
         const char* cn[3] = {"Receive", "Send", "Off"};
         for (int i = 0; i < 3; ++i) {
-            btn(clockB[i], cn[i], "Clock mode of this device (saved with the device)"); clockB[i].setClickingTogglesState(true); clockB[i].setRadioGroupId(12);
+            btn(clockB[i], cn[i], "Send: this device is the clock master. Its clock, start and stop go on to every device set to Receive. Off: left out"); clockB[i].setClickingTogglesState(true); clockB[i].setRadioGroupId(12);
             clockB[i].onClick = [this, i] { edit.clock = i; };
         }
         auto tg = [this](juce::ToggleButton& t, const char* n, const char* tip, bool wm::mixer::MidiDevice::*f) {
@@ -298,7 +314,7 @@ private:
         hub.devices()[size_t(sel)] = edit; rebuildCards(); selectDevice(sel); if (onChanged) onChanged();
     }
     void rescan() {
-        auto ports = MidiMonitor::ports(); hub.rescan(ports); monitor.open();
+        auto ports = MidiMonitor::ports(); hub.rescan(ports); monitor.open(); monitor.forgetClock(); monitor.updateClock();
         rebuildCards(); selectDevice(sel); rebuildSnaps(); if (onChanged) onChanged();
     }
     void rebuildSnaps() {
@@ -323,7 +339,7 @@ private:
         auto w = hub.lastWarning();
         shareNote.setText(w.empty() ? "" : "! " + w, juce::dontSendNotification);
     }
-    void timerCallback() override { refreshLog(false); }
+    void timerCallback() override { monitor.updateClock(); refreshLog(false); }
 
     wm::mixer::MidiHub& hub; MidiMonitor monitor; wm::mixer::MidiDevice edit; int audience = 0, sel = 0, filter = 0, devRows = 1, labX = 0, labX2 = 0;
     wm::mixer::ReportOptions rep;

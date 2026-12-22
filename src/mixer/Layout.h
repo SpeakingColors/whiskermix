@@ -80,6 +80,13 @@ inline std::string ioName(int hw, bool stereo) {
     return "ADAT " + std::to_string(hw + 1) + (stereo ? "/" + std::to_string(hw + 2) : std::string());
 }
 
+// Audio port name of a strip in PipeWire. Inputs and playbacks can carry the same I/O name, so the row is part of it; renaming a strip in the
+// window does not change its port, so link rules keep working.
+template <class C> inline std::string stripPortName(const C& ch) {
+    if (ch.hwFirst < 0) return ch.name;
+    return std::string(ch.playback ? "PB " : "IN ") + ioName(ch.hwFirst, ch.stereoLinked);
+}
+
 // The start layout for a fresh install, like TotalMix: every strip is named after its I/O channel and has no colour or icon; you give the names
 // yourself (double-click a name). Same channel set as studioLayout(); software-only strips (DISCORD, STREAM, CHAT MIC) keep their names because
 // they have no I/O channel. The control room strips are named Main and Main B, as TotalMix renames assigned outputs.

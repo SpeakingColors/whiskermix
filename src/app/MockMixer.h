@@ -3,6 +3,7 @@
 // M/S, peak readouts, mockup fader scale, T / wrench / FX / D buttons, gain box, ST and routing arrow, the 108 px channel
 // settings column, the FX panel and the right sidebar. Every control writes into the mixer state the engine reads.
 #pragma once
+#include "../mixer/Layout.h"
 #include "../mixer/Submix.h"
 #include "../mixer/MasterSolo.h"
 #include "../mixer/Groups.h"
@@ -94,8 +95,9 @@ public:
         for (int y = 0; y < 22; y += 2) { g.setColour(((y / 2) % 2) == 0 ? juce::Colour(0xffcfcdc7) : juce::Colour(0xff8e8c87)); g.fillRect(th.getX(), th.getY() + float(y), 16.0f, 2.0f); }
         g.setColour(ganged ? mx_::yel : juce::Colour(0xff1a1c1f)); g.drawRoundedRectangle(th, 2.0f, ganged ? 2.0f : 1.0f);   // yellow: in a fader group
     }
-    void mouseDown(const juce::MouseEvent& e) override { if (e.mods.isShiftDown() && onShiftClick) { onShiftClick(); return; } dragging = true; drag(e); }
-    void mouseDrag(const juce::MouseEvent& e) override { drag(e); }
+    std::function<void()> onMenu;   // right-click: the strip's menu, the fader stays where it is
+    void mouseDown(const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) { if (onMenu) onMenu(); return; } if (e.mods.isShiftDown() && onShiftClick) { onShiftClick(); return; } dragging = true; drag(e); }
+    void mouseDrag(const juce::MouseEvent& e) override { if (dragging) drag(e); }
     void mouseUp(const juce::MouseEvent&) override { dragging = false; }
     void mouseDoubleClick(const juce::MouseEvent&) override { if (wm::mixer::settings().doubleClickReset) { set(0.0f); if (onChange) onChange(0.0f); } }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
@@ -109,12 +111,25 @@ private:
 class LoudPanel : public juce::Component, public juce::SettableTooltipClient {
 public:
     std::function<void()> onReset;
+    std::function<int(float*, float*, int)> scope;   // newest points of what the monitors play
+    bool showScope = false;
     float m = -120, st = -120, in = -120, tp = -120, corr = 0;
-    LoudPanel() { setTooltip("Loudness of the monitor that is playing, before its volume (ITU-R BS.1770-4, EBU R128): M = momentary (0.4 s), S = short term (3 s), I = integrated since the last reset, TP = highest true peak. The bar is the correlation: right = mono, middle = unrelated, left (red) = out of phase. Click to reset I and TP."); }
+    LoudPanel() { setTooltip("Loudness of the monitor that is playing, before its volume (ITU-R BS.1770-4, EBU R128): M = momentary (0.4 s), S = short term (3 s), I = integrated since the last reset, TP = highest true peak. The bar is the correlation: right = mono, middle = unrelated, left (red) = out of phase. Click to reset I and TP. The corner button shows the vector scope: a line straight up is mono, a wide cloud is wide stereo, a line lying flat is out of phase."); }
     void set(float m2, float s2, float i2, float t2, float c2) { if (m2 != m || s2 != st || i2 != in || t2 != tp || c2 != corr) { m = m2; st = s2; in = i2; tp = t2; corr = c2; repaint(); } }
-    void mouseDown(const juce::MouseEvent&) override { if (onReset) onReset(); }
+    void mouseDown(const juce::MouseEvent& e) override { if (e.x >= getWidth() - 16 && e.y < 15) { showScope = !showScope; repaint(); return; } if (onReset) onReset(); }
+    void tick() { if (showScope && isShowing()) repaint(); }
     void paint(juce::Graphics& g) override {
         auto r = getLocalBounds().toFloat(); g.setColour(mx_::slot); g.fillRoundedRectangle(r, 4.0f);
+        g.setColour(mx_::pill); g.fillRoundedRectangle(r.getRight() - 15.0f, 2.0f, 13.0f, 12.0f, 3.0f); g.setColour(mx_::yel); g.setFont(mx_::f(8.0f, true)); g.drawText(showScope ? "#" : juce::String(juce::CharPointer_UTF8("\xE2\x97\x87")), getWidth() - 15, 2, 13, 12, juce::Justification::centred, false);
+        if (showScope) {
+            const float cx = 56.0f, cy = r.getHeight() * 0.5f, rad = cy - 3.0f; g.setColour(juce::Colour(0xff3a3d44)); juce::Path d; d.addQuadrilateral(cx, cy - rad, cx + rad, cy, cx, cy + rad, cx - rad, cy); g.strokePath(d, juce::PathStrokeType(1.0f)); g.drawLine(cx, cy - rad, cx, cy + rad, 0.5f); g.drawLine(cx - rad, cy, cx + rad, cy, 0.5f);
+            static float l[1024], q[1024]; const int n = scope ? scope(l, q, 700) : 0; float pk = 1.0e-4f; for (int i = 0; i < n; ++i) pk = juce::jmax(pk, std::fabs(l[i]), std::fabs(q[i]));
+            const float sc = rad * 0.5f / pk; g.setColour(juce::Colour(0xff01fcdc).withAlpha(0.75f));   // scaled to the loudest point: the shape shows at any level
+            if (pk > 1.1e-4f) for (int i = 0; i < n; ++i) g.fillRect(cx + (q[i] - l[i]) * sc - 0.6f, cy - (l[i] + q[i]) * sc - 0.6f, 1.2f, 1.2f);
+            g.setColour(mx_::mute); g.setFont(mx_::f(7.0f)); g.drawText("L", int(cx - rad * 0.5f) - 14, 6, 8, 9, juce::Justification::centred, false); g.drawText("R", int(cx + rad * 0.5f) + 6, 6, 8, 9, juce::Justification::centred, false);
+            g.drawText("corr", 100, 34, 34, 9, juce::Justification::centred, false); g.setFont(mx_::mono(9.0f)); g.setColour(corr < 0.0f ? juce::Colour(0xffff2a2a) : mx_::yel); g.drawText(juce::String(corr, 2), 98, 44, 38, 12, juce::Justification::centred, false);
+            return;
+        }
         auto v = [](float x) { return x <= -119.0f ? juce::String("--") : juce::String(x, 1); };
         g.setFont(mx_::mono(9.0f));
         g.setColour(mx_::mute); g.drawText("M", 6, 4, 12, 12, juce::Justification::centredLeft, false); g.drawText("S", 72, 4, 12, 12, juce::Justification::centredLeft, false);
@@ -135,7 +150,12 @@ public:
 // One strip of the page. A channel strip (isBus false) edits mixer.channels[idx]; a bus strip edits mixer.buses[idx].
 class MockStrip : public juce::Component {
 public:
-    static constexpr int kW = 74;
+    static constexpr int kW = 74, kNarrow = 20;   // full strip, narrow strip (mockup)
+    std::function<void(MockStrip*)> onNarrow;
+    std::function<void(MockStrip*, juce::PopupMenu&)> onMenuItems;   // extra items of the right-click menu (ids 2 to 99)
+    std::function<void(MockStrip*, int)> onMenuChoice;
+    bool narrow() { return isBus ? bus().narrow : ch().narrow; }
+    int stripW() { return narrow() ? kNarrow : kW; }
     std::function<void(MockStrip*, float)> onGain;   // bus fader moved by this many dB (for linked outputs)
     std::function<void(MockStrip*)> onLinkToggle;
     // SUBMIX mode, shared by all strips (owned by the mixer view): the routing matrix and the output whose mix the channel faders show.
@@ -158,13 +178,14 @@ public:
         for (auto* b : {&w_, &fx_, &d_}) { b->fillOn = juce::Colour(0xffa43dff); b->textOn = juce::Colours::white; }
         d_.fillOn = juce::Colour(0xffa43dff); fx_.fillOn = juce::Colour(0xff01fcdc); fx_.textOn = juce::Colours::black; w_.fillOn = juce::Colour(0xffff9000); w_.textOn = juce::Colours::black;
         tog(st_, "ST", "Stereo: split a stereo strip into two mono strips, or join this mono strip with the next one"); st_.radius = 3.0f; st_.fillOn = juce::Colour(0xffff9000); st_.textOn = juce::Colours::black;
-        tog(go_, juce::CharPointer_UTF8("\xE2\x96\xB8"), "Routing: where this strip goes"); go_.radius = 3.0f;
+        tog(go_, juce::CharPointer_UTF8("\xE2\x97\x82"), "Narrow this strip; the arrow on the narrow strip opens it again"); go_.radius = 3.0f;
         pan.setRange(-1.0, 1.0, 0.01); pan.setTooltip("Pan (pair: balance); double-click resets"); addAndMakeVisible(pan);
         addAndMakeVisible(fader); fader.toBack(); addAndMakeVisible(gainBox);
         gainBox.setJustificationType(juce::Justification::centred); gainBox.setEditable(false, true); gainBox.setFont(mx_::mono(8.5f)); gainBox.setColour(juce::Label::textColourId, mx_::yel);
         gainBox.setTooltip("Fader value in dB; double-click to type one"); gainBox.setColour(juce::Label::backgroundColourId, mx_::slot);
         gainBox.onTextChange = [this] { float v = gainBox.getText().trim().startsWith("-") && gainBox.getText().contains("inf") ? -60.0f : gainBox.getText().getFloatValue(); setGain(juce::jlimit(-60.0f, 6.0f, v)); refresh(); };
         fader.onChange = [this](float v) { float old = isBus ? bus().volumeDb : gainNow(); setGain(v); if (isBus && bus().link && onGain) onGain(this, v - old); if (!isBus && onGang) onGang(this, gainNow() - old); gainBox.setText(mx_::dbText(v), juce::dontSendNotification); };
+        fader.onMenu = [this] { if (onSelect) onSelect(this); showMenu(); };
         fader.onShiftClick = [this] { if (!isBus && onShiftFader) onShiftFader(this); };
         pan.onValueChange = [this] { if (isBus) bus().pan = float(pan.getValue()); else ch().pan = float(pan.getValue()); };
         m_.onClick = [this] { if (isBus) bus().mute = !bus().mute; else ch().mute = !ch().mute; refresh(); };
@@ -178,13 +199,13 @@ public:
         t_.onClick = [this] { if (!isBus) { ch().trim = !ch().trim; refresh(); } };
         d_.onClick = [this] { if (!isBus) { ch().fx.compOn = !ch().fx.compOn; refresh(); } };
         w_.onClick = [this] { if (onWrench) onWrench(this); }; fx_.onClick = [this] { if (onFx) onFx(this); };
-        st_.onClick = [this] { if (onSplit) onSplit(this); }; go_.onClick = [this] { if (onRoute) onRoute(this); };
+        st_.onClick = [this] { if (onSplit) onSplit(this); }; go_.onClick = [this] { if (onNarrow) onNarrow(this); };
         refresh();
     }
     wm::mixer::Channel& ch() { return mx.state().channels[size_t(idx)]; }
     wm::mixer::Bus& bus() { return mx.state().buses[size_t(idx)]; }
     juce::String name() { return isBus ? juce::String(bus().name) : juce::String(ch().name); }
-    juce::Colour colour() { return isBus ? juce::Colour(0xff6a6f7a) : stripColour(ch().colour); }
+    juce::Colour colour() { return isBus ? (bus().colour > 0 ? stripColour(bus().colour) : juce::Colour(0xff6a6f7a)) : stripColour(ch().colour); }
     // Meter values from the engine (dB, overs since the last call). The number above the fader shows the held peak, or the RMS level
     // in RMS mode (View options), and OVR after an over; it is updated twice per second, as in TotalMix (19.3).
     void setMeter(const float peak[2], const float rms[2], const int overs[2], double nowSec, float holdSec, bool rmsMode, bool rms3) {
@@ -195,6 +216,7 @@ public:
             readMax[k] = juce::jmax(readMax[k], rmsMode ? sd[k].rms : peak[k]);
         }
         fader.meters(sd[0], sd[1]);
+        if (narrow()) { const float p = juce::jmax(peak[0], peak[1]); if (std::fabs(p - narrowPk) > 0.4f) { narrowPk = p; repaint(6, 130, 8, 92); } return; }
         if (nowSec - readAt >= 0.5) {
             for (int k = 0; k < 2; ++k) { readTxt[k] = hold[k].ovr ? juce::String("OVR") : mx_::dbText(juce::jmax(-60.0f, readMax[k]), 0); readOvr[k] = hold[k].ovr; readMax[k] = -120.0f; }
             readAt = nowSec;
@@ -203,7 +225,7 @@ public:
     }
     void setGanged(bool g) { if (fader.ganged != g) { fader.ganged = g; fader.repaint(); } }
     void setLit(bool fxOpen, bool setOpen) { fx_.setToggleState(fxOpen, juce::dontSendNotification); w_.setToggleState(setOpen, juce::dontSendNotification); }
-    void showParts(bool fxB, bool trimB, bool names) { fx_.setVisible(!isBus && fxB); t_.setVisible(!isBus && trimB); showNames = names; repaint(); }
+    void showParts(bool fxB, bool trimB, bool names) { partFx = fxB; partTrim = trimB; showNames = names; resized(); repaint(); }
     void refresh() {
         float g = isBus ? bus().volumeDb : gainNow();
         fader.set(g); gainBox.setText(mx_::dbText(g), juce::dontSendNotification);
@@ -215,13 +237,28 @@ public:
         }
         resized(); repaint();
     }
+    // Narrow strip (TotalMix 19.3, look from the mockup): colour bar, mute, the name upwards, a small level bar and the arrow that widens it.
+    void paintNarrow(juce::Graphics& g) {
+        const float h = float(getHeight()); g.setColour(juce::Colour(0xff25282d)); g.fillRect(0.0f, 0.0f, float(kNarrow - 1), h);
+        g.setColour(juce::Colour(0xff1a1c1f)); g.fillRect(float(kNarrow - 1), 0.0f, 1.0f, h);
+        g.setColour(mx_::bar); g.fillRect(0.0f, 3.0f, float(kNarrow - 1), 18.0f); g.setColour(colour()); g.fillRect(0.0f, 0.0f, float(kNarrow - 1), 3.0f);
+        const std::string em = isBus ? bus().emoji : ch().emoji;
+        if (!em.empty()) { g.setFont(mx_::f(10.0f)); g.setColour(mx_::ink); g.drawText(juce::String(juce::CharPointer_UTF8(em.c_str())), 0, 3, kNarrow - 1, 18, juce::Justification::centred, false); }
+        { juce::Graphics::ScopedSaveState s(g); g.addTransform(juce::AffineTransform::rotation(-juce::MathConstants<float>::halfPi, 0.0f, 126.0f).translated(0.0f, 0.0f)); g.setFont(mx_::f(9.0f, true)); g.setColour(mx_::ink); g.drawText(name(), 0, 126 + 3, 80, 14, juce::Justification::centredLeft, true); }
+        g.setColour(mx_::slot); g.fillRect(6.0f, 130.0f, 7.0f, 92.0f);
+        const float f = juce::jlimit(0.0f, 1.0f, (narrowPk + 60.0f) / 66.0f), len = 92.0f * f;
+        if (len > 0) { g.setColour(narrowPk > -0.1f ? juce::Colour(0xffff2a2a) : narrowPk > -12.0f ? juce::Colour(0xffffd100) : juce::Colour(0xff01fcdc)); g.fillRect(6.0f, 222.0f - len, 7.0f, len); }
+        if (selected) { g.setColour(juce::Colour(0xff01fcdc)); g.drawRect(getLocalBounds().withTrimmedRight(1), 1); }
+        if (submixSelected && wm::mixer::settings().getOpt("hiSubmix", 1) > 0.5f) { g.setColour(juce::Colour(0xffff9000)); g.drawRect(getLocalBounds().withTrimmedRight(1), 2); }
+    }
     void paint(juce::Graphics& g) override {
+        if (narrow()) { paintNarrow(g); return; }
         auto b = getLocalBounds().toFloat();
         g.setColour(juce::Colour(0xff25282d)); g.fillRect(b.withTrimmedRight(1.0f));
         g.setColour(juce::Colour(0xff1a1c1f)); g.fillRect(b.getRight() - 1.0f, 0.0f, 1.0f, b.getHeight());
         g.setColour(colour()); g.fillRect(0.0f, 0.0f, float(kW - 1), 3.0f);
         g.setColour(mx_::bar); g.fillRect(0.0f, 3.0f, float(kW - 1), 18.0f);
-        std::string em = isBus ? std::string() : ch().emoji; juce::String nm = name();
+        std::string em = isBus ? bus().emoji : ch().emoji; juce::String nm = name();
         g.setColour(mx_::ink); g.setFont(mx_::f(10.0f, true));
         g.drawText((em.empty() ? juce::String() : juce::String(juce::CharPointer_UTF8(em.c_str())) + " ") + nm, 2, 3, kW - 5, 18, juce::Justification::centred, true);
         if (selected) { g.setColour(juce::Colour(0xff01fcdc)); g.drawRect(getLocalBounds().withTrimmedRight(1), 1); }
@@ -240,27 +277,33 @@ public:
             tag = ck[juce::jlimit(0, 4, ob.check)];
             if (ob.polL || ob.polR) tag += juce::String(tag.isEmpty() ? "" : " ") + (ob.polL && ob.polR ? "POL" : ob.polL ? "POL L" : "POL R");
             if (std::fabs(ob.trimDb) > 0.05f) tag += juce::String(tag.isEmpty() ? "" : " ") + "T" + juce::String(ob.trimDb, 0);
+            if (ob.roomEqOn) tag += juce::String(tag.isEmpty() ? "" : " ") + "REQ";
+            if (ob.subOn && ob.subBus >= 0) tag += juce::String(tag.isEmpty() ? "" : " ") + "SUB";
             if (ob.limiter) tag += juce::String(tag.isEmpty() ? "" : " ") + "LIM";
         }
         if (tag.isNotEmpty()) { g.setFont(mx_::f(8.0f)); g.setColour(juce::Colour(0xffff9000)); g.drawFittedText(tag, 1, 230, kW - 3, 12, juce::Justification::centred, 1, 0.7f); }
         else if (showNames) { g.setFont(mx_::f(9.0f)); g.setColour(mx_::mute); g.drawText(hwLabel(), 0, 230, kW - 1, 12, juce::Justification::centred, false); }
     }
     void resized() override {
+        const bool n = narrow();
+        for (auto* x : std::initializer_list<juce::Component*>{&pan, &fader, &gainBox, &s_, &dim_, &t_, &w_, &fx_, &d_, &st_}) x->setVisible(!n);
+        go_.setButtonText(juce::CharPointer_UTF8(n ? "\xE2\x96\xB8" : "\xE2\x97\x82")); go_.setTooltip(n ? name() + ": widen this strip" : juce::String("Narrow this strip; the arrow on the narrow strip opens it again"));
+        if (n) { m_.setBounds(1, 24, 17, 16); go_.setBounds(2, 228, 15, 14); return; }
         pan.setBounds(14, 25, 26, 26); pan.setVisible(true);
         m_.setBounds(12, 56, 24, 16); s_.setBounds(38, 56, 24, 16); s_.setVisible(!isBus || !bus().controlRoom);
         dim_.setBounds(38, 56, 24, 16); dim_.setVisible(isBus && bus().controlRoom);
         fader.setBounds(3, 90, 67, 120);
         t_.setBounds(55, 92, 18, 18);
         int y = 90 + 120 - 3 * 18 - 2 * 3 - 0; w_.setBounds(52, y + 0, 18, 18); fx_.setBounds(52, y + 21, 18, 18); d_.setBounds(52, y + 42, 18, 18);
-        d_.setVisible(!isBus); w_.setVisible(true); if (isBus) { w_.setVisible(false); fx_.setVisible(false); t_.setVisible(false); }
+        d_.setVisible(!isBus); w_.setVisible(true); fx_.setVisible(!isBus && partFx); t_.setVisible(!isBus && partTrim); if (isBus) { w_.setVisible(false); fx_.setVisible(false); t_.setVisible(false); }
         if (isBus) gainBox.setBounds(6, 214, 46, 14); else gainBox.setBounds(4, 214, 30, 14);
         st_.setBounds(36, 214, 20, 14); go_.setBounds(58, 214, 13, 14); st_.setVisible(!isBus);
     }
     void mouseDown(const juce::MouseEvent& e) override {
         if (onSelect) onSelect(this);
-        if (e.mods.isPopupMenu() && !isBus) lookMenu();
-        else if (e.mods.isPopupMenu() && isBus && onSubmixMenu) onSubmixMenu(this);
+        if (e.mods.isPopupMenu()) showMenu();
     }
+    void showMenu() { if (!isBus) lookMenu(); else if (onSubmixMenu) onSubmixMenu(this); }
     void mouseDoubleClick(const juce::MouseEvent& e) override { if (e.y < 21) rename(); }
     void rename() {
         auto* aw = new juce::AlertWindow("Rename", "New name:", juce::MessageBoxIconType::NoIcon);
@@ -271,13 +314,13 @@ public:
     }
 private:
     void lookMenu() {
-        juce::PopupMenu m, cm, em; m.addItem(1, "Rename...");
+        juce::PopupMenu m, cm, em; m.addItem(1, "Rename..."); if (onMenuItems) onMenuItems(this, m); m.addSeparator();
         for (int i = 0; i < 9; ++i) cm.addItem(100 + i, stripColourName(i), true, ch().colour == i);
         for (size_t i = 0; i < emojiList().size(); ++i) em.addItem(200 + int(i), emojiList()[i].empty() ? juce::String("(no icon)") : juce::String(juce::CharPointer_UTF8(emojiList()[i].c_str())), true, emojiIndex(ch().emoji) == int(i));
         m.addSubMenu("Colour", cm); m.addSubMenu("Icon", em);
         m.showMenuAsync(juce::PopupMenu::Options(), [this, safe = juce::Component::SafePointer<MockStrip>(this)](int r) {
             if (!safe || r == 0) return;
-            if (r == 1) rename(); else if (r >= 200) ch().emoji = emojiList()[size_t(r - 200)]; else ch().colour = r - 100;
+            if (r == 1) rename(); else if (r < 100) { if (onMenuChoice) onMenuChoice(this, r); return; } else if (r >= 200) ch().emoji = emojiList()[size_t(r - 200)]; else ch().colour = r - 100;
             repaint(); if (onLook) onLook(this); });
     }
     juce::String hwLabel() {
@@ -292,7 +335,7 @@ private:
         if (isBus) { bus().volumeDb = v; return; }
         if (sub && sub->active && sub->rt) wm::mixer::setStripFader(mx.state(), *sub->rt, idx, sub->bus, ch().trim, v); else ch().gainDb = v;
     }
-    wm::mixer::Mixer& mx; bool showNames = true;
+    wm::mixer::Mixer& mx; bool showNames = true, partFx = true, partTrim = true; float narrowPk = -120.0f;
     wm::engine::MeterHold hold[2]; float readMax[2] = {-120.0f, -120.0f}; double readAt = 0.0; juce::String readTxt[2]; bool readOvr[2] = {false, false};
     MockKnob pan; MockFader fader; juce::Label gainBox; MockButton m_, s_, dim_, t_, w_, fx_, d_, st_, go_;
 public:
@@ -418,6 +461,11 @@ public:
     std::function<void(const std::string&)> onRecallSnap;   // recall with routing resize, ports and an undo step (AppView)
     std::function<void(bool)> onTestNoise;   // pink noise on the playing monitor (engine); level matching of the monitors
     std::function<bool()> testNoiseOn;
+    std::function<bool(bool isBus, int idx, float* peak, float* rms)> hwMeter;   // levels from the Digiface itself; false = none for this strip
+    std::function<void()> onStoreSnap;      // store the mix as a new snapshot, on disk too
+    std::function<void()> onSnapsChanged;   // a snapshot was renamed, overwritten or deleted
+    std::function<void(int, const std::string&, const std::string&)> onSnapEdit;   // 1 overwrite, 2 rename to, 3 delete
+    std::function<void()> onPrefs;          // save the preferences
     void syncNoiseButton() { crNoise.setToggleState(testNoiseOn && testNoiseOn(), juce::dontSendNotification); }
     std::function<int()> addSurroundOutput;   // creates a 5.1 output (three software buses); returns the front bus index or -1
     std::function<int(int)> addOutputPair;   // creates the output strip for a hardware pair that has none; returns its bus index or -1
@@ -431,6 +479,7 @@ public:
         addChildComponent(settings); addChildComponent(fxPanel);
         settings.onClose = [this] { setPanelOpen(false); }; settings.onChanged = [this] { refreshStrips(); }; settings.onSplit = [this] { split(selectedChannel); };
         fxPanel.onClose = [this] { setFxOpen(false); };
+        addChildComponent(lockPane); lockPane.onWheel = [this](float dy) { scrollBy(dy); };
         setupSidebar(); rebuild(); pick(0); startTimerHz(30);
     }
     bool fxOpen() const { return fxOpen_; } bool panelOpen() const { return panelOpen_; }
@@ -445,6 +494,7 @@ public:
     }
     void refreshAll() { rebuild(); for (auto& s : strips) s->refresh(); refreshSnaps(); settings.sync(); syncCr(); }
     // MIDI remote control: the output the channel faders send to (MIDI always works in submix mode), selecting it, and a light repaint.
+    void refreshSnaps() { snapNames = mx.snapshotNames(); snaps.updateContent(); snaps.repaint(); }
     int submixBus() const { return subCtx.bus; }
     wm::mixer::MasterMemory& masterMemory() { return master; }
     // Groups (TotalMix 19.5.2). Store takes what is set now: the temporary fader group (Shift-clicked faders), the mutes, the solos.
@@ -472,7 +522,7 @@ public:
             if (r == 1) { tempGroup.clear(); markGanged(); return; }
             if (onBeforeEdit) onBeforeEdit();
             const int k = r / 100 - 1, sl = r % 100;
-            if (k >= 0 && k < 3) wm::mixer::toggleGroup(s2, k, sl);
+            if (k >= 0 && k < 3) wm::mixer::toggleGroup(s2, k, sl, &rt, subCtx.active ? subCtx.bus : -1);
             else if (k >= 3 && k < 6) wm::mixer::storeGroup(s2, k - 3, sl, k == 3 ? tempGroup : k == 4 ? wm::mixer::mutedNow(s2) : wm::mixer::soloedNow(s2));
             markGanged(); refreshStrips(); if (onControlRoom) onControlRoom();
         });
@@ -505,10 +555,13 @@ private:
                 const int side[2] = {0, s->ch().stereoLinked ? 1 : 0};
                 for (int k = 0; k < 2; ++k) { pk[k] = eng.inputPeakDb(s->idx, side[k]); rms[k] = eng.inputRmsDb(s->idx, side[k]); ov[k] = k == 1 && side[1] == 0 ? ov[0] : eng.takeInputOvers(s->idx, side[k]); }
             }
+            float hp[2], hr[2];   // live Digiface: its own meters see the sound that never passes through the computer
+            if (hwMeter && hwMeter(s->isBus, s->idx, hp, hr)) for (int k = 0; k < 2; ++k) { pk[k] = juce::jmax(pk[k], hp[k]); rms[k] = juce::jmax(rms[k], hr[k]); if (hp[k] >= -0.0001f) ov[k] = juce::jmax(ov[k], 1); }
             s->setMeter(pk, rms, ov, now, holdSec, meterIsRms, rms3);
         }
+        loudPanel.tick(); lockPane.setVisible(prefs.getOpt("lockUi", 0) > 0.5f);
         { auto& L = eng.loudness(); loudPanel.set(L.momentary.load(), L.shortTerm.load(), L.integrated.load(), L.truePeakMaxDb.load(), L.correlation.load()); }
-        if (deviceStatus && devLabel.getText() != juce::String(deviceStatus())) devLabel.setText(deviceStatus(), juce::dontSendNotification);
+        if (deviceStatus && devLabel.getText() != juce::String(deviceStatus())) { devLabel.setText(deviceStatus(), juce::dontSendNotification); devLabel.setTooltip(juce::String(deviceStatus())); }
     }
     // ---- structure
     void rebuild() {
@@ -532,20 +585,33 @@ private:
             s->onWrench = [this](MockStrip* st) { bool same = st->idx == selectedChannel; pick(st->idx); setPanelOpen(!(same && panelOpen_)); };
             s->onFx = [this](MockStrip* st) { bool same = st->idx == selectedChannel; pick(st->idx); setFxOpen(!(same && fxOpen_)); };
             s->onSplit = [this](MockStrip* st) { split(st->idx); };
+            s->onNarrow = [this](MockStrip* st) { bool& n = st->isBus ? st->bus().narrow : st->ch().narrow; n = !n; st->refresh(); st->repaint(); relayoutRows(); };
+            s->onMenuItems = [this](MockStrip* st, juce::PopupMenu& m) {
+                m.addItem(2, "Copy sends"); m.addItem(3, "Paste sends", !sendClip.empty()); m.addItem(4, "Clear sends"); m.addSeparator();
+                m.addItem(5, "Narrow strip", true, st->ch().narrow); m.addItem(6, "Narrow all in this row"); m.addItem(7, "Widen all in this row"); m.addItem(8, "Hide this strip (Settings, Channel layout shows it again)");
+            };
+            s->onMenuChoice = [this](MockStrip* st, int r) {
+                const int c = st->idx; if (r >= 3 && onBeforeEdit) onBeforeEdit();
+                if (r == 2) sendClip = wm::mixer::copySends(rt, c); else if (r == 3) wm::mixer::pasteSends(rt, c, sendClip); else if (r == 4) wm::mixer::clearSends(rt, c);
+                else if (r == 5) st->ch().narrow = !st->ch().narrow;
+                else if (r == 6 || r == 7) { const bool pb = st->ch().playback; for (auto& x : mx.state().channels) if (x.playback == pb) x.narrow = r == 6; }
+                else if (r == 8) { st->ch().hidden = true; juce::MessageManager::callAsync([this, safe = juce::Component::SafePointer<MockMixerView>(this)] { if (safe) { rebuild(); if (onStructure) onStructure(); } }); return; }
+                refreshStrips(); relayoutRows(); if (onControlRoom) onControlRoom();
+            };
             s->onRoute = [this](MockStrip*) { if (onOpenRouting) onOpenRouting(); };
             s->onLook = [this](MockStrip*) { refreshStrips(); };
             s->onGain = [this](MockStrip* st, float d) { for (auto& o : strips) if (o.get() != st && o->isBus && o->bus().controlRoom && o->bus().link) { o->bus().volumeDb = juce::jlimit(-60.0f, 6.0f, o->bus().volumeDb + d); o->refresh(); } };
             s->onLinkToggle = [this](MockStrip* st) { bool v = !st->bus().link; eachCr([v](wm::mixer::Bus& b) { b.link = v; }); refreshStrips(); };
             s->showParts(showFx, showTrim, showNames);
         };
-        for (int i = 0; i < int(mx.state().channels.size()); ++i) { auto& c = mx.state().channels[size_t(i)]; if (c.hidden) continue; add(c.playback ? rPb : rIn, false, i); }
+        for (int i = 0; i < int(mx.state().channels.size()); ++i) { auto& c = mx.state().channels[size_t(i)]; if (c.hidden || (subView && !inSubView(i))) continue; add(c.playback ? rPb : rIn, false, i); }
         {   // control room: as many as the layout has; Main out is the last (right-most) like the mockup, Main out B before it
             const int mi = wm::mixer::crMainIndex(mx.state()), ai = wm::mixer::crAltIndex(mx.state());
-            for (int b = int(mx.state().buses.size()) - 1; b >= 0; --b) if (mx.state().buses[size_t(b)].controlRoom && b != mi && b != ai) add(rCr, true, b);   // phones and cue first
+            for (int b = int(mx.state().buses.size()) - 1; b >= 0; --b) if (mx.state().buses[size_t(b)].controlRoom && b != mi && b != ai && !mx.state().buses[size_t(b)].hidden) add(rCr, true, b);   // phones and cue first
             if (ai >= 0) add(rCr, true, ai);
             if (mi >= 0) add(rCr, true, mi);
         }
-        for (int b = 0; b < int(mx.state().buses.size()); ++b) if (!mx.state().buses[size_t(b)].controlRoom) add(rOut, true, b);
+        for (int b = 0; b < int(mx.state().buses.size()); ++b) if (!mx.state().buses[size_t(b)].controlRoom && !mx.state().buses[size_t(b)].hidden) add(rOut, true, b);
         selectedChannel = juce::jlimit(0, juce::jmax(0, int(mx.state().channels.size()) - 1), selectedChannel);
         for (auto& s : strips) s->selected = !s->isBus && s->idx == selectedChannel;
         wm::mixer::sanitizeGroups(mx.state()); applySubmixMode(); updateLit(); markGanged(); relayoutRows();
@@ -558,8 +624,8 @@ private:
     void syncCr() { auto* b = cr0(); bool has = b != nullptr; for (auto* x : {&crDim, &crMono}) x->setVisible(has); { const int nm = int(wm::mixer::monitorBuses(mx.state()).size()), sel = wm::mixer::monitorSelected(mx.state()); spkB.setVisible(false); for (int k = 0; k < 5; ++k) { const bool on = nm > 1 && k < nm; monBtn[k].setVisible(on); if (on) { monBtn[k].setToggleState(k == sel, juce::dontSendNotification); const int n5 = juce::jmin(5, nm), gap = 4, w = (138 - gap * (n5 - 1)) / n5; monBtn[k].setBounds(6 + k * (w + gap), 414 + sidebar.crOff, w, 18); } } crLink.setVisible(nm > 1); crNoise.setVisible(nm > 0); crLink.setToggleState(monitorsLinked(), juce::dontSendNotification); syncNoiseButton(); if (nm > 1) { spkB.setButtonText(juce::String("monitor ") + juce::String::charToString(wm::mixer::monitorLetter(sel))); spkB.setToggleState(sel != 0, juce::dontSendNotification); } } dimKnob.setVisible(has); sidebar.showCr = has; if (has) { crDim.setToggleState(b->dim, juce::dontSendNotification); crMono.setToggleState(b->mono, juce::dontSendNotification); dimKnob.setValue(b->dimDb, juce::dontSendNotification); } { const auto& f = mx.state().fn; crTalk.setToggleState(f.talkback, juce::dontSendNotification); crExt.setToggleState(f.extInput, juce::dontSendNotification); crMuteFx.setToggleState(f.muteFx, juce::dontSendNotification); for (auto* x : {&crRecall, &crTalk, &crExt, &crMuteFx, &crFed}) x->setVisible(has); } sidebar.repaint(); }
     void split(int c) {
         if (c < 0 || c >= int(mx.state().channels.size())) return;
-        if (mx.state().channels[size_t(c)].stereoLinked) { if (mx.splitStereo(c)) rt.duplicateInput(c); }
-        else if (mx.joinStereo(c)) rt.eraseInput(c + 1);
+        if (mx.state().channels[size_t(c)].stereoLinked) { if (mx.splitStereo(c)) { rt.duplicateInput(c); for (int k = c; k <= c + 1; ++k) { auto& h = mx.state().channels[size_t(k)]; if (h.hwFirst >= 0 && h.name == wm::mixer::ioName(h.hwFirst - (k - c), true) + " " + std::to_string(k - c + 1)) h.name = wm::mixer::ioName(h.hwFirst, false); } } }
+        else if (mx.joinStereo(c)) { rt.eraseInput(c + 1); auto& h = mx.state().channels[size_t(c)]; if (h.hwFirst >= 0 && h.name == wm::mixer::ioName(h.hwFirst, false)) h.name = wm::mixer::ioName(h.hwFirst, true); }
         else return;
         if (wm::mixer::settings().getOpt("centerPan", 1) > 0.5f)   // Settings: centre pan / balance when changing mono/stereo
             for (int k = c; k <= c + 1 && k < int(mx.state().channels.size()); ++k) if (k == c || !mx.state().channels[size_t(c)].stereoLinked) mx.state().channels[size_t(k)].pan = 0.0f;
@@ -568,8 +634,10 @@ private:
     // SUBMIX mode: click an output to make its mix the one the channel faders show (TotalMix 19.3). Solo then works on that output only.
     void selectSubmix(int bus) {
         if (bus < 0 || bus >= int(mx.state().buses.size())) return;
-        subCtx.bus = bus; applySubmixMode();
+        subCtx.bus = wm::mixer::mixSource(mx.state(), bus);   // monitors B, C, ... play the Main mix unless they have their own
+        applySubmixMode(); if (subView) juce::MessageManager::callAsync([this, safe = juce::Component::SafePointer<MockMixerView>(this)] { if (safe) rebuild(); });
     }
+    bool inSubView(int c) const { return subCtx.bus >= 0 && c < rt.inputs() && subCtx.bus < rt.outputs() && rt.routed(c, subCtx.bus); }
     void applySubmixMode() {
         subCtx.rt = &rt; subCtx.active = !routeFree;
         if (subCtx.bus < 0 || subCtx.bus >= int(mx.state().buses.size())) subCtx.bus = juce::jmax(0, wm::mixer::crMainIndex(mx.state()));
@@ -582,8 +650,9 @@ private:
     void submixMenu(int bus) {
         auto& st = mx.state(); juce::PopupMenu m, cp, mi;
         for (int b = 0; b < int(st.buses.size()); ++b) if (b != bus && st.buses[size_t(b)].followOf < 0) { cp.addItem(1000 + b, juce::String(st.buses[size_t(b)].name)); mi.addItem(2000 + b, juce::String(st.buses[size_t(b)].name)); }
-        m.addItem(1, "Use as current submix", true, !routeFree && subCtx.bus == bus);
-        m.addSubMenu("Copy this mix to", cp); m.addSubMenu("Mirror this output to", mi); m.addItem(2, "Clear this mix");
+        const bool sharesMain = wm::mixer::mixSource(st, bus) != bus;   // this monitor plays the Main mix: copy, mirror and clear belong to Main
+        m.addItem(1, sharesMain ? "Plays the Main mix (select it)" : "Use as current submix", true, !routeFree && subCtx.bus == wm::mixer::mixSource(st, bus));
+        if (!sharesMain) { m.addSubMenu("Copy this mix to", cp); m.addSubMenu("Mirror this output to", mi); m.addItem(2, "Clear this mix"); }
         {   // monitor checks and speaker care (this output only)
             const auto& ob = st.buses[size_t(bus)]; juce::PopupMenu chk, trim;
             static const char* cn[5] = {"Stereo", "Left on both speakers", "Right on both speakers", "Side only (L-R)", "Swap left and right"};
@@ -593,21 +662,50 @@ private:
             m.addItem(3010, "Polarity left", true, ob.polL); m.addItem(3011, "Polarity right", true, ob.polR);
             m.addSubMenu("Speaker trim (" + juce::String(ob.trimDb, 1) + " dB)", trim);
             m.addItem(3012, "Safety limiter (-0.3 dBFS)", true, ob.limiter);
+            m.addItem(3013, "Room EQ (edit on the FX page)", true, ob.roomEqOn);
+            const bool mon = wm::mixer::isMonitorBus(st, bus);
+            if (mon) {   // subwoofer: which output plays the lows of this monitor, the crossover and the level
+                juce::PopupMenu sb, sf, sl; sb.addItem(6000, "None", true, ob.subBus < 0);
+                for (int b = 0; b < int(st.buses.size()); ++b) if (b != bus && !wm::mixer::isMonitorBus(st, b) && st.buses[size_t(b)].followOf < 0) sb.addItem(6001 + b, juce::String(st.buses[size_t(b)].name), true, ob.subBus == b);
+                for (int f : {40, 50, 60, 70, 80, 90, 100, 120, 150}) sf.addItem(6100 + f, juce::String(f) + " Hz", true, std::fabs(ob.subHz - float(f)) < 0.5f);
+                for (int d = -12; d <= 6; ++d) sl.addItem(6420 + d, (d > 0 ? "+" : "") + juce::String(d) + " dB", true, std::fabs(ob.subDb - float(d)) < 0.05f);
+                sb.addSeparator(); sb.addItem(6500, "Subwoofer on", ob.subBus >= 0, ob.subOn); sb.addSubMenu("Crossover (" + juce::String(int(ob.subHz)) + " Hz)", sf); sb.addSubMenu("Sub level (" + juce::String(int(ob.subDb)) + " dB)", sl);
+                m.addSubMenu("Subwoofer output", sb);
+                if (bus != wm::mixer::crMainIndex(st)) m.addItem(3016, "Own mix (off: plays the Main mix)", true, ob.ownMix);
+            }
+            m.addSeparator(); m.addItem(3014, "Talkback reaches this output", !wm::mixer::isPhonesBus(st, bus), ob.talkTo || wm::mixer::isPhonesBus(st, bus)); m.addItem(3015, "No Trim (channel faders do not change this mix)", true, ob.noTrim);
+            juce::PopupMenu cm, em; for (int i = 0; i < 9; ++i) cm.addItem(7000 + i, stripColourName(i), true, ob.colour == i);
+            for (size_t i = 0; i < emojiList().size(); ++i) em.addItem(7100 + int(i), emojiList()[i].empty() ? juce::String("(no icon)") : juce::String(juce::CharPointer_UTF8(emojiList()[i].c_str())), true, emojiIndex(ob.emoji) == int(i));
+            m.addSeparator(); m.addItem(7500, "Rename..."); m.addSubMenu("Colour", cm); m.addSubMenu("Icon", em); m.addItem(7501, "Narrow strip", true, ob.narrow); m.addItem(7502, "Hide this strip", bus != wm::mixer::crMainIndex(st));
         }
         m.showMenuAsync(juce::PopupMenu::Options(), [this, bus, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
             if (!safe || r <= 0) return;
             if (r == 1) { routeFree = false; selectSubmix(bus); return; }
+            if (r == 7500) { for (auto& s : strips) if (s->isBus && s->idx == bus) { s->rename(); break; } return; }
             if (onBeforeEdit) onBeforeEdit();
+            if (bus >= int(mx.state().buses.size())) return;
+            if (r >= 6000 && r < 8000) {
+                auto& ob = mx.state().buses[size_t(bus)];
+                if (r == 6000) ob.subBus = -1; else if (r < 6100) { ob.subBus = r - 6001; ob.subOn = true; } else if (r < 6400) ob.subHz = float(r - 6100); else if (r < 6500) ob.subDb = float(r - 6420); else if (r == 6500) ob.subOn = !ob.subOn;
+                else if (r < 7100) ob.colour = r - 7000; else if (r < 7500) ob.emoji = emojiList()[size_t(r - 7100)]; else if (r == 7501) ob.narrow = !ob.narrow;
+                else if (r == 7502) { ob.hidden = true; rebuild(); if (onStructure) onStructure(); return; }
+                refreshStrips(); relayoutRows(); if (r >= 7000 && onStructure) onStructure(); if (onControlRoom) onControlRoom(); return;
+            }
             if (r >= 3000 && r < 4200) {
                 if (bus >= int(mx.state().buses.size())) return;
                 auto& ob = mx.state().buses[size_t(bus)];
                 if (r < 3005) ob.check = r - 3000; else if (r == 3010) ob.polL = !ob.polL; else if (r == 3011) ob.polR = !ob.polR; else if (r == 3012) ob.limiter = !ob.limiter;
+                else if (r == 3013) { ob.roomEqOn = !ob.roomEqOn; ob.room.eqOn = ob.roomEqOn; } else if (r == 3014) ob.talkTo = !ob.talkTo; else if (r == 3015) ob.noTrim = !ob.noTrim;
+                else if (r == 3016) { if (!ob.ownMix) wm::mixer::copySubmix(rt, wm::mixer::crMainIndex(mx.state()), bus); ob.ownMix = !ob.ownMix; selectSubmix(bus); }
                 else if (r >= 4088) ob.trimDb = float(r - 4100);
                 refreshStrips(); if (onControlRoom) onControlRoom(); return;
             }
             if (r == 2) wm::mixer::clearSubmix(rt, bus);
-            else if (r >= 2000) wm::mixer::mirrorSubmix(mx.state(), rt, bus, r - 2000);
-            else if (r >= 1000) wm::mixer::copySubmix(rt, bus, r - 1000);
+            else if (r >= 1000 && r < 3000) {
+                const int to = r % 1000; if (to >= int(mx.state().buses.size())) return;
+                if (wm::mixer::mixSource(mx.state(), to) != to) mx.state().buses[size_t(to)].ownMix = true;   // a monitor that gets a mix copied to it has its own from now on
+                if (r >= 2000) wm::mixer::mirrorSubmix(mx.state(), rt, bus, to); else wm::mixer::copySubmix(rt, bus, to);
+            }
             refreshStrips(); if (onControlRoom) onControlRoom();
         });
     }
@@ -616,26 +714,43 @@ private:
     // lay the strips out in each row; the settings column and the FX panel sit right after the selected strip of its row
     void relayoutRows() {
         MockRow* rows[4] = {&rIn, &rPb, &rOut, &rCr};
-        for (auto* row : rows) {
-            int x = 0; bool hostsFx = false;
+        const int gap = 6, w = areaW;
+        // 2 ROW (TotalMix 19.5.1): inputs and playbacks side by side in one row, outputs below. The split follows how many strips each side has.
+        int want[4] = {0, 0, 0, 0}; for (int k = 0; k < 4; ++k) want[k] = rowWidth(*rows[k]);
+        int wIn = w, wPb = w;
+        if (twoRow) { const int tot = juce::jmax(1, want[0] + want[1]); wIn = juce::jlimit(200, w - gap - 200, (w - gap) * juce::jmax(1, want[0]) / tot); wPb = w - gap - wIn; }
+        const int crW = want[3] + 2; const bool hasCr = want[3] > 0; rCr.setVisible(hasCr);
+        const int widths[4] = {wIn, wPb, hasCr ? w - crW - gap : w, crW};
+        const bool wrapIn = wm::mixer::settings().getOpt("rowsIn", 0) > 0.5f && !twoRow;   // Settings, 2-row inputs: the input row wraps onto a second line
+        for (int k = 0; k < 4; ++k) {
+            auto* row = rows[k]; int x = 0, y = 0, right = 0; bool hostsFx = false, fxSecond = false;
+            const bool wrap = wrapIn && k == 0 && want[0] > widths[0] - 2;
             for (auto& s : strips) {
                 if (s->getParentComponent() != &row->inner) continue;
-                s->setBounds(x, 0, MockStrip::kW, 247); x += MockStrip::kW;
+                const int sw = s->stripW(), extra = !s->isBus && s->idx == selectedChannel ? (panelOpen_ ? 108 : 0) + (fxOpen_ ? 214 : 0) : 0;
+                if (wrap && y == 0 && x + sw + extra > widths[k] - 2) { x = 0; y = 247; }
+                s->setBounds(x, y, sw, 247); x += sw;
                 if (!s->isBus && s->idx == selectedChannel) {
-                    if (panelOpen_) { row->inner.addAndMakeVisible(settings); settings.setBounds(x, 0, 108, 247); x += 108; }
-                    if (fxOpen_) { row->inner.addAndMakeVisible(fxPanel); fxPanel.setBounds(x, 0, 214, 366); x += 214; hostsFx = true; }
+                    if (panelOpen_) { row->inner.addAndMakeVisible(settings); settings.setBounds(x, y, 108, 247); x += 108; }
+                    if (fxOpen_) { row->inner.addAndMakeVisible(fxPanel); fxPanel.setBounds(x, y, 214, 366); fxPanel.toFront(false); x += 214; hostsFx = true; fxSecond = y > 0; }
                 }
+                right = juce::jmax(right, x);
             }
-            row->innerH = hostsFx ? 372 : MockRow::kStripH;
-            row->setContentWidth(x);
+            const int lines = wrap && y > 0 ? 2 : 1;
+            row->innerH = hostsFx && (lines == 1 || fxSecond) ? 247 * (lines - 1) + 372 : MockRow::kStripH * lines;
+            want[k] = right;
         }
-        int w = areaW, y = 0;
-        rIn.setBounds(0, y, w, rIn.fullH()); y += rIn.fullH() + 6;
-        rPb.setBounds(0, y, w, rPb.fullH()); y += rPb.fullH() + 6;
-        int nCr = crCount(); int crW = nCr * MockStrip::kW + 2; rCr.setVisible(nCr > 0);
-        rOut.setBounds(0, y, nCr > 0 ? w - crW - 6 : w, rOut.fullH()); rCr.setBounds(w - crW, y, crW, rCr.fullH()); y += juce::jmax(rOut.fullH(), rCr.fullH());
-        for (auto* row : rows) row->setContentWidth(row->contentW);
-        totalH = y; body.setBounds(0, -scrollY(), areaW, totalH); repaint();
+        int y = 0;
+        rIn.setBounds(0, y, wIn, rIn.fullH());
+        if (twoRow) { rPb.setBounds(wIn + gap, y, wPb, rPb.fullH()); y += juce::jmax(rIn.fullH(), rPb.fullH()) + gap; }
+        else { y += rIn.fullH() + gap; rPb.setBounds(0, y, w, rPb.fullH()); y += rPb.fullH() + gap; }
+        rOut.setBounds(0, y, widths[2], rOut.fullH()); rCr.setBounds(w - crW, y, crW, rCr.fullH()); y += juce::jmax(rOut.fullH(), hasCr ? rCr.fullH() : 0);
+        for (int k = 0; k < 4; ++k) rows[k]->setContentWidth(want[k]);
+        totalH = y; body.setBounds(0, -scrollY(), areaW, totalH); lockPane.setBounds(0, 0, areaW, getHeight()); repaint();
+    }
+    int rowWidth(MockRow& row) {
+        int x = 0; for (auto& s : strips) if (s->getParentComponent() == &row.inner) x += s->stripW() + (!s->isBus && s->idx == selectedChannel ? (panelOpen_ ? 108 : 0) + (fxOpen_ ? 214 : 0) : 0);
+        return x;
     }
     int scrollPx = 0; int totalH = 0;
     int scrollY() { scrollPx = juce::jlimit(0, juce::jmax(0, totalH - getHeight()), scrollPx); return scrollPx; }
@@ -653,7 +768,7 @@ private:
         for (auto* x : {&muteAll, &soloAll}) { x->circle = true; x->fontSize = 9.0f; }
         auto sh = [this, &b](MockButton& x, const juce::String& t, const char* tip, bool* flag) { b(x, t, tip, [this, &x, flag] { *flag = !*flag; x.setToggleState(*flag, juce::dontSendNotification); applyShow(); }); x.setToggleState(*flag, juce::dontSendNotification); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.fillOn = juce::Colour(0xff01fcdc); x.textOn = juce::Colours::black; };
         sh(showFxB, "FX", "Show the FX button on channel strips", &showFx); sh(showTrimB, "TRIM", "Show the T (trim) button on channel strips", &showTrim); sh(showNamesB, "NAMES", "Show the hardware label under each strip", &showNames);
-        b(storeB, "Store", "Store the current mix as a snapshot", [this] { int n = int(mx.snapshotNames().size()) + 1; mx.store("Snapshot " + std::to_string(n)); refreshSnaps(); });
+        b(storeB, "Store", "Store the current mix as a snapshot", [this] { if (onStoreSnap) onStoreSnap(); refreshSnaps(); });
         b(reverbB, juce::CharPointer_UTF8("FX \xC2\xB7 Reverb / Echo   \xE2\x96\xB8"), "Reverb and echo of the FX bus", [this] { if (onOpenReverb) onOpenReverb(); });
         reverbB.fill = juce::Colour(0xff3308af); reverbB.edge = juce::Colour(0xff3308af); reverbB.textCol = juce::Colours::white; reverbB.radius = 3.0f; reverbB.fontSize = 9.0f;
         b(crDim, "dim", "Dim the control room outputs by the dim amount; click again to return to the previous level", [this] { auto* f = cr0(); if (!f) return; bool v = !f->dim; eachCr([v](wm::mixer::Bus& b) { b.dim = v; }); refreshStrips(); });
@@ -692,29 +807,72 @@ private:
         meterPost.setToggleState(true, juce::dontSendNotification);
         meterPost.onClick = [this] { meterIsRms = false; meterPost.setToggleState(true, juce::dontSendNotification); meterRms.setToggleState(false, juce::dontSendNotification); };
         meterRms.onClick = [this] { meterIsRms = true; meterPost.setToggleState(false, juce::dontSendNotification); meterRms.setToggleState(true, juce::dontSendNotification); };
-        vo(show2Row, "2 ROW", "Show the strips in two rows (not wired yet)"); show2Row.onClick = [this] { twoRow = !twoRow; show2Row.setToggleState(twoRow, juce::dontSendNotification); };
+        twoRow = wm::mixer::settings().getOpt("twoRow", 0) > 0.5f; vo(show2Row, "2 ROW", "Two rows: inputs and playbacks side by side, outputs below"); show2Row.setToggleState(twoRow, juce::dontSendNotification);
+        show2Row.onClick = [this] { twoRow = !twoRow; show2Row.setToggleState(twoRow, juce::dontSendNotification); wm::mixer::settings().setOpt("twoRow", twoRow ? 1.0f : 0.0f); if (onPrefs) onPrefs(); relayoutRows(); };
         for (auto* x : {&showFxB, &showTrimB, &showNamesB}) { x->fillOn = juce::Colours::white; x->textOn = juce::Colour(0xff3308af); }
         auto menuBar = [this](MockButton& x, const juce::String& t, const char* tip, const char* what) { x.setButtonText(t); x.setTooltip(tip); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.textCol = juce::Colours::white; x.radius = 3.0f; x.fontSize = 9.0f; x.bold = true; sidebar.addAndMakeVisible(x);
             x.onClick = [&x, what] { juce::PopupMenu m; m.addItem(1, juce::String(what) + " (coming soon)", false); m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&x)); }; };
         menuBar(groupsB, juce::CharPointer_UTF8("Groups   \xE2\x96\xB8"), "Fader, mute and solo groups (4 each), and the temporary fader group (Shift-click faders)", "Groups");
         groupsB.onClick = [this] { showGroupsMenu(); };
-        menuBar(presetsB, juce::CharPointer_UTF8("Layout presets   \xE2\x96\xB8"), "Saved strip layouts (coming soon)", "Layout presets");
+        menuBar(presetsB, juce::CharPointer_UTF8("Layout presets   \xE2\x96\xB8"), "Which strips show, narrow strips, open panels: six presets, and the Sub view (only the strips of the current mix)", "Layout presets");
+        presetsB.onClick = [this] { showLayoutMenu(); };
         menuBar(remoteB, juce::CharPointer_UTF8("Remote \xC2\xB7 MIDI / OSC   \xE2\x96\xB8"), "MIDI and OSC remote control: what is on", "Remote");
         remoteB.onClick = [this] {
             auto& p = wm::mixer::settings(); juce::PopupMenu m;
             const bool midiOn = p.getOpt("rcMidi", 0) > 0.5f, oscOn = p.getOpt("rcOsc", 0) > 0.5f;
             m.addItem(1, "MIDI control" + (p.rcMidiIn.empty() ? juce::String(": no input (gear menu, MIDI control input)") : ": " + juce::String(p.rcMidiIn)), !p.rcMidiIn.empty(), midiOn && !p.rcMidiIn.empty());
             m.addItem(2, "OSC control, UDP port " + juce::String(int(p.getOpt("oscPort", 7001) + 0.5f)) + " in, " + juce::String(int(p.getOpt("oscPortOut", 9001) + 0.5f)) + " out", true, oscOn);
-            m.addItem(3, "Mackie Control (not available yet)", false);
+            m.addItem(3, "Mackie Control on the MIDI remotes", true, p.getOpt("rcMackie", 1) > 0.5f);
             m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&remoteB), [](int r) {
                 auto& q = wm::mixer::settings();
-                if (r == 1) q.setOpt("rcMidi", q.getOpt("rcMidi", 0) < 0.5f); else if (r == 2) q.setOpt("rcOsc", q.getOpt("rcOsc", 0) < 0.5f); });
+                if (r == 1) q.setOpt("rcMidi", q.getOpt("rcMidi", 0) < 0.5f); else if (r == 2) q.setOpt("rcOsc", q.getOpt("rcOsc", 0) < 0.5f); else if (r == 3) q.setOpt("rcMackie", q.getOpt("rcMackie", 1) < 0.5f); });
         };
-        snaps.setTooltip("Snapshots: click to recall"); snaps.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); snaps.setModel(&snapModel); snapModel.owner = this; snaps.setRowHeight(14); sidebar.addAndMakeVisible(snaps);
-        sidebar.addAndMakeVisible(loudPanel); loudPanel.onReset = [this] { eng.loudness().resetRequest = true; };
+        snaps.setTooltip("Snapshots: click to recall, right-click to overwrite, rename or delete"); snaps.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); snaps.setModel(&snapModel); snapModel.owner = this; snaps.setRowHeight(14); sidebar.addAndMakeVisible(snaps);
+        sidebar.addAndMakeVisible(loudPanel); loudPanel.onReset = [this] { eng.loudness().resetRequest = true; }; loudPanel.scope = [this](float* l, float* r, int n) { return eng.scope(l, r, n); };
+    }
+    // Layout presets (TotalMix 19.5.3): per preset which strips are hidden or narrow, which rows are closed, 2 ROW and the Sub view. Saved in the settings.
+    std::string layoutNow() {
+        auto& st = mx.state(); std::string o = "c"; auto fl = [](bool h, bool n) { return char('0' + (h ? 1 : 0) + (n ? 2 : 0)); };
+        for (auto& c : st.channels) o += fl(c.hidden, c.narrow);
+        o += "b"; for (auto& b : st.buses) o += fl(b.hidden, b.narrow);
+        o += "r"; for (auto* r : {&rIn, &rPb, &rOut, &rCr}) o += r->collapsed ? '1' : '0';
+        o += twoRow ? '1' : '0'; o += subView ? '1' : '0'; return o;
+    }
+    void applyLayout(const std::string& s) {
+        auto& st = mx.state(); const size_t b = s.find('b'), r = s.find('r'); if (s.empty() || s[0] != 'c' || b == std::string::npos || r == std::string::npos) return;
+        for (size_t i = 0; i < st.channels.size(); ++i) { const int f = 1 + i < b ? s[1 + i] - '0' : 0; st.channels[i].hidden = f & 1; st.channels[i].narrow = f & 2; }
+        for (size_t i = 0; i < st.buses.size(); ++i) { const int f = b + 1 + i < r ? s[b + 1 + i] - '0' : 0; st.buses[i].hidden = f & 1; st.buses[i].narrow = f & 2; }
+        MockRow* rows[4] = {&rIn, &rPb, &rOut, &rCr}; for (size_t k = 0; k < 4; ++k) if (r + 1 + k < s.size()) rows[k]->collapsed = s[r + 1 + k] == '1';
+        if (r + 6 < s.size()) { twoRow = s[r + 5] == '1'; subView = s[r + 6] == '1'; }
+        show2Row.setToggleState(twoRow, juce::dontSendNotification); wm::mixer::settings().setOpt("twoRow", twoRow ? 1.0f : 0.0f); rebuild(); if (onStructure) onStructure();
+    }
+    void showLayoutMenu() {
+        juce::PopupMenu m, store; auto& p = wm::mixer::settings(); const auto now = layoutNow();
+        m.addItem(1, "All strips"); m.addItem(2, "Sub view: only the strips of the current mix", true, subView); m.addItem(3, "Narrow every strip"); m.addItem(4, "Widen every strip"); m.addSeparator();
+        for (int k = 1; k <= 6; ++k) { const auto s = p.getStr("layout" + std::to_string(k)); m.addItem(10 + k, "Layout " + juce::String(k) + (s.empty() ? " (empty)" : ""), !s.empty(), !s.empty() && s == now); store.addItem(20 + k, "Layout " + juce::String(k)); }
+        m.addSeparator(); m.addSubMenu("Store the current layout in", store);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&presetsB), [this, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
+            if (!safe || r <= 0) return;
+            auto& st = mx.state(); auto& q = wm::mixer::settings();
+            if (r == 1) { for (auto& c : st.channels) c.hidden = false; for (auto& b : st.buses) b.hidden = false; subView = false; }
+            else if (r == 2) subView = !subView;
+            else if (r == 3 || r == 4) { for (auto& c : st.channels) c.narrow = r == 3; for (auto& b : st.buses) b.narrow = r == 3; }
+            else if (r > 20) { q.setStr("layout" + std::to_string(r - 20), layoutNow()); if (onPrefs) onPrefs(); return; }
+            else if (r > 10) { applyLayout(q.getStr("layout" + std::to_string(r - 10))); if (onPrefs) onPrefs(); return; }
+            rebuild(); if (onStructure) onStructure();
+        });
+    }
+    void snapMenu(int row) {
+        if (row < 0 || row >= int(snapNames.size())) return; const std::string n = snapNames[size_t(row)]; juce::PopupMenu m;
+        m.addItem(1, "Store the current mix here"); m.addItem(2, "Rename..."); m.addItem(3, "Delete");
+        m.showMenuAsync(juce::PopupMenu::Options(), [this, n, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
+            if (!safe || r <= 0 || !onSnapEdit) return;
+            if (r != 2) { onSnapEdit(r, n, {}); refreshSnaps(); return; }
+            auto* aw = new juce::AlertWindow("Rename snapshot", "New name:", juce::MessageBoxIconType::NoIcon); aw->addTextEditor("n", juce::String(n)); aw->addButton("OK", 1); aw->addButton("Cancel", 0);
+            aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw, n, safe](int k) { if (k == 1 && safe) { onSnapEdit(2, n, aw->getTextEditorContents("n").toStdString()); refreshSnaps(); } delete aw; }), false);
+        });
     }
     void applyShow() { for (auto& s : strips) s->showParts(showFx, showTrim, showNames); }
-    void refreshSnaps() { snapNames = mx.snapshotNames(); snaps.updateContent(); snaps.repaint(); }
     void layoutSidebar() {
         devLabel.setBounds(6, 6, 138, 22); undoB.setBounds(42, 34, 30, 22); redoB.setBounds(78, 34, 30, 22);
         muteAll.setBounds(40, 62, 22, 22); soloAll.setBounds(88, 62, 22, 22);
@@ -817,7 +975,7 @@ private:
             g.setColour(sel ? juce::Colour(0xff774bf9) : juce::Colour(0xff3a3e45)); g.fillRect(2, 3, 8, 8);
             g.setColour(mx_::ink); g.setFont(mx_::f(9.0f)); g.drawText(owner->snapNames[size_t(r)], 16, 0, w - 18, h, juce::Justification::centredLeft, true);
         }
-        void listBoxItemClicked(int r, const juce::MouseEvent&) override { if (owner && r < int(owner->snapNames.size())) { if (owner->onRecallSnap) owner->onRecallSnap(owner->snapNames[size_t(r)]); else { owner->mx.recall(owner->snapNames[size_t(r)]); owner->refreshAll(); } } }
+        void listBoxItemClicked(int r, const juce::MouseEvent& e) override { if (owner && e.mods.isPopupMenu()) { owner->snapMenu(r); return; } if (owner && r < int(owner->snapNames.size())) { if (owner->onRecallSnap) owner->onRecallSnap(owner->snapNames[size_t(r)]); else { owner->mx.recall(owner->snapNames[size_t(r)]); owner->refreshAll(); } } }
     };
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; wm::engine::AudioEngine& eng;
     MockRow rIn, rPb, rOut, rCr; MockSettings settings; MockFxPanel fxPanel;
@@ -833,6 +991,13 @@ private:
             s->setGanged(g);
         }
     }
+    // Lock UI (TotalMix 19.6): covers the strips so nothing in the mix moves by accident; the control room, snapshots and scrolling still work.
+    struct LockPane : juce::Component, juce::SettableTooltipClient {
+        std::function<void(float)> onWheel; LockPane() { setTooltip("The mixer is locked (gear menu, Lock the mixer)"); }
+        void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (onWheel) onWheel(w.deltaY); }
+        void paint(juce::Graphics& g) override { auto r = juce::Rectangle<int>(getWidth() - 74, 4, 68, 16); g.setColour(juce::Colour(0xffff9000)); g.fillRoundedRectangle(r.toFloat(), 4.0f); g.setColour(juce::Colours::black); g.setFont(mx_::f(9.0f, true)); g.drawText("LOCKED", r, juce::Justification::centred, false); }
+    } lockPane;
+    wm::mixer::ChannelSends sendClip; bool subView = false;
     Side sidebar; LoudPanel loudPanel; juce::Label devLabel; MockButton spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
     bool fxOpen_ = false, panelOpen_ = false, showFx = true, showTrim = true, showNames = true; int areaW = 816, settingsX = 0;
 };

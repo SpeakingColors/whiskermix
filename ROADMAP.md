@@ -8,9 +8,9 @@ Standalone studio hub: TotalMix-style mixer for the RME Digiface USB, MIDI hub, 
 - [ ] Digiface: first run on real hardware (udev rule, bulk interface claim next to the kernel driver, every control)
 - [ ] Later: other interface brands and a native audio fallback when the sound card is not there (software mixer only)
 - [x] Digiface: handle table, every input and playback strip, every hardware output fader (all-faders capture 2026-10-20)
-- [ ] Digiface: still undecoded: meters (interrupt IN 0x83 and bulk IN 0x84), submix selection, the second register set, mono output faders, startup writes
-- [ ] App window built from the approved mockups (same layout, look, wood cheeks); today's JUCE pages are functional stand-ins
-- [ ] JUCE app on cat-ui: mixer page first (inputs, playbacks, outputs, mute red, solo yellow, per-strip settings panel that opens and closes without folding the channel)
+- [x] Digiface: route table for every output, signed gains, hardware meters (0.6.0, from replaying the captures)
+- [ ] Digiface: still undecoded: mono output faders, startup writes, how many routes it holds
+- [x] App window built from the approved mockups
 - [x] Channel layout: name, icon, colour, stereo link and hide per strip (Settings page, saved in the workspace). Per-tab layouts not done
 - [x] Own FX (the Digiface has no DSP), in code with unit tests: channel EQ and compressor, plate, hall, shimmer and velvet reverb, shimmer delay, pitch shifter; FX Off is a true bypass
 - [x] Per-channel FX chain in the engine (Reverb, Echo, Chorus, Phaser, Flanger, M/S, MB Comp, Limiter, Purr Trio, Opto) with Off = bypass, tested; FX panel in the real window (first version, needs a look on screen)
@@ -26,7 +26,7 @@ Standalone studio hub: TotalMix-style mixer for the RME Digiface USB, MIDI hub, 
 - [x] Named snapshots (full state copy) and workspace files (.wmix) with autosave
 - [x] Mixer: stereo split and join on hardware pairs like the TotalMix Stereo button
 - [x] Release: one zip per system with installers, uninstallers and PDF manual (test builds, not tested on real machines)
-- [ ] Talkback and listenback, main out recall, MIDI/Mackie and OSC ports
+- [x] Talkback and listenback, main out recall, MIDI, Mackie Control and OSC ports (not tried on real controllers)
 
 ## Every cat plugin
 - Draw through `catui::RenderGate` so meters and animations stop when the window is not in front (audio, automation and MIDI keep running)
@@ -47,5 +47,4 @@ Ferrofish: the SysEx protocol is not documented but not restricted, and Ferrofis
 - [ ] Per-monitor trim; Pulse 16 backend, MIDI hub and plugins were not part of the review.
 - [x] Streaming, calls and Bluetooth: virtual devices (Stream, Mic, Computer, Chat), DISCORD strip, STREAM and CHAT MIC outputs, `wm-links` rules with a user service. Stand-in tests only.
 - [x] Walnut wood cheeks (same images as cat-ui) in the app and the standalone mockup; A, B, C monitor buttons in the control room.
-- [ ] The app screens are not pixel-identical to the standalone mockup (the mockup has an FX tab, Recall, Talkback, Ext. input, Mute FX and "Main fed by" in the control room, and a different sidebar style). Port or retire those parts.
 

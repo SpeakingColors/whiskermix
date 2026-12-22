@@ -18,7 +18,7 @@ namespace wm::mixer {
 
 #define WM_BUS_FIELDS(X) X(reverb.p.decay) X(reverb.p.dampHz) X(reverb.p.preDelayMs) X(reverb.p.size) X(reverb.p.modDepth) X(reverb.p.color) \
     X(reverb.shimmerSemis) X(reverb.shimmerAmount) X(reverb.shimmer2Semis) X(reverb.shimmer2Amount) X(reverb.wetHpHz) X(reverb.wetLpHz) X(reverb.mix) X(delay.timeMs) X(delay.feedback) X(delay.shiftSemis) \
-    X(delay.dampHz) X(delay.mix) X(delay.shimmerAmount)
+    X(delay.dampHz) X(delay.mix) X(delay.shimmerAmount) X(chorus.rateHz) X(chorus.depth) X(chorus.width) X(chorus.mix)
 
 // Most a state may hold; the audio engine is built for the same numbers (checked there).
 constexpr size_t kStateMaxChannels = 64, kStateMaxBuses = 24, kStateMaxName = 64;
@@ -141,7 +141,7 @@ inline std::string toJson(const State& st) {
         o += i ? ",{" : "{";
         o += "\"name\":\"" + jsonEscape(bu.name) + "\",\"volume\":" + num(bu.volumeDb, 3) + ",\"dim\":" + b01(bu.dim) + ",\"dimDb\":" + num(bu.dimDb, 1) + ",\"mono\":" + b01(bu.mono)
            + ",\"bmute\":" + b01(bu.mute) + ",\"crm\":" + b01(bu.controlRoom) + ",\"crr\":" + std::to_string(bu.crRole) + ",\"bpan\":" + num(bu.pan, 3) + ",\"blink\":" + b01(bu.link)
-           + ",\"bsolo\":" + b01(bu.solo) + ",\"rvOn\":" + b01(bu.reverbOn) + ",\"dlOn\":" + b01(bu.delayOn) + ",\"rvType\":" + std::to_string(int(bu.reverb.type))
+           + ",\"bsolo\":" + b01(bu.solo) + ",\"rvOn\":" + b01(bu.reverbOn) + ",\"dlOn\":" + b01(bu.delayOn) + ",\"chOn\":" + b01(bu.chorusOn) + ",\"rvType\":" + std::to_string(int(bu.reverb.type))
            + ",\"hw\":" + std::to_string(bu.hwFirst) + ",\"st\":" + b01(bu.stereo) + ",\"fol\":" + std::to_string(bu.followOf) + ",\"fxr\":" + b01(bu.fxReturn)
            + ",\"chk\":" + std::to_string(bu.check) + ",\"polL\":" + b01(bu.polL) + ",\"polR\":" + b01(bu.polR) + ",\"trim\":" + num(bu.trimDb, 2) + ",\"lim\":" + b01(bu.limiter)
            + ",\"own\":" + b01(bu.ownMix) + ",\"tkTo\":" + b01(bu.talkTo) + ",\"noTr\":" + b01(bu.noTrim) + ",\"colour\":" + std::to_string(bu.colour) + ",\"emoji\":\"" + jsonEscape(bu.emoji) + "\",\"hide\":" + b01(bu.hidden) + ",\"nar\":" + b01(bu.narrow)
@@ -186,7 +186,8 @@ inline void sanitizeState(State& st) {
     for (auto& b : st.buses) {
         cl(b.volumeDb, -120, 6, -120); cl(b.dimDb, -60, 0, -20); cl(b.pan, -1, 1, 0);
         if (b.crRole < 0 || b.crRole > 15) b.crRole = 0;
-        clampFx(b.room); b.room.compOn = false; if (b.colour < 0 || b.colour > 8) b.colour = 0; if (b.emoji.size() > kStateMaxName) b.emoji.resize(kStateMaxName);
+        clampFx(b.room); b.room.compOn = false; b.room.eqOn = b.roomEqOn;
+        cl(b.chorus.rateHz, 0.05f, 5, 0.6f); cl(b.chorus.depth, 0, 100, 40); cl(b.chorus.width, 0, 100, 100); cl(b.chorus.mix, 0, 100, 50); if (b.colour < 0 || b.colour > 8) b.colour = 0; if (b.emoji.size() > kStateMaxName) b.emoji.resize(kStateMaxName);
         cl(b.subHz, 30, 200, 80); cl(b.subDb, -24, 12, 0);
         hw(b.hwFirst, b.stereo);
         if (b.name.size() > kStateMaxName) b.name.resize(kStateMaxName);
@@ -255,7 +256,7 @@ inline bool fromJson(const std::string& s, State& st) {
         numField(s, p, e, "bpan", b.pan, -1, 1); boolField(s, p, e, "blink", b.link); boolField(s, p, e, "bsolo", b.solo);
         if (field(s, p, e, "crm", v)) { b.controlRoom = v == "1"; sawCr = true; }
         intField(s, p, e, "crr", b.crRole, 0, 15);
-        boolField(s, p, e, "rvOn", b.reverbOn); boolField(s, p, e, "dlOn", b.delayOn);
+        boolField(s, p, e, "rvOn", b.reverbOn); boolField(s, p, e, "dlOn", b.delayOn); boolField(s, p, e, "chOn", b.chorusOn);
         { int t = int(b.reverb.type); intField(s, p, e, "rvType", t, 0, int(wm::engine::ReverbType::Velvet)); b.reverb.type = wm::engine::ReverbType(t); }
         intField(s, p, e, "hw", b.hwFirst, -1, 33); boolField(s, p, e, "st", b.stereo);
         intField(s, p, e, "fol", b.followOf, -1, int(kStateMaxBuses));

@@ -58,6 +58,7 @@ public:
         pflL_.assign(size_t(maxFrames), 0.0f); pflR_.assign(size_t(maxFrames), 0.0f); cueL_.assign(size_t(maxFrames), 0.0f); cueR_.assign(size_t(maxFrames), 0.0f);
         roomL_.assign(kMaxBuses, ChannelFx{}); roomR_.assign(kMaxBuses, ChannelFx{}); xL_.assign(kMaxBuses, Crossover{}); xR_.assign(kMaxBuses, Crossover{}); subSum_.assign(size_t(maxFrames), 0.0f);
         rev_.assign(kMaxBuses, ReverbUnit{}); dly_.assign(kMaxBuses, ShimmerDelay{});
+        cho_.assign(kMaxBuses, StereoChorus{}); for (auto& c : cho_) c.prepare(sr_);
         for (auto& r : rev_) r.prepare(sr_);
         for (auto& d : dly_) d.prepare(sr_);
         zero_.assign(size_t(maxFrames), 0.0f); feedBuf_.assign(kMaxChannels, std::vector<float>(size_t(maxFrames))); mapPtrs_.assign(kMaxChannels, nullptr);
@@ -312,10 +313,11 @@ public:
                 }
             }
             if (bus.pan != 0.0f) { float *L = out[b * 2], *R = out[b * 2 + 1]; const float gl = bus.pan > 0 ? 1.0f - bus.pan : 1.0f, gr = bus.pan < 0 ? 1.0f + bus.pan : 1.0f; for (int i = 0; i < n; ++i) { L[i] *= gl; R[i] *= gr; } }
-            if ((bus.delayOn || bus.reverbOn) && !st.fn.muteFx) {   // Mute FX: no reverb or echo anywhere
+            if ((bus.delayOn || bus.reverbOn || bus.chorusOn) && !st.fn.muteFx) {   // Mute FX: no reverb or echo anywhere
                 float *L = out[b * 2], *R = out[b * 2 + 1];
                 for (int i = 0; i < n; ++i) {
                     float l = L[i], r = R[i];
+                    if (bus.chorusOn) cho_[b].process(l, r, bus.chorus);
                     if (bus.delayOn) dly_[b].process(l, r, l, r, bus.delay);
                     if (bus.reverbOn) rev_[b].process(l, r, l, r, bus.reverb);
                     L[i] = l; R[i] = r;
@@ -393,6 +395,7 @@ private:
     std::vector<ChannelChain> chain_;
     std::unique_ptr<std::atomic<float>[]> fxIn_, fxOut_;
     std::atomic<long long> noiseLeft_{0}; std::atomic<float> noiseDb_{-20.0f}; PinkNoise pinkL_{22222}, pinkR_{777};   // monitor test noise
+    std::vector<StereoChorus> cho_;
     std::vector<ReverbUnit> rev_;
     std::vector<ShimmerDelay> dly_;
     std::vector<std::vector<float>> buf_;

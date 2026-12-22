@@ -40,6 +40,9 @@ public:
     // The routing matrix. Without it (older callers, tests) every channel plays on the Main output at its fader.
     void setRouting(const wm::mixer::RoutingMatrix* rt) { rt_ = rt; }
 
+    // false = only the output volumes are written (the bulk interface is held by another driver).
+    void setRoutesEnabled(bool on) { if (on != routesOn_) { routesOn_ = on; invalidate(); } }
+
     // Forget what was sent so the next sync() clears the route table and writes everything again (after the device reconnects).
     void invalidate() { live_.clear(); used_.clear(); ctl_.clear(); cleared_ = false; }
 
@@ -48,11 +51,11 @@ public:
         int n = 0; failed_ = false;
         const auto& st = m.state();
         std::vector<Word> w;
-        if (!cleared_) {   // what the table holds at the start is unknown: end every route first
+        if (!cleared_ && routesOn_) {   // what the table holds at the start is unknown: end every route first
             for (int h = 0; h < kMaxHandles; ++h) w.push_back({0, uint8_t(kFirstHandle + h), 0});
             cleared_ = true;
         }
-        const auto want = routes(m);
+        const auto want = routesOn_ ? routes(m) : std::map<uint16_t, uint16_t>{};
         // 1. routes that ended free their handles
         for (auto it = live_.begin(); it != live_.end();) {
             if (want.count(it->first)) { ++it; continue; }
@@ -204,7 +207,7 @@ private:
     const wm::mixer::RoutingMatrix* rt_ = nullptr;
     std::vector<int> mons_;   // monitor buses in order A, B, C, ...
     int monSel_ = 0;          // which of them plays
-    bool failed_ = false, cleared_ = false;
+    bool failed_ = false, cleared_ = false, routesOn_ = true;
     int dropped_ = 0;
     std::map<uint16_t, Route> live_; std::set<uint8_t> used_;
     std::map<uint16_t, int> ctl_;

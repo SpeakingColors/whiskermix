@@ -1,4 +1,4 @@
-// FX panel of one channel (the mockup's panel that opens beside the channel). Twelve FX: EQ, Dynamics and the ten chain FX
+// FX panel of one channel (the mockup's panel that opens beside the channel). Fourteen FX: EQ, Dynamics and the twelve chain FX
 // in engine/Chain.h. RULE: Off = bypass. An FX that is off shows idle meters ("off"), dimmed knobs, and the engine does not
 // run it at all. Included by MixerView.h (needs Meter and col::).
 #pragma once
@@ -39,14 +39,14 @@ public:
         g.setColour(juce::Colour(0xffb9b6ae)); g.setFont(8.0f);
         g.drawText(inTxt, meterIn.getX() - 6, meterIn.getBottom() + 2, 34, 10, juce::Justification::centred); g.drawText(outTxt, meterOut.getX() - 6, meterOut.getBottom() + 2, 34, 10, juce::Justification::centred);
         g.drawText("IN", meterIn.getX(), meterIn.getY() - 11, 22, 10, juce::Justification::centred); g.drawText("OUT", meterOut.getX(), meterOut.getY() - 11, 22, 10, juce::Justification::centred);
-        g.setFont(9.0f); g.drawText(kind == wm::engine::kMidSide ? "M/S works on a stereo strip" : on ? "On: the FX runs" : "Off: bypassed, the sound passes untouched", 10, 338, getWidth() - 20, 12, juce::Justification::centredLeft);
+        g.setFont(9.0f); g.drawText(kind == wm::engine::kMidSide ? "M/S works on a stereo strip" : on ? "On: the FX runs" : "Off: bypassed, the sound passes untouched", 10, 350, getWidth() - 20, 12, juce::Justification::centredLeft);
     }
     void resized() override {
         close.setBounds(getWidth() - 26, 5, 18, 18);
         typeBox.setBounds(10, 28, getWidth() - 62, 22); onBtn.setBounds(getWidth() - 46, 28, 37, 22);
         meterIn.setBounds(getWidth() - 70, 66, 22, 72); meterOut.setBounds(getWidth() - 45, 66, 22, 72);
         for (int i = 0; i < 4; ++i) { auto cell = juce::Rectangle<int>(10 + (i % 2) * 96, 158 + (i / 2) * 58, 96, 55); labels[i].setBounds(cell.removeFromBottom(12)); knobs[i].setBounds(cell); }
-        for (int i = 0; i < chips.size(); ++i) chips[i]->setBounds(10 + (i % 4) * 50, 278 + (i / 4) * 19, 48, 16);
+        for (int i = 0; i < chips.size(); ++i) chips[i]->setBounds(10 + (i % 4) * 50, 276 + (i / 4) * 18, 48, 16);
     }
 private:
     static std::vector<int> order() { std::vector<int> v = {kEq, kDyn}; for (int k = 0; k < wm::engine::kFxKinds; ++k) v.push_back(k); return v; }

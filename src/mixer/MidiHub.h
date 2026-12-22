@@ -17,7 +17,7 @@ struct MidiDevice {
     int colour = 0;                 // 0..8, same palette as mixer strips
     bool multi = false;             // single channel or a range
     int chLo = 1, chHi = 1;         // MIDI channels 1..16
-    int clock = 0;                  // 0 receive, 1 send, 2 off
+    int clock = 0;                  // 0 = receives the clock (follows), 1 = sends the clock (the master), 2 = off
     bool fPC = true, fCC = true, fTransport = true, fSysEx = false;
     bool online = true;
     bool operator==(const MidiDevice& o) const {
@@ -57,6 +57,16 @@ public:
         }
         return added;
     }
+
+    // Clock and transport (start, stop, continue, song position) of a device set to "send" go on to every device set to "receive".
+    // Nothing is forwarded until one device is marked as the sender, and never back to where it came from.
+    std::vector<std::string> clockTargets(const std::string& inPort) const {
+        const MidiDevice* src = nullptr; for (auto& d : devs_) if (d.inPort == inPort && d.clock == 1) src = &d;
+        std::vector<std::string> v; if (!src) return v;
+        for (auto& d : devs_) if (d.clock == 0 && !d.outPort.empty() && d.outPort != src->outPort && d.inPort != inPort && std::find(v.begin(), v.end(), d.outPort) == v.end()) v.push_back(d.outPort);
+        return v;
+    }
+    static bool isClockMessage(uint8_t status) { return status == 0xF8 || status == 0xFA || status == 0xFB || status == 0xFC || status == 0xF2; }
 
     // Snapshots store the whole device list (names, channels, filters, clock).
     void store(const std::string& n) { snaps_[n] = devs_; }

@@ -50,7 +50,8 @@ public:
 class ReverbView : public juce::Component {
 public:
     ReverbView(wm::mixer::Mixer& m, std::function<void()> changed) : mx(m), onChanged(std::move(changed)) {
-        busBox.addItem("Bus 1", 1); busBox.addItem("Bus 2", 2); busBox.setSelectedId(1, juce::dontSendNotification);
+        fillBuses(); busBox.setSelectedId(juce::jmax(0, wm::mixer::fxReturnIndex(mx.state())) + 1, juce::dontSendNotification);
+        busBox.setTooltip("The output these effects sit on. The FX SEND knob of every channel goes to the output marked FX return");
         busBox.onChange = [this] { refresh(); };
         addAndMakeVisible(busBox);
         const char* names[] = {"Plate", "Hall", "Shimmer Plate", "Shimmer Hall", "Velvet"};
@@ -63,7 +64,7 @@ public:
         auto tog = [this](juce::TextButton& b, const char* t, bool wm::mixer::Bus::*f) {
             b.setButtonText(t); b.setClickingTogglesState(true); b.setColour(juce::TextButton::buttonOnColourId, col::teal);
             b.onClick = [this, &b, f] { bus().*f = b.getToggleState(); edited(); }; addAndMakeVisible(b); };
-        tog(revOn, "Reverb ON", &wm::mixer::Bus::reverbOn); tog(dlyOn, "Delay ON", &wm::mixer::Bus::delayOn);
+        tog(revOn, "Reverb ON", &wm::mixer::Bus::reverbOn); tog(dlyOn, "Delay ON", &wm::mixer::Bus::delayOn); tog(choOn, "Chorus ON", &wm::mixer::Bus::chorusOn);
         add("Decay", 0, 1, 0.01, [](wm::mixer::Bus& b) -> float& { return b.reverb.p.decay; });
         add("Damping Hz", 500, 16000, 10, [](wm::mixer::Bus& b) -> float& { return b.reverb.p.dampHz; }, 3.0);
         add("Pre-delay ms", 0, 250, 1, [](wm::mixer::Bus& b) -> float& { return b.reverb.p.preDelayMs; });
@@ -83,14 +84,25 @@ public:
         add("Delay damping Hz", 500, 16000, 10, [](wm::mixer::Bus& b) -> float& { return b.delay.dampHz; }, 3.0);
         add("Delay shimmer", 0, 1, 0.01, [](wm::mixer::Bus& b) -> float& { return b.delay.shimmerAmount; });
         add("Delay mix", 0, 1, 0.01, [](wm::mixer::Bus& b) -> float& { return b.delay.mix; });
+        add("Chorus rate Hz", 0.05, 5, 0.01, [](wm::mixer::Bus& b) -> float& { return b.chorus.rateHz; });
+        add("Chorus depth %", 0, 100, 1, [](wm::mixer::Bus& b) -> float& { return b.chorus.depth; });
+        add("Chorus width %", 0, 100, 1, [](wm::mixer::Bus& b) -> float& { return b.chorus.width; });
+        add("Chorus mix %", 0, 100, 1, [](wm::mixer::Bus& b) -> float& { return b.chorus.mix; });
         graph.bus = [this]() -> const wm::mixer::Bus* { return &bus(); };
         addAndMakeVisible(graph);
         refresh();
     }
+    void fillBuses() {
+        const int keep = busBox.getSelectedId(), fr = wm::mixer::fxReturnIndex(mx.state()); busBox.clear(juce::dontSendNotification);
+        for (int i = 0; i < int(mx.state().buses.size()); ++i) busBox.addItem(juce::String(mx.state().buses[size_t(i)].name) + (i == fr ? " (FX return)" : ""), i + 1);
+        busBox.setSelectedId(juce::jlimit(1, juce::jmax(1, int(mx.state().buses.size())), keep), juce::dontSendNotification);
+    }
+    void visibilityChanged() override { if (isVisible()) refresh(); }
     void refresh() {   // after undo, recall, load
+        fillBuses();
         auto& b = bus();
         for (int i = 0; i < 5; ++i) typeB[i].setToggleState(int(b.reverb.type) == i, juce::dontSendNotification);
-        revOn.setToggleState(b.reverbOn, juce::dontSendNotification); dlyOn.setToggleState(b.delayOn, juce::dontSendNotification);
+        revOn.setToggleState(b.reverbOn, juce::dontSendNotification); dlyOn.setToggleState(b.delayOn, juce::dontSendNotification); choOn.setToggleState(b.chorusOn, juce::dontSendNotification);
         for (auto& r : rows) r->slider.setValue(double(r->ref(b)), juce::dontSendNotification);
         graph.repaint();
     }
@@ -98,11 +110,11 @@ public:
     void resized() override {
         auto r = getLocalBounds().reduced(10);
         auto top = r.removeFromTop(30);
-        busBox.setBounds(top.removeFromLeft(90).reduced(2));
-        for (auto& b : typeB) b.setBounds(top.removeFromLeft(110).reduced(2));
-        revOn.setBounds(top.removeFromLeft(100).reduced(2)); dlyOn.setBounds(top.removeFromLeft(100).reduced(2));
+        busBox.setBounds(top.removeFromLeft(170).reduced(2));
+        for (auto& b : typeB) b.setBounds(top.removeFromLeft(96).reduced(2));
+        revOn.setBounds(top.removeFromLeft(90).reduced(2)); dlyOn.setBounds(top.removeFromLeft(86).reduced(2)); choOn.setBounds(top.removeFromLeft(90).reduced(2));
         graph.setBounds(r.removeFromRight(r.getWidth() / 3).reduced(6));
-        int rowH = 30;
+        const int rowH = juce::jlimit(22, 30, r.getHeight() / juce::jmax(1, int(rows.size())));
         for (auto& row : rows) { auto line = r.removeFromTop(rowH); row->label.setBounds(line.removeFromLeft(150)); row->slider.setBounds(line); }
     }
 private:
@@ -123,7 +135,7 @@ private:
         rows.push_back(std::move(row));
     }
     wm::mixer::Mixer& mx; std::function<void()> onChanged;
-    juce::ComboBox busBox; juce::TextButton typeB[5], revOn, dlyOn;
+    juce::ComboBox busBox; juce::TextButton typeB[5], revOn, dlyOn, choOn;
     std::vector<std::unique_ptr<Row>> rows; DecayGraph graph;
 };
 }
