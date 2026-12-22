@@ -564,6 +564,8 @@ private:
         if (deviceStatus && devLabel.getText() != juce::String(deviceStatus())) { devLabel.setText(deviceStatus(), juce::dontSendNotification); devLabel.setTooltip(juce::String(deviceStatus())); }
     }
     // ---- structure
+    // After the current click is done: the strip that was clicked may be gone afterwards.
+    void rebuildSoon() { juce::MessageManager::callAsync([this, safe = juce::Component::SafePointer<MockMixerView>(this)] { if (safe) { rebuild(); if (onStructure) onStructure(); } }); }
     void rebuild() {
         strips.clear(); stripsOwned.clear();
         auto add = [this](MockRow& row, bool bus, int i) {
@@ -595,7 +597,7 @@ private:
                 if (r == 2) sendClip = wm::mixer::copySends(rt, c); else if (r == 3) wm::mixer::pasteSends(rt, c, sendClip); else if (r == 4) wm::mixer::clearSends(rt, c);
                 else if (r == 5) st->ch().narrow = !st->ch().narrow;
                 else if (r == 6 || r == 7) { const bool pb = st->ch().playback; for (auto& x : mx.state().channels) if (x.playback == pb) x.narrow = r == 6; }
-                else if (r == 8) { st->ch().hidden = true; juce::MessageManager::callAsync([this, safe = juce::Component::SafePointer<MockMixerView>(this)] { if (safe) { rebuild(); if (onStructure) onStructure(); } }); return; }
+                else if (r == 8) { st->ch().hidden = true; rebuildSoon(); return; }
                 refreshStrips(); relayoutRows(); if (onControlRoom) onControlRoom();
             };
             s->onRoute = [this](MockStrip*) { if (onOpenRouting) onOpenRouting(); };
@@ -635,7 +637,7 @@ private:
     void selectSubmix(int bus) {
         if (bus < 0 || bus >= int(mx.state().buses.size())) return;
         subCtx.bus = wm::mixer::mixSource(mx.state(), bus);   // monitors B, C, ... play the Main mix unless they have their own
-        applySubmixMode(); if (subView) juce::MessageManager::callAsync([this, safe = juce::Component::SafePointer<MockMixerView>(this)] { if (safe) rebuild(); });
+        applySubmixMode(); if (subView) rebuildSoon();
     }
     bool inSubView(int c) const { return subCtx.bus >= 0 && c < rt.inputs() && subCtx.bus < rt.outputs() && rt.routed(c, subCtx.bus); }
     void applySubmixMode() {

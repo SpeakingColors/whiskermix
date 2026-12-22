@@ -108,7 +108,7 @@ public:
         fxPage.eq.params = [this] { return &fxShown(); }; fxPage.comp.params = [this] { return &fx(); };
         fxPage.target.setTooltip("Edit the selected channel, or the room EQ of an output. Each monitor has its own room EQ, so it follows the A / B / C switch. Room EQ works on sound that passes through the computer, not on what the Digiface mixes by itself");
         fxPage.target.onChange = [this] { fxPage.room = fxPage.target.getSelectedId() - 2; syncFx(); fxPage.resized(); fxPage.repaint(); };
-        fxPage.presets.setTooltip("EQ start points"); fxPage.presets.onClick = [this] { juce::PopupMenu m; int id = 1; for (auto& e : eqPresets()) m.addItem(id++, e.name); m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&fxPage.presets), [this, safe = juce::Component::SafePointer<AppView>(this)](int r) { if (safe && r > 0) { applyEqPreset(fxShown(), eqPresets()[size_t(r - 1)]); fxPage.repaint(); } }); };
+        fxPage.presets.setTooltip("EQ start points"); fxPage.presets.onClick = [this] { showEqPresets(); };
         fxPage.comp.grDb = [this] { return eng.gainReductionDb(mixerView.selectedChannel); };
         for (auto* b : {&fxPage.eqOn, &fxPage.compOn}) { b->setClickingTogglesState(true); addAndMakeVisible(b); fxPage.addAndMakeVisible(b); }
         fxPage.eqOn.setButtonText("EQ"); fxPage.compOn.setButtonText("COMP");
@@ -131,6 +131,10 @@ public:
     void showPage(int i) { syncFx(); static const int idx[6] = {0, 2, 4, 5, 1, 6}; i = juce::jlimit(0, 5, i); tabs.setCurrentTabIndex(i == 4 ? (fxSub == 1 ? 3 : 1) : idx[i]); }
     void showFxSub(int k) { syncFx(); fxSub = juce::jlimit(0, 1, k); tabs.setCurrentTabIndex(fxSub == 1 ? 3 : 1); }
     int fxSubPage() const { return fxSub; }
+    void showEqPresets() {
+        juce::PopupMenu m; int id = 1; for (auto& e : eqPresets()) m.addItem(id++, e.name);
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&fxPage.presets), [this, safe = juce::Component::SafePointer<AppView>(this)](int r) { if (safe && r > 0) { applyEqPreset(fxShown(), eqPresets()[size_t(r - 1)]); fxPage.repaint(); } });
+    }
     void doUndo() { if (undo.canUndo()) apply(undo.undo(current())); }
     void doRedo() { if (undo.canRedo()) apply(undo.redo(current())); }
     bool canUndo() const { return undo.canUndo(); }
