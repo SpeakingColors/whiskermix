@@ -20,7 +20,8 @@ Checked on 2026-12-22 (v0.6.0) against the RME Digiface USB User's Guide (TotalM
 | Outputs other than Main and Main B in hardware | follows the decoded rule; one capture with another submix, or the first run, confirms it |
 | How many routes the Digiface holds | first run (WhiskerMix says when some do not fit) |
 | Mono hardware outputs | a capture of the INSERT fader |
-| Pulse 16: external rate and lock, active preset, MIDI indicator, partial preset load, BNC termination, MIDI control source, meter scale | captures, see `docs/PULSE16-PROTOCOL.md` |
+| Pulse 16: MIDI routing, BNC termination, MADI frames, delay compensation | candidate commands exist, never tried: to be tested one at a time on the unit |
+| Pulse 16: external rate and lock, active preset, MIDI indicator, partial preset load, meter scale | captures, see `docs/PULSE16-PROTOCOL.md` |
 | Mackie Control, OSC and MIDI remotes on real controllers | a controller |
 
 ## Not built
@@ -35,4 +36,4 @@ Checked on 2026-12-22 (v0.6.0) against the RME Digiface USB User's Guide (TotalM
 | Post FX meters | the Digiface has no effects either |
 | Themes | one look, the approved mockup |
 | Reference track A/B with level matching | not started; External input with its gain does the job for a player |
-| Pulse page: MIDI routing, language, delay compensation, PIN lock | commands unknown or front panel only |
+| Pulse page: language, PIN lock | front panel only |
