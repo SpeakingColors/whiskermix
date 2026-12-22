@@ -42,74 +42,31 @@ inline uint16_t encodeGain(float db) {
     return uint16_t(std::min<long>(v, kGainTop));
 }
 
+// Signed gain. Both ranges are 15-bit two's complement numbers: bit 15 picks the scale (1/4096 or 1/32768). This explains every value in the
+// captures, including the two that looked like markers: phase inverted 0xF000 = -1.0, M/S side 0x4000 = -0.5.
+inline uint16_t encodeAmp(double amp) {
+    const double a = std::min(2.0, std::fabs(amp));
+    if (a < 0.5 || (a == 0.5 && amp < 0)) { const int v = int(a * 32768.0); return uint16_t((amp < 0 ? 0x8000 - v : v) & 0x7FFF); }
+    const int v = int(a * 4096.0);
+    return uint16_t(0x8000 | ((amp < 0 ? 0x8000 - v : v) & 0x7FFF));
+}
+inline double decodeAmp(uint16_t v) { int x = v & 0x7FFF; if (x >= 0x4000) x -= 0x8000; return x / ((v & 0x8000) ? 4096.0 : 32768.0); }
+
 inline float decodeGain(uint16_t v) {
     if (v == 0) return -120.0f;
     const double amp = v < 0x8000 ? v / 32768.0 : (v - 0x8000) / 4096.0;
     return amp <= 0.0 ? -120.0f : float(20.0 * std::log10(amp));
 }
 
-// Slot table (CONFIRMED by the "all faders" capture, 2026-10-20). The device keeps 16 handles 0x40..0x4F. A flag word
-// (flag 0x40) binds a handle to a signal path: value = (reg << 9) | (playback << 8) | hardwareChannel, where
-// reg 0 and 2 feed the left output of the submix, reg 1 and 3 the right (2 and 3 are a second register set that is
-// always written with the same gain; its role is UNKNOWN). Gain words (flag 0) then set the gain of the bound path.
-// The vendor mixer uses handles 0x48..0x4B for the input strip being moved and 0x40..0x43 (or 0x44..0x47) for playback
-// strips, binding the four paths at the start of every gesture: left input -> reg 2 and 0, right input -> reg 3 and 1
-// (a mono strip binds the same channel to all four).
-constexpr uint8_t kInputSlot = 0x48, kPlaybackSlot = 0x40;
-inline uint16_t bindValue(int reg, bool playback, int hwChannel) {
-    return uint16_t(((reg & 3) << 9) | ((playback ? 1 : 0) << 8) | (hwChannel & 0xFF));
-}
-// Slot order within a strip block: slot+0 = reg 2 (L), slot+1 = reg 3 (R), slot+2 = reg 0 (L), slot+3 = reg 1 (R).
-constexpr int kSlotReg[4] = {2, 3, 0, 1};
-inline bool slotIsRight(int i) { return (kSlotReg[i] & 1) != 0; }
-
-// One strip write as the vendor mixer sends it: four bind words and four gains (left/right output paths).
-// gainL / gainR already include pan; phaseL / phaseR replace the gain with the phase-invert marker.
-inline std::vector<Word> stripBlock(uint8_t slot, bool playback, int hwFirst, bool stereo, uint16_t gainL, uint16_t gainR,
-                                    bool phaseL = false, bool phaseR = false) {
-    std::vector<Word> w;
-    for (int i = 0; i < 4; ++i) {
-        const bool right = slotIsRight(i);
-        const int hw = hwFirst + ((stereo && right) ? 1 : 0);
-        const uint16_t g = right ? (phaseR ? kPhaseInvert : gainR) : (phaseL ? kPhaseInvert : gainL);
-        w.push_back({g, uint8_t(slot + i), 0x00});
-        w.push_back({bindValue(kSlotReg[i], playback, hw), uint8_t(slot + i), 0x40});
-    }
-    return w;
-}
-// Gain-only update on an already bound block (what the vendor mixer sends while a fader keeps moving).
-inline std::vector<Word> stripGains(uint8_t slot, uint16_t gainL, uint16_t gainR, bool phaseL = false, bool phaseR = false) {
-    std::vector<Word> w;
-    for (int i = 0; i < 4; ++i) {
-        const bool right = slotIsRight(i);
-        w.push_back({right ? (phaseR ? kPhaseInvert : gainR) : (phaseL ? kPhaseInvert : gainL), uint8_t(slot + i), 0x00});
-    }
-    return w;
-}
-// Pan without pan law: the far side is attenuated, the near side keeps the fader gain. pan in [-1, 1].
-inline void panGains(float db, float pan, uint16_t& left, uint16_t& right) {
-    const float side = std::abs(std::clamp(pan, -1.0f, 1.0f));
-    const float farDb = side <= 0.0f ? db : (side >= 1.0f ? -120.0f : db + 20.0f * std::log10(1.0f - side));
-    left = encodeGain(pan > 0.0f ? farDb : db);     // panning right attenuates the left output
-    right = encodeGain(pan < 0.0f ? farDb : db);
-}
-
-// Older helpers kept for the tests of the first captures (input 1 and 2 on handles 0x48..0x4B).
-inline uint8_t gainByte(int input, int side) { return uint8_t(0x48 + 2 * input + side); }
-inline std::vector<Word> channelGain(int input, float db) {
-    const uint16_t v = encodeGain(db);
-    return {{v, gainByte(input, 0), 0}, {v, gainByte(input, 1), 0}};
-}
-inline std::vector<Word> channelGainPan(int input, float db, float pan) {
-    uint16_t l, r; panGains(db, pan, l, r);
-    return {{l, gainByte(input, 0), 0}, {r, gainByte(input, 1), 0}};
-}
-inline std::vector<Word> phase(int firstInput, int count, int side, bool invert, float db = 0.0f) {
-    std::vector<Word> w;
-    for (int i = 0; i < count; ++i)
-        w.push_back({invert ? kPhaseInvert : encodeGain(db), gainByte(firstInput + i, side), 0});
-    return w;
-}
+// Route table (CONFIRMED by replaying the "all faders" capture, 2026-12-22). One handle (0x40, 0x41, ...) is one live route: one hardware
+// input or playback channel to one hardware output channel, with its own gain. A word with flag 0x40 binds a handle to a route, a word with
+// flag 0 sets its gain; gain 0 ends the route and frees the handle, and a new route takes the lowest free handle. (In the capture COMPUTER
+// gets 40 41 44 45 because BROWSER still holds 42 43 46 47; once BROWSER is down, the next strips get 40 to 43.)
+// The bind value is (output << 9) | (playback << 8) | channel, all 0-based. Outputs 0 to 3 are in the captures (Main and its linked Main B);
+// higher outputs follow the same rule but no capture shows them yet. Handles 0x40 to 0x4F were seen in use; the size of the table is unknown.
+constexpr uint8_t kFirstHandle = 0x40;
+constexpr int kSeenHandles = 16, kMaxHandles = 192;
+inline uint16_t bindValue(int output, bool playback, int hwChannel) { return uint16_t(((output & 0x7F) << 9) | ((playback ? 1 : 0) << 8) | (hwChannel & 0xFF)); }
 
 // Hardware output volume (CONFIRMED by the "all faders" capture): vendor control OUT, wIndex = 0x0100 + output channel
 // (0-based hardware output). A stereo strip writes both channels with the same value. Main = outputs 0/1 (ADAT 1/2),

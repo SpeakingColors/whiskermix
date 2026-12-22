@@ -3,8 +3,8 @@
 //  - Stored groups: 4 places each for fader, mute and solo groups. Storing takes what is set now (the temporary fader group, the
 //    channels muted now, the channels soloed now). Switching a mute or solo group on mutes or solos its members; off releases them.
 //    A fader group that is on gangs its members like the temporary group.
-// Difference from TotalMix, said in the docs: a WhiskerMix mute group uses the channel mute (every output), while TotalMix mutes only
-// in the current submix; WhiskerMix has no per-route mute yet.
+// In SUBMIX mode a mute group mutes its channels in the current submix only, as in TotalMix (per-route mute); in FREE mode it uses the
+// channel mute, which works on every output.
 #pragma once
 #include <algorithm>
 #include <string>
@@ -28,12 +28,14 @@ inline std::vector<int> mutedNow(const State& st) { std::vector<int> v; for (siz
 inline std::vector<int> soloedNow(const State& st) { std::vector<int> v; for (size_t i = 0; i < st.channels.size(); ++i) if (st.channels[i].solo) v.push_back(int(i)); return v; }
 
 // Switches a group on or off. Mute / solo groups set their members; returns true when something changed.
-inline bool toggleGroup(State& st, int kind, int slot) {
+inline bool toggleGroup(State& st, int kind, int slot, RoutingMatrix* rt = nullptr, int submixBus = -1) {
     if (kind < 0 || kind > 2 || slot < 0 || slot > 3) return false;
     bool& on = st.groups.on[kind][slot]; on = !on;
     for (int c : st.groups.members[kind][slot]) {
         if (c < 0 || c >= int(st.channels.size())) continue;
-        if (kind == kMuteGroup) st.channels[size_t(c)].mute = on;
+        if (kind == kMuteGroup) {
+            if (rt && submixBus >= 0 && submixBus < rt->outputs() && c < rt->inputs()) rt->setMuted(c, submixBus, on); else st.channels[size_t(c)].mute = on;
+        }
         if (kind == kSoloGroup) st.channels[size_t(c)].solo = on;
     }
     return true;

@@ -63,7 +63,8 @@ int main() {
         fx.eqOn = false; fx.compOn = true; fx.threshDb = -20; fx.ratio = 4; fx.kneeDb = 0; fx.attackMs = 1; fx.releaseMs = 50;
         e2.sync(); for (int k = 0; k < 6; ++k) e2.process(ip2, op2, 4800);   // 0.1 peak = -20 dB: no reduction
         CHECK(near(e2.gainReductionDb(0), 0.0f, 0.5f));
-        for (auto& v : sine) v *= 5.0f; e2.sync();                           // -6 dB: 14 over, out = -20+3.5 -> GR ~ -10.5
+        for (auto& v : sine) { v *= 5.0f; }
+        e2.sync();                           // -6 dB: 14 over, out = -20+3.5 -> GR ~ -10.5
         for (int k = 0; k < 6; ++k) e2.process(ip2, op2, 4800);
         CHECK(near(e2.gainReductionDb(0), -10.5f, 1.0f));
         engine::Biquad bq = engine::Biquad::peak(48000, 1000, 12, 1);
@@ -239,7 +240,7 @@ int main() {
         mixer::Mixer m8(3, 5); mixer::RoutingMatrix r8(3, 5);
         auto& B = m8.state().buses;
         B[0].controlRoom = true; B[0].crRole = 1;                         // A (stereo)
-        B[1].controlRoom = true; B[1].crRole = 8; B[1].hwFirst = -1;      // C = 5.1 front pair
+        B[1].controlRoom = true; B[1].crRole = 8; B[1].hwFirst = -1; B[1].ownMix = true;      // C = 5.1 front pair
         B[2].followOf = 1; B[3].followOf = 1;                             // centre/LFE and surround
         for (int c = 0; c < 3; ++c) { r8.set(c, 1 + c, 0.0f); }           // strip c -> pair c of the 5.1 monitor
         engine::AudioEngine e8(m8, r8); e8.prepare(256);
@@ -247,6 +248,13 @@ int main() {
         auto run8 = [&]() { std::vector<const float*> ip; for (auto& v : in8) ip.push_back(v.data()); std::vector<float*> op; for (auto& v : out8) op.push_back(v.data()); e8.sync(); for (int i = 0; i < 60; ++i) e8.process(ip.data(), op.data(), 256); };
         mixer::selectMonitor(m8.state(), 1); run8();
         CHECK(std::fabs(out8[2][255]) > 0.01f && std::fabs(out8[4][255]) > 0.01f && std::fabs(out8[6][255]) > 0.01f);   // all three pairs play
+        {   // a monitor without a mix of its own plays the Main mix (TotalMix's Speaker B)
+            mixer::Mixer m9(1, 2); mixer::RoutingMatrix r9(1, 2); for (int k = 0; k < 2; ++k) { m9.state().buses[size_t(k)].controlRoom = true; m9.state().buses[size_t(k)].crRole = k + 1; }
+            r9.set(0, 0, 0.0f); engine::AudioEngine e9(m9, r9); e9.prepare(256); std::vector<float> i9(256, 0.5f); std::vector<std::vector<float>> o9(4, std::vector<float>(256)); const float* ip[1] = {i9.data()}; float* op[4] = {o9[0].data(), o9[1].data(), o9[2].data(), o9[3].data()};
+            auto go = [&] { e9.sync(); for (int i = 0; i < 60; ++i) e9.process(ip, op, 256); };
+            go(); CHECK(o9[0][255] > 0.3f && std::fabs(o9[2][255]) < 1e-6f); mixer::selectMonitor(m9.state(), 1); go(); CHECK(std::fabs(o9[0][255]) < 1e-6f && o9[2][255] > 0.3f);
+            m9.state().buses[1].ownMix = true; go(); CHECK(std::fabs(o9[2][255]) < 1e-4f); r9.set(0, 1, 0.0f); go(); CHECK(o9[2][255] > 0.3f);
+        }
         m8.state().buses[1].volumeDb = -6.0206f; run8(); const float f1 = std::fabs(out8[2][255]), f2 = std::fabs(out8[4][255]), f3 = std::fabs(out8[6][255]);
         CHECK(near(f1, f2, 0.01f) && near(f1, f3, 0.01f));                                                                 // same volume for all three
         m8.state().buses[1].mute = true; run8(); CHECK(std::fabs(out8[2][255]) < 1e-4f && std::fabs(out8[4][255]) < 1e-4f && std::fabs(out8[6][255]) < 1e-4f);

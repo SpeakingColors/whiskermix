@@ -8,6 +8,8 @@ static void near(float a, float b, float tol, const char* what) {
     if (std::abs(a - b) > tol) { std::printf("FAIL %s: %f vs %f\n", what, a, b); std::exit(1); }
 }
 
+#undef NDEBUG
+#include <cassert>
 int main() {
     // Reference points: value written by the vendor mixer for a given fader position.
     near(decodeGain(0x9000), 0.0f, 0.01f, "unity");
@@ -27,10 +29,12 @@ int main() {
     near(decodeGain(0x005E), decodeGain(0x03B0) + kDimDb, 0.1f, "dim");
 
     RecordingTransport t;
-    t.bulkOut(pack(channelGain(1, 0.0f)));
-    assert(t.bulk[0].size() == 8 && t.bulk[0][2] == 0x4A && t.bulk[0][6] == 0x4B);
-    auto pr = channelGainPan(0, 0.0f, 1.0f);       // full right: left side silent
-    assert(pr[0].value == 0 && pr[1].value == 0x9000);
+    t.bulkOut(pack({{0x9000, 0x4A, 0}, {0x0402, 0x48, 0x40}}));
+    assert(t.bulk[0].size() == 8 && t.bulk[0][1] == 0x90 && t.bulk[0][2] == 0x4A && t.bulk[0][7] == 0x40);
+    // signed gains: the two values the captures show for inverted signals, and the same positive values as encodeGain
+    assert(encodeAmp(-1.0) == 0xF000 && encodeAmp(-0.5) == 0x4000 && encodeAmp(0.5) == 0x8800 && encodeAmp(0) == 0 && encodeAmp(2.0) == 0xA000 && encodeAmp(9.0) == 0xA000);
+    for (float db : {0.0f, -3.0f, -10.1f, 6.0f, -40.0f}) assert(encodeAmp(std::pow(10.0, double(db) / 20)) == encodeGain(db));
+    for (double x : {-1.7, -0.3, -0.001, 0.2, 1.3}) near(float(decodeAmp(encodeAmp(x))), float(x), 0.0003f, "signed roundtrip");
     auto sp = speakerSelect(1, -30.0f, -23.0f);
     assert(sp[0].value == 0 && sp[1].index == 0x0101 && sp[2].index == 0x0102 && sp[2].value != 0);
     std::puts("digiface codec: all tests passed");

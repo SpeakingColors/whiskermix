@@ -13,7 +13,7 @@
 namespace wm::mixer {
 
 // EQ and compressor settings are stored as flat "fx*" keys inside each channel object.
-#define WM_FX_FIELDS(X) X(lowCutHz) X(lowGain) X(lowFreq) X(midGain) X(midFreq) X(midQ) X(highGain) X(highFreq) \
+#define WM_FX_FIELDS(X) X(lowCutHz) X(lowGain) X(lowFreq) X(midGain) X(midFreq) X(midQ) X(mid2Gain) X(mid2Freq) X(mid2Q) X(highGain) X(highFreq) \
     X(threshDb) X(ratio) X(attackMs) X(releaseMs) X(makeupDb) X(kneeDb)
 
 #define WM_BUS_FIELDS(X) X(reverb.p.decay) X(reverb.p.dampHz) X(reverb.p.preDelayMs) X(reverb.p.size) X(reverb.p.modDepth) X(reverb.p.color) \
@@ -133,7 +133,7 @@ inline std::string toJson(const State& st) {
             for (int q = 0; q < 4; ++q) o += ",\"cx" + std::to_string(k) + "p" + std::to_string(q) + "\":" + num(c.chain.s[k].p[q], 4);
         }
         o += ",\"colour\":" + std::to_string(c.colour) + ",\"width\":" + num(c.width, 3) + ",\"ms\":" + b01(c.midSide) + ",\"fxSend\":" + num(c.fxSendDb, 2) + ",\"cue\":" + b01(c.cue)
-           + ",\"trim\":" + b01(c.trim) + ",\"mfo\":" + b01(c.mainFeedOff) + ",\"hide\":" + b01(c.hidden) + ",\"hw\":" + std::to_string(c.hwFirst) + ",\"pb\":" + b01(c.playback) + ",\"emoji\":\"" + jsonEscape(c.emoji) + "\"}";
+           + ",\"trim\":" + b01(c.trim) + ",\"mfo\":" + b01(c.mainFeedOff) + ",\"hide\":" + b01(c.hidden) + ",\"nar\":" + b01(c.narrow) + ",\"hw\":" + std::to_string(c.hwFirst) + ",\"pb\":" + b01(c.playback) + ",\"emoji\":\"" + jsonEscape(c.emoji) + "\"}";
     }
     o += "],\"buses\":[";
     for (size_t i = 0; i < st.buses.size(); ++i) {
@@ -143,7 +143,12 @@ inline std::string toJson(const State& st) {
            + ",\"bmute\":" + b01(bu.mute) + ",\"crm\":" + b01(bu.controlRoom) + ",\"crr\":" + std::to_string(bu.crRole) + ",\"bpan\":" + num(bu.pan, 3) + ",\"blink\":" + b01(bu.link)
            + ",\"bsolo\":" + b01(bu.solo) + ",\"rvOn\":" + b01(bu.reverbOn) + ",\"dlOn\":" + b01(bu.delayOn) + ",\"rvType\":" + std::to_string(int(bu.reverb.type))
            + ",\"hw\":" + std::to_string(bu.hwFirst) + ",\"st\":" + b01(bu.stereo) + ",\"fol\":" + std::to_string(bu.followOf) + ",\"fxr\":" + b01(bu.fxReturn)
-           + ",\"chk\":" + std::to_string(bu.check) + ",\"polL\":" + b01(bu.polL) + ",\"polR\":" + b01(bu.polR) + ",\"trim\":" + num(bu.trimDb, 2) + ",\"lim\":" + b01(bu.limiter);
+           + ",\"chk\":" + std::to_string(bu.check) + ",\"polL\":" + b01(bu.polL) + ",\"polR\":" + b01(bu.polR) + ",\"trim\":" + num(bu.trimDb, 2) + ",\"lim\":" + b01(bu.limiter)
+           + ",\"own\":" + b01(bu.ownMix) + ",\"tkTo\":" + b01(bu.talkTo) + ",\"noTr\":" + b01(bu.noTrim) + ",\"colour\":" + std::to_string(bu.colour) + ",\"emoji\":\"" + jsonEscape(bu.emoji) + "\",\"hide\":" + b01(bu.hidden) + ",\"nar\":" + b01(bu.narrow)
+           + ",\"rmOn\":" + b01(bu.roomEqOn) + ",\"sub\":" + std::to_string(bu.subBus) + ",\"subOn\":" + b01(bu.subOn) + ",\"subHz\":" + num(bu.subHz, 1) + ",\"subDb\":" + num(bu.subDb, 1);
+#define X(k) o += ",\"rm_" #k "\":" + num(bu.room.k, 4);
+        WM_FX_FIELDS(X)
+#undef X
 #define X(k) o += ",\"bx_" #k "\":" + num(bu.k, 4);
         WM_BUS_FIELDS(X)
 #undef X
@@ -159,6 +164,15 @@ inline std::string toJson(const State& st) {
 // Clamps every value of a state to a safe range (used after loading; harmless on a good state).
 inline void sanitizeState(State& st) {
     auto cl = [](float& v, float lo, float hi, float def) { if (!std::isfinite(v)) v = def; v = v < lo ? lo : v > hi ? hi : v; };
+    auto clampFx = [&](wm::engine::FxParams& x) {
+        const wm::engine::FxParams d;
+        cl(x.lowCutHz, 0, 2000, d.lowCutHz); cl(x.lowGain, -24, 24, d.lowGain); cl(x.lowFreq, 20, 20000, d.lowFreq);
+        cl(x.midGain, -24, 24, d.midGain); cl(x.midFreq, 20, 20000, d.midFreq); cl(x.midQ, 0.1f, 20, d.midQ);
+        cl(x.mid2Gain, -24, 24, d.mid2Gain); cl(x.mid2Freq, 20, 20000, d.mid2Freq); cl(x.mid2Q, 0.1f, 20, d.mid2Q);
+        cl(x.highGain, -24, 24, d.highGain); cl(x.highFreq, 20, 20000, d.highFreq);
+        cl(x.threshDb, -80, 0, d.threshDb); cl(x.ratio, 1, 40, d.ratio); cl(x.attackMs, 0.01f, 1000, d.attackMs);
+        cl(x.releaseMs, 1, 5000, d.releaseMs); cl(x.makeupDb, -24, 36, d.makeupDb); cl(x.kneeDb, 0, 40, d.kneeDb);
+    };
     auto hw = [](int& h, bool stereo) { if (h < -1 || h > (stereo ? 32 : 33)) h = -1; };
     for (auto& c : st.channels) {
         cl(c.gainDb, -120, 6, -120); cl(c.pan, -1, 1, 0); cl(c.width, 0, 2, 1); cl(c.fxSendDb, -60, 6, -60);
@@ -166,17 +180,14 @@ inline void sanitizeState(State& st) {
         hw(c.hwFirst, c.stereoLinked);
         if (c.name.size() > kStateMaxName) c.name.resize(kStateMaxName);
         if (c.emoji.size() > kStateMaxName) c.emoji.resize(kStateMaxName);
-        const wm::engine::FxParams d;
-        cl(c.fx.lowCutHz, 0, 2000, d.lowCutHz); cl(c.fx.lowGain, -24, 24, d.lowGain); cl(c.fx.lowFreq, 20, 20000, d.lowFreq);
-        cl(c.fx.midGain, -24, 24, d.midGain); cl(c.fx.midFreq, 20, 20000, d.midFreq); cl(c.fx.midQ, 0.1f, 20, d.midQ);
-        cl(c.fx.highGain, -24, 24, d.highGain); cl(c.fx.highFreq, 20, 20000, d.highFreq);
-        cl(c.fx.threshDb, -80, 0, d.threshDb); cl(c.fx.ratio, 1, 40, d.ratio); cl(c.fx.attackMs, 0.01f, 1000, d.attackMs);
-        cl(c.fx.releaseMs, 1, 5000, d.releaseMs); cl(c.fx.makeupDb, -24, 36, d.makeupDb); cl(c.fx.kneeDb, 0, 40, d.kneeDb);
+        clampFx(c.fx);
         for (int k = 0; k < wm::engine::kFxKinds; ++k) for (int q = 0; q < 4; ++q) { const auto& s = wm::engine::fxSpec(k).k[q]; cl(c.chain.s[k].p[q], s.lo, s.hi, s.def); }
     }
     for (auto& b : st.buses) {
         cl(b.volumeDb, -120, 6, -120); cl(b.dimDb, -60, 0, -20); cl(b.pan, -1, 1, 0);
         if (b.crRole < 0 || b.crRole > 15) b.crRole = 0;
+        clampFx(b.room); b.room.compOn = false; if (b.colour < 0 || b.colour > 8) b.colour = 0; if (b.emoji.size() > kStateMaxName) b.emoji.resize(kStateMaxName);
+        cl(b.subHz, 30, 200, 80); cl(b.subDb, -24, 12, 0);
         hw(b.hwFirst, b.stereo);
         if (b.name.size() > kStateMaxName) b.name.resize(kStateMaxName);
         if (int(b.reverb.type) < 0 || int(b.reverb.type) > int(wm::engine::ReverbType::Velvet)) b.reverb.type = wm::engine::ReverbType::Plate;
@@ -195,6 +206,9 @@ inline void sanitizeState(State& st) {
     if (st.fn.cueBus < -1 || st.fn.cueBus >= int(st.buses.size())) st.fn.cueBus = -1;
     cl(st.fn.talkDimDb, -60, 0, -20); cl(st.fn.listenDimDb, -60, 0, -20); cl(st.fn.extGainDb, -60, 6, 0); cl(st.fn.recallDb, -120, 6, -10);
     sanitizeBusGroups(st);
+    // a sub output must exist, must not be the output itself and must not have a sub of its own
+    for (size_t i = 0; i < st.buses.size(); ++i) { int& sb = st.buses[i].subBus; if (sb < -1 || sb >= int(st.buses.size()) || sb == int(i)) sb = -1; }
+    for (size_t i = 0; i < st.buses.size(); ++i) { int& sb = st.buses[i].subBus; if (sb >= 0) st.buses[size_t(sb)].subBus = -1; }
 }
 
 // Returns false, and leaves st alone, when the text is not a complete state (missing parts, truncated, too many channels or buses).
@@ -213,7 +227,7 @@ inline bool fromJson(const std::string& s, State& st) {
         boolField(s, p, e, "mute", c.mute); boolField(s, p, e, "solo", c.solo); boolField(s, p, e, "phaseL", c.phaseL); boolField(s, p, e, "phaseR", c.phaseR);
         boolField(s, p, e, "link", c.stereoLinked);
         intField(s, p, e, "colour", c.colour, 0, 8); numField(s, p, e, "width", c.width, 0, 2); boolField(s, p, e, "ms", c.midSide);
-        numField(s, p, e, "fxSend", c.fxSendDb, -60, 6); boolField(s, p, e, "cue", c.cue); boolField(s, p, e, "trim", c.trim); boolField(s, p, e, "mfo", c.mainFeedOff); boolField(s, p, e, "hide", c.hidden);
+        numField(s, p, e, "fxSend", c.fxSendDb, -60, 6); boolField(s, p, e, "cue", c.cue); boolField(s, p, e, "trim", c.trim); boolField(s, p, e, "mfo", c.mainFeedOff); boolField(s, p, e, "hide", c.hidden); boolField(s, p, e, "nar", c.narrow);
         intField(s, p, e, "hw", c.hwFirst, -1, 33); boolField(s, p, e, "pb", c.playback);
         if (field(s, p, e, "emoji", v)) c.emoji = v;
         boolField(s, p, e, "fxEq", c.fx.eqOn); boolField(s, p, e, "fxComp", c.fx.compOn);
@@ -247,6 +261,12 @@ inline bool fromJson(const std::string& s, State& st) {
         intField(s, p, e, "fol", b.followOf, -1, int(kStateMaxBuses));
         boolField(s, p, e, "fxr", b.fxReturn);
         intField(s, p, e, "chk", b.check, 0, 4); boolField(s, p, e, "polL", b.polL); boolField(s, p, e, "polR", b.polR); numField(s, p, e, "trim", b.trimDb, -12, 12); boolField(s, p, e, "lim", b.limiter);
+        boolField(s, p, e, "own", b.ownMix); boolField(s, p, e, "tkTo", b.talkTo); boolField(s, p, e, "noTr", b.noTrim); intField(s, p, e, "colour", b.colour, 0, 8); if (field(s, p, e, "emoji", v)) b.emoji = v;
+        boolField(s, p, e, "hide", b.hidden); boolField(s, p, e, "nar", b.narrow); boolField(s, p, e, "rmOn", b.roomEqOn);
+        intField(s, p, e, "sub", b.subBus, -1, int(kStateMaxBuses)); boolField(s, p, e, "subOn", b.subOn); numField(s, p, e, "subHz", b.subHz, 30, 200); numField(s, p, e, "subDb", b.subDb, -24, 12);
+#define X(k) numField(s, p, e, "rm_" #k, b.room.k, -1e6f, 1e6f);
+        WM_FX_FIELDS(X)
+#undef X
 #define X(k) numField(s, p, e, "bx_" #k, b.k, -1e6f, 1e6f);
         WM_BUS_FIELDS(X)
 #undef X
@@ -278,8 +298,9 @@ inline bool fromJson(const std::string& s, State& st) {
 inline std::string toJson(const State& st, const RoutingMatrix& rt) {
     std::string g;
     for (size_t i = 0; i < rt.data().size(); ++i) { if (i) g += ","; g += detail::num(rt.data()[i], 2); }
+    std::string fl; for (int i = 0; i < rt.inputs(); ++i) for (int o = 0; o < rt.outputs(); ++o) fl += char('0' + rt.flags(i, o));   // per route: 1 = muted, 2 = phase, 3 = both
     std::string body = toJson(st);   // starts with {"channels"
-    return "{\"routing\":{\"in\":" + std::to_string(rt.inputs()) + ",\"out\":" + std::to_string(rt.outputs()) + ",\"g\":[" + g + "]}," + body.substr(1);
+    return "{\"routing\":{\"in\":" + std::to_string(rt.inputs()) + ",\"out\":" + std::to_string(rt.outputs()) + ",\"f\":\"" + fl + "\",\"g\":[" + g + "]}," + body.substr(1);
 }
 // Loads state and routing together. On any problem returns false and changes neither. The routing always ends up with one row per
 // channel and one column per bus of the loaded state (a file whose matrix has another size is fitted, missing cells are "no route").
@@ -308,7 +329,11 @@ inline bool fromJson(const std::string& s, State& st, RoutingMatrix& rt) {
         n.set(int(k / size_t(out)), int(k % size_t(out)), f < kNoRoute ? kNoRoute : f > 6.0f ? 6.0f : f); ++k;
         p = stop; while (p < end && *p != ',') ++p; if (p < end) ++p;
     }
+    const size_t fs = s.find("\"f\":\"", r);
+    if (fs != std::string::npos && fs < re) for (size_t q = 0; q < size_t(in) * size_t(out); ++q) { const size_t at = fs + 5 + q; if (at >= re || s[at] < '0' || s[at] > '3') break; n.setFlags(int(q / size_t(out)), int(q % size_t(out)), s[at] - '0'); }
     n.resize(int(ns.channels.size()), int(ns.buses.size()));
+    if (s.find("\"own\":") == std::string::npos)   // files from before 0.6: a monitor that already had a mix of its own keeps it
+        for (int b = 0; b < n.outputs(); ++b) { if (b == crMainIndex(ns) || !isMonitorBus(ns, b)) continue; for (int i = 0; i < n.inputs(); ++i) if (n.routed(i, b)) ns.buses[size_t(b)].ownMix = true; }
     st = ns; rt = n;
     return true;
 }

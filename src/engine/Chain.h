@@ -11,7 +11,7 @@
 
 namespace wm::engine {
 
-enum FxKind { kReverb, kEcho, kChorus, kPhaser, kFlanger, kMidSide, kMbComp, kLimiter, kPurr, kOpto, kFxKinds };
+enum FxKind { kReverb, kEcho, kChorus, kPhaser, kFlanger, kMidSide, kMbComp, kLimiter, kPurr, kOpto, kExpander, kAutoLevel, kFxKinds };
 
 struct FxKnob { const char* name; const char* unit; float lo, hi, def; };
 struct FxSpec { const char* name; FxKnob k[4]; };
@@ -28,6 +28,8 @@ inline const FxSpec& fxSpec(int kind) {
         {"Limiter",   {{"Ceiling", "dB", -6, 0, -0.3f}, {"Release", "ms", 5, 500, 60}, {"Lookahead", "ms", 0, 10, 2}, {"Gain", "dB", 0, 12, 0}}},
         {"Purr Trio", {{"Drive", "%", 0, 100, 0}, {"Transistor", "%", 0, 100, 0}, {"Fuzz", "%", 0, 100, 0}, {"Fizz tamer", "kHz", 4, 14, 14}}},
         {"Opto",      {{"Peak reduction", "%", 0, 100, 45}, {"Gain", "dB", 0, 20, 6}, {"Comp/Limit", "", 0, 1, 0}, {"Mix", "%", 0, 100, 100}}},
+        {"Expander",  {{"Thresh", "dB", -80, 0, -45}, {"Ratio", ":1", 1, 10, 3}, {"Release", "ms", 20, 1000, 200}, {"Range", "dB", 0, 60, 24}}},
+        {"Auto level",{{"Target", "dB", -40, -6, -20}, {"Speed", "s", 0.2f, 10, 2}, {"Max boost", "dB", 0, 24, 12}, {"Max cut", "dB", 0, 24, 12}}},
     };
     return t[kind];
 }
@@ -87,12 +89,15 @@ inline float purrMakeup(float drive, float xs, float fuzz, float ref) {
 struct Env { float e = 0; float tick(float x, float aA, float aR) { float v = std::fabs(x); float a = v > e ? aA : aR; e = a * e + (1 - a) * v; return e; } };
 }  // namespace chain_detail
 
+// Delay this chain adds to the channel, in milliseconds (only the limiter's lookahead delays the sound).
+inline float chainLatencyMs(const FxChainParams& c) { return c.s[kLimiter].on ? c.s[kLimiter].p[2] : 0.0f; }
+
 // One channel's chain. process() runs the mono slots in a fixed order; M/S is applied to a linked pair by processMidSide().
 class ChannelChain {
 public:
     void prepare(float sr) {
         sr_ = sr; using namespace chain_detail;
-        echo_.prepare(int(sr * 1.05f)); chor_.prepare(int(sr * 0.05f)); flg_.prepare(int(sr * 0.02f)); pre_.prepare(int(sr * 0.13f));
+        echo_.prepare(int(sr * 1.05f)); chor_.prepare(int(sr * 0.05f)); flg_.prepare(int(sr * 0.02f)); pre_.prepare(int(sr * 0.13f)); look_.prepare(int(sr * 0.0101f) + 2);
         const int cl[4] = {1116, 1188, 1277, 1356}, al[2] = {556, 441};
         for (int i = 0; i < 4; ++i) comb_[i].prepare(int(cl[i] * sr / 44100.0f) + 2);
         for (int i = 0; i < 2; ++i) ap_[i].prepare(int(al[i] * sr / 44100.0f) + 2);
@@ -100,7 +105,7 @@ public:
     }
     void reset() {
         using namespace chain_detail;
-        echo_.clear(); chor_.clear(); flg_.clear(); pre_.clear(); for (auto& d : comb_) d.clear(); for (auto& d : ap_) d.clear();
+        echo_.clear(); chor_.clear(); flg_.clear(); pre_.clear(); look_.clear(); limHold_ = 1; limCnt_ = 0; expEnv_ = 0; expG_ = 1; alMs_ = 0; alDb_ = 0; for (auto& d : comb_) d.clear(); for (auto& d : ap_) d.clear();
         for (auto& v : cdamp_) v = 0;
         echoLp_.z = 0; revLp_.z = 0; ph_[0] = ph_[1] = ph_[2] = 0; for (auto& v : apz_) v = 0; apFb_ = 0; flgFb_ = 0;
         mbLo_.z = mbHi_.z = 0; for (auto& e : mbEnv_) e.e = 0; limG_ = 1; optoG_ = 1; optoEnv_ = 0; dc_ = 0; sideLp_ = 0; fizz_.z = 0;
@@ -109,7 +114,7 @@ public:
     // Runs every slot that is on, in place. Off slots are not run and are cleared. in/out peaks (linear) per slot are written
     // to inPk/outPk (0 = idle) when given.
     void process(const FxChainParams& P, float* x, int n, float* inPk = nullptr, float* outPk = nullptr) {
-        static const int order[] = {kChorus, kPhaser, kFlanger, kEcho, kReverb, kMbComp, kPurr, kOpto, kLimiter};
+        static const int order[] = {kExpander, kChorus, kPhaser, kFlanger, kEcho, kReverb, kMbComp, kPurr, kOpto, kAutoLevel, kLimiter};
         for (int k = 0; k < kFxKinds; ++k) { if (inPk) inPk[k] = 0; if (outPk) outPk[k] = 0; }
         for (int k : order) {
             const FxSlot& s = P.s[k];
@@ -143,7 +148,9 @@ private:
             case kFlanger: flg_.clear(); flgFb_ = 0; break;
             case kPhaser: for (auto& v : apz_) v = 0; apFb_ = 0; break;
             case kMbComp: mbLo_.z = mbHi_.z = 0; for (auto& e : mbEnv_) e.e = 0; break;
-            case kLimiter: limG_ = 1; break;
+            case kLimiter: limG_ = 1; limHold_ = 1; limCnt_ = 0; look_.clear(); break;
+            case kExpander: expEnv_ = 0; expG_ = 1; break;
+            case kAutoLevel: alMs_ = 0; alDb_ = 0; break;
             case kPurr: dc_ = 0; fizz_.z = 0; break;
             case kOpto: optoG_ = 1; optoEnv_ = 0; break;
         }
@@ -209,12 +216,39 @@ private:
                 grDb_ = mgr; x[i] = in * (1 - mix) + o * mix;
             }
         } break;
-        case kLimiter: {
-            float ceil = lin(p[0]), pre = lin(p[3]), rel = std::exp(-1.0f / (0.001f * std::max(p[1], 1.0f) * sr_));
+        case kLimiter: {   // the sound is delayed by Lookahead, so the gain is already down when a peak arrives; never above the ceiling
+            const float ceil = lin(p[0]), pre = lin(p[3]), rel = std::exp(-1.0f / (0.001f * std::max(p[1], 1.0f) * sr_));
+            const int la = int(p[2] * 0.001f * sr_ + 0.5f);
+            const float att = la > 0 ? std::exp(-4.0f / float(la)) : 0.0f;
             for (int i = 0; i < n; ++i) {
-                float v = x[i] * pre, a = std::fabs(v), need = a > ceil ? ceil / a : 1.0f;
-                limG_ = need < limG_ ? need : rel * limG_ + (1 - rel) * need; if (limG_ > need) limG_ = need;   // instant attack: never above the ceiling
-                x[i] = v * limG_; grDb_ = 20 * std::log10(limG_ + 1e-9f);
+                const float v = x[i] * pre, a = std::fabs(v), need = a > ceil ? ceil / a : 1.0f;
+                float d = v;
+                if (la > 0) { look_.push(v); d = look_.at(float(la)); }
+                if (need <= limHold_) { limHold_ = need; limCnt_ = la; }
+                else if (limCnt_ > 0) --limCnt_;
+                else limHold_ = std::min(need, rel * limHold_ + (1 - rel));
+                limG_ = limHold_ < limG_ ? att * limG_ + (1 - att) * limHold_ : limHold_;
+                const float ad = std::fabs(d); if (ad * limG_ > ceil) limG_ = ceil / ad;
+                x[i] = d * limG_; grDb_ = 20 * std::log10(limG_ + 1e-9f);
+            }
+        } break;
+        case kExpander: {   // below the threshold the level drops Ratio times as fast, at most Range dB (Range high and Ratio high = a gate)
+            const float aA = std::exp(-1.0f / (0.001f * sr_)), aR = std::exp(-1.0f / (0.001f * std::max(p[2], 1.0f) * sr_)), gA = std::exp(-1.0f / (0.002f * sr_));
+            for (int i = 0; i < n; ++i) {
+                const float v = std::fabs(x[i]); const float a = v > expEnv_ ? aA : aR; expEnv_ = a * expEnv_ + (1 - a) * v;
+                const float under = p[0] - 20 * std::log10(expEnv_ + 1e-9f);
+                const float tg = lin(under > 0 ? -std::min(p[3], under * (p[1] - 1)) : 0.0f);
+                expG_ = gA * expG_ + (1 - gA) * tg;   // 2 ms smoothing: no clicks when it opens
+                x[i] *= expG_;
+            }
+        } break;
+        case kAutoLevel: {   // slow gain rider: moves the average level (RMS) towards Target; holds still in silence so it never pulls up noise
+            const float aE = std::exp(-1.0f / (0.3f * sr_)), aG = std::exp(-1.0f / (std::max(0.05f, p[1]) * sr_));
+            for (int i = 0; i < n; ++i) {
+                alMs_ = aE * alMs_ + (1 - aE) * x[i] * x[i];
+                const float db = 10 * std::log10(alMs_ + 1e-12f);
+                if (db > -55.0f) alDb_ = aG * alDb_ + (1 - aG) * std::max(-p[3], std::min(p[2], p[0] - db));
+                x[i] *= lin(alDb_);
             }
         } break;
         case kPurr: {
@@ -248,10 +282,11 @@ private:
         }
     }
     float sr_ = 48000.0f, grDb_ = 0;
-    chain_detail::Delay echo_, chor_, flg_, pre_, comb_[4], ap_[2];
+    chain_detail::Delay echo_, chor_, flg_, pre_, look_, comb_[4], ap_[2];
     chain_detail::OnePole echoLp_, revLp_, mbLo_, mbHi_, fizz_;
     chain_detail::Env mbEnv_[3];
     float cdamp_[4] = {0, 0, 0, 0}, ph_[3] = {0, 0, 0}, apz_[12] = {}, apFb_ = 0, flgFb_ = 0, limG_ = 1, optoG_ = 1, optoEnv_ = 0, dc_ = 0, sideLp_ = 0, prevIn_ = 0;
+    float limHold_ = 1, expEnv_ = 0, expG_ = 1, alMs_ = 0, alDb_ = 0; int limCnt_ = 0;
     bool wasOn_[kFxKinds] = {};
 };
 

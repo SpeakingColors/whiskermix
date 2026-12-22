@@ -25,18 +25,30 @@ inline void setStripFader(State& st, RoutingMatrix& rt, int ch, int submixBus, b
 // Copies the whole mix of output `from` onto output `to` (a one-time copy, 21.2).
 inline void copySubmix(RoutingMatrix& rt, int from, int to) {
     if (from < 0 || to < 0 || from >= rt.outputs() || to >= rt.outputs() || from == to) return;
-    for (int i = 0; i < rt.inputs(); ++i) rt.set(i, to, rt.get(i, from));
+    for (int i = 0; i < rt.inputs(); ++i) { rt.set(i, to, rt.get(i, from)); rt.setFlags(i, to, rt.flags(i, from)); }
 }
 // Removes every route to output `bus` (21.4).
 inline void clearSubmix(RoutingMatrix& rt, int bus) {
     if (bus < 0 || bus >= rt.outputs()) return;
-    for (int i = 0; i < rt.inputs(); ++i) rt.set(i, bus, kNoRoute);
+    for (int i = 0; i < rt.inputs(); ++i) { rt.set(i, bus, kNoRoute); rt.setFlags(i, bus, 0); }
 }
 // Mirror (21.3): output `to` plays exactly what `from` plays, kept in step by the caller after each change (here: a copy plus the bus level).
 inline void mirrorSubmix(State& st, RoutingMatrix& rt, int from, int to) {
     copySubmix(rt, from, to);
     if (from >= 0 && to >= 0 && from < int(st.buses.size()) && to < int(st.buses.size())) { st.buses[size_t(to)].volumeDb = st.buses[size_t(from)].volumeDb; st.buses[size_t(to)].mute = st.buses[size_t(from)].mute; }
 }
+// The sends of one channel to every output, for copy, paste and clear in the channel's menu (TotalMix 21.5).
+struct ChannelSends { std::vector<float> db; std::vector<int> flags; bool empty() const { return db.empty(); } };
+inline ChannelSends copySends(const RoutingMatrix& rt, int ch) {
+    ChannelSends s; if (ch < 0 || ch >= rt.inputs()) return s;
+    for (int o = 0; o < rt.outputs(); ++o) { s.db.push_back(rt.get(ch, o)); s.flags.push_back(rt.flags(ch, o)); }
+    return s;
+}
+inline void pasteSends(RoutingMatrix& rt, int ch, const ChannelSends& s) {
+    if (ch < 0 || ch >= rt.inputs()) return;
+    for (int o = 0; o < rt.outputs() && o < int(s.db.size()); ++o) { rt.set(ch, o, s.db[size_t(o)]); rt.setFlags(ch, o, s.flags[size_t(o)]); }
+}
+inline void clearSends(RoutingMatrix& rt, int ch) { if (ch >= 0 && ch < rt.inputs()) for (int o = 0; o < rt.outputs(); ++o) { rt.set(ch, o, kNoRoute); rt.setFlags(ch, o, 0); } }
 // Solo works in the current submix only (19.3): with soloBus set, a solo silences the other channels on that output (and on the outputs that
 // follow it) and leaves every other output alone. soloBus = -1: solo works on all outputs (FREE mode).
 template <class S> inline bool soloAppliesTo(const S& st, int bus) {

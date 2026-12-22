@@ -10,6 +10,7 @@
 #include "../engine/Dsp.h"
 #include "../engine/Reverb.h"
 #include "../engine/Chain.h"
+#include "RoutingMatrix.h"
 
 namespace wm::mixer {
 
@@ -31,6 +32,7 @@ struct Channel {
     bool mainFeedOff = false;   // "Main fed by" unticked: this strip does not play on the monitor outputs (its routing is kept and comes back when ticked)
     bool trim = false;          // T button: the fader moves all routings (flag only; the Digiface submix mapping is not decoded yet)
     bool hidden = false;        // hidden in the mixer (Settings > Channel layout)
+    bool narrow = false;        // narrow strip (TotalMix 19.3)
     int hwFirst = -1;           // Digiface hardware channel of this strip (0-based; stereo strips use hwFirst and hwFirst+1); -1 = not on the hardware
     bool playback = false;      // software playback strip (true) or hardware input (false)
     wm::engine::FxParams fx;
@@ -57,7 +59,15 @@ struct Bus {
     bool polL = false, polR = false;   // polarity flip per side
     float trimDb = 0.0f;        // speaker calibration trim (-12..+12 dB), after the volume; Recall and linking leave it alone
     bool limiter = false;       // safety limiter at -0.3 dBFS after volume and trim (protection, not a mastering limiter)
+    bool ownMix = false;        // monitors B, C, ...: false = they play the Main mix (as TotalMix's Speaker B does), true = a mix of their own
     int followOf = -1;          // 5.1 output: this bus is the FC/LFE or SL/SR pair of the 5.1 monitor whose front pair is bus N; it takes that bus's volume, mute, dim and monitor switching and carries its own signal
+    bool talkTo = false;        // Talkback also reaches this output (TotalMix output settings, 19.3); the Phones outputs always get it
+    bool noTrim = false;        // No Trim (19.3): the channel faders (Trim) do not change the mix of this output, only its own sends do
+    int colour = 0; std::string emoji; bool hidden = false, narrow = false;   // how the strip looks in the mixer
+    bool roomEqOn = false; wm::engine::FxParams room;   // room EQ of this output (low cut, two shelves, one bell), left and right alike
+    int subBus = -1;            // monitor output: the bus that plays the subwoofer (-1 = no sub); lows below subHz go there, the rest stays here
+    bool subOn = true;          // Sub button: off = no crossover, this output plays the full range again
+    float subHz = 80.0f, subDb = 0.0f;
     // Bus effects (use a dedicated bus as an FX return): reverb/shimmer reverb and shimmer delay.
     bool reverbOn = false, delayOn = false;
     wm::engine::ReverbSettings reverb;
@@ -78,6 +88,7 @@ struct MonitorFunctions {
     int soloBus = -1;   // SUBMIX mode: solo works on this output only (and the outputs that follow it); -1 = solo works on every output
     int cueBus = -1;    // TotalMix Cue on an output strip: this output plays on the Cue/PFL destination (19.3); -1 = off
     float monitorCapDb = 6.0f;   // Settings, "Maximum monitor volume": the monitor outputs never play louder than this volume (not saved with the mix)
+    bool dawMode = false;   // Operational mode "DAW mode" (chapter 23): every playback goes straight to the output with the same number, no input mix. Not saved with the mix
     bool pfl = false;   // Settings, Solo mode "PFL (live)": Solo becomes pre-fader listening on the Cue/PFL destination (19.7.1). Not saved with the
                         // mix: the app copies it from the settings.
 };
@@ -164,7 +175,21 @@ public:
     }
 
     // Snapshots
-    void store(const std::string& n) { snaps_[n] = state_; }
+    void store(const std::string& n) { snaps_[n] = state_; snapRt_.erase(n); }
+    // A snapshot of the whole mix: the state and the routing (in SUBMIX mode the faders are the routing).
+    void store(const std::string& n, const RoutingMatrix& rt) { snaps_[n] = state_; snapRt_[n] = rt; }
+    bool recall(const std::string& n, RoutingMatrix& rt) {   // a snapshot stored without routing (older files) leaves the routing alone
+        if (!recall(n)) return false;
+        auto it = snapRt_.find(n); if (it != snapRt_.end()) rt = it->second;
+        rt.resize(int(state_.channels.size()), int(state_.buses.size()));
+        return true;
+    }
+    bool eraseSnapshot(const std::string& n) { snapRt_.erase(n); return snaps_.erase(n) > 0; }
+    bool renameSnapshot(const std::string& a, const std::string& b) {
+        if (a == b || b.empty() || !snaps_.count(a) || snaps_.count(b)) return false;
+        snaps_[b] = snaps_[a]; if (snapRt_.count(a)) snapRt_[b] = snapRt_[a];
+        return eraseSnapshot(a);
+    }
     bool recall(const std::string& n) {
         auto it = snaps_.find(n);
         if (it == snaps_.end()) return false;
@@ -177,14 +202,6 @@ public:
         return v;
     }
 
-    // Digiface writes for one channel (first two channels of the selected bus, as decoded so far).
-    std::vector<digiface::Word> digifaceWords(int ch) const {
-        const auto& c = state_.channels.at(size_t(ch));
-        auto w = digiface::channelGainPan(ch, effectiveGainDb(ch), c.pan);
-        if (c.phaseL) w[0].value = digiface::kPhaseInvert;
-        if (c.phaseR) w[1].value = digiface::kPhaseInvert;
-        return w;
-    }
     // Main volume writes with dim applied (dim is -20 dB).
     std::vector<digiface::ControlWrite> mainWrites(int bus, int bank) const {
         const auto& b = state_.buses.at(size_t(bus));
@@ -194,6 +211,7 @@ public:
 private:
     State state_;
     std::map<std::string, State> snaps_;
+    std::map<std::string, RoutingMatrix> snapRt_;
 };
 
 // Control room roles: 1 Main out, 2 Main out B, 3..6 Phones 1-4, 7 Cue/PFL to. Main out and Main out B play one at a time; the others are always on.
@@ -380,6 +398,17 @@ inline std::vector<std::pair<int, int>> surroundPassthrough(int firstStrip, int 
     return v;
 }
 
+// DAW mode: does channel c play straight on bus b? Playbacks go to the output with the same hardware number; playbacks without hardware
+// (computer programs, DISCORD) go to the Main output; hardware inputs are not mixed.
+// Returns 0 = not here, 1 = left side, 2 = right side, 3 = both sides.
+template <class S> inline int dawRoute(const S& st, int c, int b) {
+    const auto& ch = st.channels[size_t(c)]; const auto& bu = st.buses[size_t(b)];
+    if (!ch.playback) return 0;
+    if (ch.hwFirst < 0) return b == crMainIndex(st) ? 3 : 0;
+    if (bu.hwFirst < 0) return 0;
+    if (ch.stereoLinked) return bu.hwFirst == ch.hwFirst ? 3 : 0;
+    return bu.hwFirst == ch.hwFirst ? 1 : (bu.stereo && bu.hwFirst + 1 == ch.hwFirst) ? 2 : 0;
+}
 // ---- Control room functions applied to one channel-to-output send ----------------------------------------------------------
 inline bool isPhonesRole(int r) { return r >= 3 && r <= 6; }
 // True when bus b (or the 5.1 front pair it follows) is one of the monitor outputs (A, B, C, ...). Does not allocate.
@@ -389,6 +418,11 @@ template <class S> inline bool isMonitorBus(const S& st, int b) {
     for (int k = 0; k < n; ++k) if (v[k] == ref) return true;
     return false;
 }
+// The output whose mix (row of sends) bus b plays: monitors B, C, ... play the Main mix unless they have a mix of their own.
+template <class S> inline int mixSource(const S& st, int b) {
+    if (st.buses[size_t(b)].ownMix || st.buses[size_t(b)].followOf >= 0 || !isMonitorBus(st, b)) return b;
+    int v[32]; return monitorBusList(st, v, 32) > 0 ? v[0] : b;
+}
 template <class S> inline bool isPhonesBus(const S& st, int b) { const auto& x = st.buses[size_t(busReference(st, b))]; return x.controlRoom && isPhonesRole(x.crRole); }
 // The send level in dB from channel c to bus b once the control room functions are applied. routed/db = the routing matrix cell.
 // Returns -120 (silent) when nothing should play. Used by the audio engine; the Digiface's own Main mix uses mainMixGainDb.
@@ -397,7 +431,7 @@ template <class S> inline float monitorSendDb(const S& st, int c, int b, bool ro
     const bool mon = isMonitorBus(st, b);
     if (mon && f.extInput) return c == f.extIn ? f.extGainDb : -120.0f;                // External input replaces the mix
     if (mon && f.listenback) { if (c == f.listenIn) return 0.0f; return routed && !st.channels[size_t(c)].mainFeedOff ? db + f.listenDimDb : -120.0f; }
-    if (f.talkback && isPhonesBus(st, b)) { if (c == f.talkIn) return 0.0f; return routed ? db + f.talkDimDb : -120.0f; }
+    if (f.talkback && (isPhonesBus(st, b) || st.buses[size_t(b)].talkTo)) { if (c == f.talkIn) return 0.0f; return routed ? db + f.talkDimDb : -120.0f; }
     if (mon && st.channels[size_t(c)].mainFeedOff) return -120.0f;                     // "Main fed by" unticked
     return routed ? db : -120.0f;
 }

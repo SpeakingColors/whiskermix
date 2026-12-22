@@ -17,10 +17,7 @@ int main() {
     m.state().channels[0].gainDb = 0.0f;
     CHECK(m.recall("Mix") && m.state().channels[0].gainDb == -6.0f && !m.recall("none"));
     m.state().channels[0].pan = 1.0f;
-    auto w = m.digifaceWords(0);
-    CHECK(w[0].value == 0 && w[1].value != 0);          // pan right silences the left side
     m.state().channels[0].phaseR = true;
-    CHECK(m.digifaceWords(0)[1].value == wm::digiface::kPhaseInvert);
     m.state().buses[0].volumeDb = -30.0f; m.state().buses[0].dim = true;
     auto mw = m.mainWrites(0, 0);
     CHECK(mw.size() == 2 && mw[0].index == 0x0100 && mw[1].index == 0x0101);

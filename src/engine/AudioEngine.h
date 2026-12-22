@@ -5,6 +5,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <memory>
@@ -55,6 +56,7 @@ public:
         loud_.prepare(double(sr_));
         for (auto& g : limGain_) g = 1.0f;
         pflL_.assign(size_t(maxFrames), 0.0f); pflR_.assign(size_t(maxFrames), 0.0f); cueL_.assign(size_t(maxFrames), 0.0f); cueR_.assign(size_t(maxFrames), 0.0f);
+        roomL_.assign(kMaxBuses, ChannelFx{}); roomR_.assign(kMaxBuses, ChannelFx{}); xL_.assign(kMaxBuses, Crossover{}); xR_.assign(kMaxBuses, Crossover{}); subSum_.assign(size_t(maxFrames), 0.0f);
         rev_.assign(kMaxBuses, ReverbUnit{}); dly_.assign(kMaxBuses, ShimmerDelay{});
         for (auto& r : rev_) r.prepare(sr_);
         for (auto& d : dly_) d.prepare(sr_);
@@ -108,7 +110,15 @@ public:
         for (size_t c = nc; c < kMaxChannels; ++c) { mapPtrs_[c] = zero_.data(); mapR_[c] = nullptr; }
         processSnap(sn, mapPtrs_.data(), out, n, mapR_.data());
     }
-    void processSnap(const Snap& sn, const float* const* in, float* const* out, int n, const float* const* inR = nullptr) {   // inR[c] = right input of stereo strip c (null: the right one is channel c+1)
+    void processSnap(const Snap& sn, const float* const* in, float* const* out, int n, const float* const* inR = nullptr) {
+        const auto t0 = std::chrono::steady_clock::now();
+        render(sn, in, out, n, inR);
+        if (n > 0) {   // share of the time one block lasts that the mixer needs, smoothed
+            const float us = std::chrono::duration<float, std::micro>(std::chrono::steady_clock::now() - t0).count(), load = us * 1e-6f * sr_ / float(n);
+            load_.store(load_.load(std::memory_order_relaxed) * 0.95f + load * 0.05f, std::memory_order_relaxed);
+        }
+    }
+    void render(const Snap& sn, const float* const* in, float* const* out, int n, const float* const* inR) {   // inR[c] = right input of stereo strip c (null: the right one is channel c+1)
         const auto& st = sn.state; const auto& rt = sn.routing;
         size_t nc = st.channels.size(), nb = st.buses.size();
         if (nc > kMaxChannels || nb > kMaxBuses || rt.inputs() != int(nc) || rt.outputs() != int(nb) || n > maxFrames_) {
@@ -188,6 +198,7 @@ public:
         }
         // Pass 2: routing. A channel with "stereoLinked" is the left of a pair with the next channel (the right one
         // follows the left one's fader, mute, solo, pan (balance), width and M/S settings).
+        int src[kMaxBuses]; for (size_t b = 0; b < nb; ++b) src[b] = wm::mixer::mixSource(st, int(b));   // monitors B, C, ... play the Main mix
         bool skip = false;
         for (size_t c = 0; c < nc; ++c) {
             if (skip) { skip = false; continue; }
@@ -195,6 +206,7 @@ public:
             const bool ownR = srcpR_[c] != nullptr;
             const bool pair = ch.stereoLinked && (ownR || c + 1 < nc);
             skip = pair && !ownR;
+            const bool daw = st.fn.dawMode;
             const bool soloedOut = anySolo && !ch.solo;   // silenced by someone else's solo (in the outputs soloAppliesTo allows)
             float gdb = ch.mute ? -120.0f : ch.gainDb;
             float lin = dbToLin(gdb);
@@ -218,11 +230,16 @@ public:
             }
             if (pflOn && ch.solo) for (int i = 0; i < n; ++i) { pflL_[size_t(i)] += sl[i]; pflR_[size_t(i)] += srr ? srr[i] : sl[i]; }   // pre fader, mono on both sides
             for (size_t b = 0; b < nb; ++b) {
-                const bool rtd = rt.routed(int(c), int(b));
-                float sdb = wm::mixer::monitorSendDb(st, int(c), int(b), rtd, rtd ? rt.get(int(c), int(b)) : -120.0f);
-                if (soloedOut && wm::mixer::soloAppliesTo(st, int(b))) sdb = -120.0f;   // talkback, listenback, external input, "Main fed by"
+                const int q = src[b];
+                const bool rtd = rt.routed(int(c), q);
+                float sdb = wm::mixer::monitorSendDb(st, int(c), int(b), rtd, rtd ? rt.get(int(c), q) : -120.0f);
+                if (soloedOut && wm::mixer::soloAppliesTo(st, q)) sdb = -120.0f;   // talkback, listenback, external input, "Main fed by"
                 float send = sdb <= -119.9f ? 0.0f : dbToLin(sdb);
-                float tl = lin * send * pl * sgnL, tr = lin * send * pr * sgnR;
+                if (rtd && rt.muted(int(c), q)) send = 0.0f;                       // this route only
+                const float inv = rtd && rt.inverted(int(c), q) ? -1.0f : 1.0f;
+                const float fl = st.buses[size_t(q)].noTrim ? (ch.mute ? 0.0f : 1.0f) : lin;     // No Trim: the channel fader does not change this mix
+                float tl = fl * send * pl * sgnL * inv, tr = fl * send * pr * sgnR * inv;
+                if (daw) { const int sd = wm::mixer::dawRoute(st, int(c), q); tl = (sd & 1) ? 1.0f : 0.0f; tr = (sd & 2) ? 1.0f : 0.0f; }   // straight through, 0 dB
                 float& gl = cur_[(c * kMaxBuses + b) * 2];
                 float& gr = cur_[(c * kMaxBuses + b) * 2 + 1];
                 float *ol = out[b * 2], *orr = out[b * 2 + 1];
@@ -233,7 +250,7 @@ public:
                     orr[i] += (srr ? srr[i] : sl[i]) * gr;
                 }
             }
-            if (fxBus >= 0 && !st.fn.muteFx) {   // FX send (silent while Mute FX is on): goes to the FX return bus (flagged, else the last one), -60 dB = off
+            if (fxBus >= 0 && !st.fn.muteFx && !daw) {   // FX send (silent while Mute FX is on): goes to the FX return bus (flagged, else the last one), -60 dB = off
                 float fs = (ch.fxSendDb > -59.0f && !(soloedOut && wm::mixer::soloAppliesTo(st, fxBus))) ? dbToLin(ch.fxSendDb) : 0.0f;
                 float tl = lin * fs * pl * sgnL, tr = lin * fs * pr * sgnR;
                 float& gl = curSend_[c * 2]; float& gr = curSend_[c * 2 + 1];
@@ -259,12 +276,17 @@ public:
             const float cv = cb.mute ? 0.0f : dbToLin(cb.volumeDb);
             for (int i = 0; i < n; ++i) { cueL_[size_t(i)] = out[size_t(cued) * 2][i] * cv; cueR_[size_t(i)] = out[size_t(cued) * 2 + 1][i] * cv; }
         }
-        for (size_t b = 0; b < nb; ++b) {
+        // Outputs that play a subwoofer are finished last: they get the lows of the monitors after the monitor's volume, mute and dim.
+        bool isSub[kMaxBuses] = {}; bool anySub = false;
+        for (size_t b = 0; b < nb; ++b) { const auto& bu = st.buses[b]; if (bu.subOn && bu.subBus >= 0 && bu.subBus < int(nb) && bu.subBus != int(b)) { isSub[bu.subBus] = true; anySub = true; } }
+        if (anySub) std::fill(subSum_.begin(), subSum_.begin() + n, 0.0f);
+        for (int pass = 0; pass < (anySub ? 2 : 1); ++pass) for (size_t b = 0; b < nb; ++b) {
+            if (isSub[b] != (pass == 1)) continue;
             const auto& bus = st.buses[b];
             const int ref = wm::mixer::busReference(st, int(b));   // a 5.1 companion (FC/LFE, SL/SR) follows its front pair
             const auto& rbus = st.buses[size_t(ref)];
             bool isMon = false; for (int k = 0; k < crCount; ++k) isMon |= mons[k] == ref;
-            const bool silenced = crCount > 1 && isMon && ref != crActive;
+            const bool silenced = crCount > 1 && isMon && ref != crActive && !isSub[b];
             const float capped = isMon ? std::min(rbus.volumeDb, st.fn.monitorCapDb) : rbus.volumeDb;   // Settings: maximum monitor volume
             float v = (rbus.mute || silenced) ? 0.0f : dbToLin(capped + (rbus.dim ? rbus.dimDb : 0.0f));
             if (int(b) == cueDest && (cueOn || pflOn)) {
@@ -276,8 +298,12 @@ public:
                 for (int i = 0; i < n; ++i) { L[i] += pinkL_.next() * amp; R[i] += pinkR_.next() * amp; }
                 noiseLeft_.fetch_sub(n);
             }
+            if (int(b) == crActive) {   // vector scope: every 4th sample of what the monitors play
+                for (int i = 0; i < n; i += 4) { const unsigned w = scopeW_.load(std::memory_order_relaxed); scopeL_[w % kScope].store(out[b * 2][i], std::memory_order_relaxed); scopeR_[w % kScope].store(out[b * 2 + 1][i], std::memory_order_relaxed); scopeW_.store(w + 1, std::memory_order_release); }
+            }
             if (int(b) == crActive) loud_.process(out[b * 2], out[b * 2 + 1], n);   // loudness of what the monitors play, before mono and the monitor volume
-            if (bus.mono) { float *L = out[b * 2], *R = out[b * 2 + 1]; for (int i = 0; i < n; ++i) { float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; } }
+            if (bus.mono || !bus.stereo) { float   // a mono output plays left and right together
+                 *L = out[b * 2], *R = out[b * 2 + 1]; for (int i = 0; i < n; ++i) { float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; } }
             if (bus.check > 0) {   // monitor checks: left only, right only, side only, swap
                 float *L = out[b * 2], *R = out[b * 2 + 1];
                 for (int i = 0; i < n; ++i) {
@@ -295,11 +321,19 @@ public:
                     L[i] = l; R[i] = r;
                 }
             }
+            if (bus.roomEqOn && !isSub[b]) { roomL_[b].process(bus.room, sr_, out[b * 2], out[b * 2], n); roomR_[b].process(bus.room, sr_, out[b * 2 + 1], out[b * 2 + 1], n); }
             {   // volume, speaker trim and polarity, then the safety limiter (stereo linked, instant attack, 50 ms release, -0.3 dBFS)
                 const float tl = dbToLin(std::min(12.0f, std::max(-12.0f, bus.trimDb)));
                 const float vl = v * tl * (bus.polL ? -1.0f : 1.0f), vr = v * tl * (bus.polR ? -1.0f : 1.0f);
                 float *L = out[b * 2], *R = out[b * 2 + 1];
                 for (int i = 0; i < n; ++i) { L[i] *= vl; R[i] *= vr; }
+                if (isSub[b]) {   // add the lows of the monitors, at the sub output's own volume
+                    for (int i = 0; i < n; ++i) { L[i] += subSum_[size_t(i)] * vl; R[i] += subSum_[size_t(i)] * vr; }
+                    if (bus.roomEqOn) { roomL_[b].process(bus.room, sr_, L, L, n); roomR_[b].process(bus.room, sr_, R, R, n); }
+                } else if (bus.subOn && bus.subBus >= 0 && bus.subBus < int(nb) && bus.subBus != int(b)) {
+                    auto &xl = xL_[b], &xr = xR_[b]; xl.set(sr_, bus.subHz); xr.set(sr_, bus.subHz); const float sg = 0.5f * dbToLin(bus.subDb);
+                    for (int i = 0; i < n; ++i) { subSum_[size_t(i)] += (xl.low(L[i]) + xr.low(R[i])) * sg; L[i] = xl.high(L[i]); R[i] = xr.high(R[i]); }
+                }
                 float g = limGain_[b];
                 if (bus.limiter) {
                     const float rel = 1.0f - std::exp(-1.0f / (0.05f * sr_));
@@ -318,6 +352,15 @@ public:
     // Per-FX level before and after (linear peak of the last block); 0 = idle, which is what an Off FX reports.
     float fxInPeak(int c, int kind) const { return fxIn_[size_t(c) * kFxKinds + size_t(kind)].load(std::memory_order_relaxed); }
     float fxOutPeak(int c, int kind) const { return fxOut_[size_t(c) * kFxKinds + size_t(kind)].load(std::memory_order_relaxed); }
+    // Mixer load: 0..1 of the time one audio block lasts. Includes every FX.
+    float cpuLoad() const { return load_.load(std::memory_order_relaxed); }
+    // Vector scope of the playing monitor: the newest `count` points (at most kScope), oldest first.
+    static constexpr unsigned kScope = 1024;
+    int scope(float* l, float* r, int count) const {
+        const unsigned w = scopeW_.load(std::memory_order_acquire), m = std::min(std::min(unsigned(count), kScope), w);
+        for (unsigned k = 0; k < m; ++k) { const unsigned q = (w - m + k) % kScope; l[k] = scopeL_[q].load(std::memory_order_relaxed); r[k] = scopeR_[q].load(std::memory_order_relaxed); }
+        return int(m);
+    }
     float gainReductionDb(int c) const { return gr_[size_t(c)].load(std::memory_order_relaxed); }
     // Meters. side 0 = left or mono, 1 = right of a stereo strip (-120 dB on a mono strip). Output o = bus * 2 + side.
     float inputPeakDb(int c, int side = 0) const { return toDb(tapIn_[size_t(c) * 2 + size_t(side)].peak.load(std::memory_order_relaxed)); }
@@ -360,6 +403,8 @@ private:
     LoudnessMeter loud_;
     std::vector<float> pflL_, pflR_, cueL_, cueR_;
     static constexpr float kLimCeil = 0.96605088f;   // -0.3 dBFS
+    std::vector<ChannelFx> roomL_, roomR_; std::vector<Crossover> xL_, xR_; std::vector<float> subSum_;   // room EQ and subwoofer crossover per output
+    std::atomic<float> load_{0.0f}, scopeL_[kScope] = {}, scopeR_[kScope] = {}; std::atomic<unsigned> scopeW_{0};
     float limGain_[kMaxBuses] = {};   // PFL sum and the cued output, for the Cue/PFL destination
 };
 

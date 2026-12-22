@@ -1,15 +1,13 @@
 #include <cstdio>
 #include <cstdlib>
+#include <cmath>
 #include "../src/backends/digiface/DigifaceSync.h"
+#include "../src/backends/digiface/DigifaceMeters.h"
 #include "../src/mixer/Layout.h"
 using namespace wm::digiface;
 using namespace wm::mixer;
 #define CHECK(c) do { if (!(c)) { std::printf("FAIL line %d: %s\n", __LINE__, #c); std::exit(1); } } while (0)
 
-static int words(const std::vector<uint8_t>& b) { return int(b.size() / 4); }
-static uint16_t valueAt(const std::vector<uint8_t>& b, int i) { return uint16_t(b[size_t(4 * i)] | (b[size_t(4 * i + 1)] << 8)); }
-static uint8_t byteAt(const std::vector<uint8_t>& b, int i) { return b[size_t(4 * i + 2)]; }
-static uint8_t flagAt(const std::vector<uint8_t>& b, int i) { return b[size_t(4 * i + 3)]; }
 
 int main() {
     // Layout: the user's TotalMix setup
@@ -27,25 +25,9 @@ int main() {
     CHECK(b.mixer.state().buses[7].name == "INSERT" && !b.mixer.state().buses[7].stereo && b.mixer.state().buses[7].hwFirst == 14);
     CHECK(b.routing.routed(11, 0) && !b.routing.routed(0, 0));   // COMPUTER plays to Main, SYNTH starts at -inf
 
-    // The exact vendor block from the "all faders" capture: SYNTH (inputs 1+2) at the start of a gesture:
-    // 48=0400 49=0601 4A=0000 4B=0201 (bind words) and the gain on all four handles.
-    {
-        auto w = stripBlock(kInputSlot, false, 0, true, 0x0020, 0x0020);
-        CHECK(w.size() == 8);
-        CHECK(w[1].value == 0x0400 && w[1].channel == 0x48 && w[1].flag == 0x40);
-        CHECK(w[3].value == 0x0601 && w[3].channel == 0x49);
-        CHECK(w[5].value == 0x0000 && w[5].channel == 0x4A);
-        CHECK(w[7].value == 0x0201 && w[7].channel == 0x4B);
-        // B1 (mono input 3): 0402 0602 0002 0202
-        auto m = stripBlock(kInputSlot, false, 2, false, 0x11, 0x11);
-        CHECK(m[1].value == 0x0402 && m[3].value == 0x0602 && m[5].value == 0x0002 && m[7].value == 0x0202);
-        // COMPUTER (playback 1+2) on handles 0x40..: 0500 0701 0100 0301
-        auto p = stripBlock(kPlaybackSlot, true, 0, true, 0x17, 0x17);
-        CHECK(p[1].value == 0x0500 && p[3].value == 0x0701 && p[5].value == 0x0100 && p[7].value == 0x0301);
-        // PH playback (channels 33+34): 0520 0721 0120 0321
-        auto ph = stripBlock(kPlaybackSlot, true, 32, true, 0x17, 0x17);
-        CHECK(ph[1].value == 0x0520 && ph[3].value == 0x0721 && ph[5].value == 0x0120 && ph[7].value == 0x0321);
-    }
+    // Bind words of the "all faders" capture: SYNTH (inputs 1+2) 0400 0601 0000 0201, B1 (input 3) 0402 0602 0002 0202, COMPUTER 0500 0701 0100 0301, PH 0520 0721 0120 0321
+    CHECK(bindValue(2, false, 0) == 0x0400 && bindValue(3, false, 1) == 0x0601 && bindValue(0, false, 0) == 0 && bindValue(1, false, 1) == 0x0201);
+    CHECK(bindValue(2, false, 2) == 0x0402 && bindValue(1, false, 2) == 0x0202 && bindValue(3, true, 1) == 0x0701 && bindValue(1, true, 33) == 0x0321);
     // Output volume: ADAT 5/6 = wIndex 0x0104/0x0105, PH = 0x0120/0x0121, INSERT (mono) = 0x010E only
     {
         auto o = outputVolume(4, true, 0.0f); CHECK(o.size() == 2 && o[0].index == 0x0104 && o[1].index == 0x0105 && o[0].value == 0x9000);
@@ -53,89 +35,70 @@ int main() {
         auto ins = outputVolume(14, false, 0.0f); CHECK(ins.size() == 1 && ins[0].index == 0x010E);
     }
 
-    // Sync against the studio layout: first write sends every strip block and every output, idle sends nothing
-    RecordingTransport t;
-    Sync s(t);
-    Mixer& m = b.mixer;
-    s.setMainBuses(0, 1);
-    int n = s.sync(m);
-    CHECK(n > 0);
-    CHECK(t.bulk.size() == 1 && words(t.bulk[0]) == 20 * 8);     // 20 strips, 8 words each
-    CHECK(t.control.size() == 18);                               // 8 stereo outputs x 2 + 2 mono outputs
-    CHECK(s.sync(m) == 0);
-
-    // Fader on B1 (mono input 3): one block of 8 words on handles 0x48..0x4B, gain 0x8B53 (-3 dB)
-    t.bulk.clear();
-    m.state().channels[1].gainDb = -3.0f; s.sync(m);
-    CHECK(t.bulk.size() == 1 && words(t.bulk[0]) == 8);
-    CHECK(byteAt(t.bulk[0], 0) == 0x48 && valueAt(t.bulk[0], 0) == 0x8B53 && flagAt(t.bulk[0], 0) == 0);
-    CHECK(byteAt(t.bulk[0], 1) == 0x48 && valueAt(t.bulk[0], 1) == 0x0402 && flagAt(t.bulk[0], 1) == 0x40);
-
-    // Mute = gain 0 on both sides; unmute writes the fader back
-    t.bulk.clear();
-    m.state().channels[1].mute = true; s.sync(m);
-    CHECK(t.bulk.size() == 1 && valueAt(t.bulk[0], 0) == 0 && valueAt(t.bulk[0], 2) == 0);
-    m.state().channels[1].mute = false; t.bulk.clear(); s.sync(m);
-    CHECK(valueAt(t.bulk[0], 0) == 0x8B53);
-
-    // Solo on COMPUTER silences the other strips that were not already silent; COMPUTER keeps 0 dB
-    t.bulk.clear();
-    m.state().channels[11].solo = true; s.sync(m);
-    CHECK(t.bulk.size() == 1 && words(t.bulk[0]) == 2 * 8);      // BROWSER (0 dB) and B1 (-3 dB) change; the rest were -inf
-    CHECK(s.written().at(1000 + 0).l == 0x9000 && s.written().at(2).l == 0);
-    m.state().channels[11].solo = false; s.sync(m);
-
-    // Pan right on COMPUTER: left output paths (handles 0x40 and 0x42) go to 0, right paths keep 0 dB
-    t.bulk.clear();
-    m.state().channels[11].pan = 1.0f; s.sync(m);
-    CHECK(words(t.bulk[0]) == 8 && byteAt(t.bulk[0], 0) == 0x40 && valueAt(t.bulk[0], 0) == 0 && valueAt(t.bulk[0], 2) == 0x9000 && valueAt(t.bulk[0], 4) == 0);
-    m.state().channels[11].pan = 0.0f; s.sync(m);
-
-    // Phase R on SYNTH: right paths get 0xF000
-    t.bulk.clear();
-    m.state().channels[0].phaseR = true; s.sync(m);
-    CHECK(words(t.bulk[0]) == 8 && valueAt(t.bulk[0], 2) == kPhaseInvert && valueAt(t.bulk[0], 0) == 0);   // SYNTH fader is -inf
-    m.state().channels[0].phaseR = false; s.sync(m);
-
-    // M/S on SYNTH (already stereo): the 16-word burst, then the strip block again
-    t.bulk.clear();
-    m.state().channels[0].midSide = true; s.sync(m);
-    CHECK(t.bulk.size() == 2 && words(t.bulk[0]) == 16 && valueAt(t.bulk[0], 0) == 0x8800 && valueAt(t.bulk[0], 1) == 0x4000);
-    CHECK(byteAt(t.bulk[0], 8) == 0x48 && flagAt(t.bulk[0], 8) == 0x40 && valueAt(t.bulk[0], 12) == 0x0600);   // cross path L -> right out on 0x4C
-    t.bulk.clear();
-    m.state().channels[0].midSide = false; m.state().channels[0].stereoLinked = false; s.sync(m);
-    CHECK(words(t.bulk[0]) == 8 && valueAt(t.bulk[0], 0) == 0x9000 && valueAt(t.bulk[0], 7) == 0);   // pair off burst
-    m.state().channels[0].stereoLinked = true; s.sync(m);   // back to stereo: stereoOn burst
-    t.bulk.clear(); s.sync(m); CHECK(t.bulk.empty());
-
-    // Main volume and dim: outputs 0/1; speaker B switch: Main pair 0, iLoud pair (2/3) live
-    t.control.clear();
-    m.state().buses[0].volumeDb = -30.0f; s.sync(m);
-    CHECK(t.control.size() == 2 && t.control[0].index == 0x0100 && t.control[1].index == 0x0101);
-    t.control.clear();
-    m.state().buses[0].dim = true; s.sync(m);
-    CHECK(t.control.size() == 2 && std::abs(decodeGain(t.control[0].value) + 50.0f) < 0.3f);
-    t.control.clear();
-    s.setSpeakerB(true); s.sync(m);
-    CHECK(t.control.size() == 4 && t.control[0].index == 0x0100 && t.control[0].value == 0 && t.control[2].index == 0x0102 && t.control[2].value != 0);
-    t.control.clear(); s.sync(m); CHECK(t.control.empty());
-    s.setSpeakerB(false); s.sync(m);
-
-    // Hardware output PH at -10 dB was written on 0x0120/0x0121 at the first sync
-    CHECK(s.outputs().count(0x0120) && std::abs(decodeGain(uint16_t(s.outputs().at(0x0120))) + 10.0f) < 0.05f);
-
-    // Main mono bursts, then every strip again
-    t.bulk.clear();
-    s.setMainMono(true); s.sync(m);
-    CHECK(words(t.bulk[0]) == 24 && valueAt(t.bulk[0], 0) == 0x8800 && byteAt(t.bulk[0], 0) == 0x40 && t.bulk.size() == 2);
-    t.bulk.clear();
-    s.setMainMono(false); s.sync(m);
-    CHECK(words(t.bulk[0]) == 16 && t.bulk.size() == 2);
-
-    // invalidate: everything is sent again
-    t.bulk.clear(); t.control.clear();
-    s.invalidate(); s.sync(m);
-    CHECK(!t.bulk.empty() && !t.control.empty());
+    // ---- the route table, against a small model of the device: handle -> route and gain
+    struct Device : Transport {
+        std::map<int, uint16_t> bind, gain; std::map<int, uint16_t> ctl; int transfers = 0, words = 0;
+        bool bulkOut(const std::vector<uint8_t>& b) override { ++transfers; for (size_t i = 0; i + 3 < b.size(); i += 4) { ++words; const uint16_t v = uint16_t(b[i] | b[i + 1] << 8); if (b[i + 3] == 0x40) bind[b[i + 2]] = v; else gain[b[i + 2]] = v; } return true; }
+        bool controlOut(const ControlWrite& w) override { ctl[w.index] = w.value; return true; }
+        double route(int out, bool pb, int ch) { double a = 0; for (auto& g : gain) if (g.second && bind.count(g.first) && bind[g.first] == bindValue(out, pb, ch)) a += decodeAmp(g.second); return a; }
+        int live() { int n = 0; for (auto& g : gain) n += g.second != 0; return n; }
+        int top() { int n = 0; for (auto& g : gain) if (g.second) n = std::max(n, g.first); return n; }
+    } dev;
+    auto nr = [](double a, double x) { return std::fabs(a - x) < 0.0006; };
+    Sync s(dev); Mixer& m = b.mixer; auto& st = m.state(); RoutingMatrix& rt = b.routing; s.setRouting(&rt); s.setMainBuses(0, 1);
+    CHECK(s.sync(m) > 0);
+    // COMPUTER and BROWSER play on Main and, linked as in the capture, on Main B: 8 routes on handles 40..47; all of them stay alive at once
+    CHECK(dev.live() == 8 && dev.top() == 0x47);
+    for (int o : {0, 2}) for (int c : {0, 1, 2, 3}) { CHECK(nr(dev.route(o, true, c), c % 2 == 0) && nr(dev.route(o + 1, true, c), c % 2 == 1)); }
+    CHECK(s.sync(m) == 0);                                           // idle: nothing is sent
+    // B1 (mono input 3) at 0 dB: -3 dB on both sides (the capture shows 1.414 at +6 dB); the others keep playing; the next free handles 48..4B as in the capture
+    rt.set(1, 0, 0.0f); st.channels[1].gainDb = 0; dev.words = 0; s.sync(m);
+    CHECK(dev.words == 8 && dev.live() == 12 && dev.top() == 0x4B && nr(dev.route(0, false, 2), 0.7071) && nr(dev.route(1, false, 2), 0.7071) && nr(dev.route(0, true, 0), 1));
+    dev.words = 0; st.channels[1].gainDb = -6; s.sync(m); CHECK(dev.words == 4 && nr(dev.route(3, false, 2), 0.35439));   // gain words only
+    st.channels[1].mute = true; s.sync(m); CHECK(dev.live() == 8 && s.live().size() == 8); st.channels[1].mute = false; s.sync(m); CHECK(dev.live() == 12);
+    // another output's mix (Phones, hardware 33+34): its own routes, Main untouched
+    int ph = -1; for (size_t i = 0; i < st.buses.size(); ++i) if (st.buses[i].hwFirst == 32) ph = int(i);
+    rt.set(0, ph, -20); st.channels[0].gainDb = 0; s.sync(m); CHECK(nr(dev.route(32, false, 0), 0.1) && nr(dev.route(33, false, 1), 0.1) && dev.route(0, false, 0) == 0);
+    rt.setInverted(0, ph, true); s.sync(m); CHECK(nr(dev.route(32, false, 0), -0.1)); rt.setMuted(0, ph, true); s.sync(m); CHECK(dev.route(32, false, 0) == 0); rt.setMuted(0, ph, false); rt.setInverted(0, ph, false);
+    // cue: the Phones mix (at its own volume, -10 dB) replaces what Main plays
+    st.fn.cueBus = ph; s.sync(m); CHECK(nr(dev.route(0, false, 0), 0.1 * 0.31623) && dev.route(0, true, 0) == 0); st.fn.cueBus = -1; s.sync(m); CHECK(nr(dev.route(0, true, 0), 1));
+    // solo, and PFL (pre fader)
+    st.channels[1].solo = true; s.sync(m); CHECK(dev.route(0, true, 0) == 0 && nr(dev.route(0, false, 2), 0.35439)); st.fn.pfl = true; s.sync(m); CHECK(nr(dev.route(0, false, 2), 1)); st.fn.pfl = false; st.channels[1].solo = false; s.sync(m);
+    // pan, phase, width, M/S on COMPUTER
+    auto& pc = st.channels[11];
+    pc.pan = 1; s.sync(m); CHECK(dev.route(0, true, 0) == 0 && nr(dev.route(1, true, 1), 1)); pc.pan = 0;
+    pc.phaseR = true; s.sync(m); CHECK(nr(dev.route(1, true, 1), -1) && nr(dev.route(0, true, 0), 1)); pc.phaseR = false;
+    pc.width = 0; s.sync(m); for (int o : {0, 1}) for (int c : {0, 1}) CHECK(nr(dev.route(o, true, c), 0.5)); pc.width = 1;
+    pc.midSide = true; s.sync(m); CHECK(nr(dev.route(0, true, 0), 1) && nr(dev.route(0, true, 1), 1) && nr(dev.route(1, true, 0), 1) && nr(dev.route(1, true, 1), -1)); pc.midSide = false; s.sync(m);
+    // Main mono, the captured 24-word burst: 16 routes at 0x8800 on handles 40..4F, among them playback 1..4 crossed (0700 0501 0702 0503 0300 0101 0302 0103)
+    st.channels[1].mute = true; st.channels[0].mute = true; s.sync(m); st.buses[0].mono = st.buses[1].mono = true; s.sync(m);
+    CHECK(dev.live() == 16 && dev.top() == 0x4F); for (int v : {0x0700, 0x0501, 0x0702, 0x0503, 0x0300, 0x0101, 0x0302, 0x0103, 0x0500, 0x0301}) CHECK(s.live().count(uint16_t(v)) && s.live().at(uint16_t(v)).value == 0x8800);
+    st.buses[0].mono = st.buses[1].mono = false; s.sync(m); CHECK(dev.live() == 8);
+    // DAW mode: playback n straight to output n
+    st.fn.dawMode = true; s.sync(m); CHECK(nr(dev.route(4, true, 4), 1) && nr(dev.route(5, true, 5), 1) && nr(dev.route(32, true, 32), 1) && dev.route(0, true, 2) == 0 && nr(dev.route(14, true, 14), 0.5)); st.fn.dawMode = false; s.sync(m);
+    CHECK(dev.live() == 8);
+    // the whole table: 21 strips to every output; what does not fit is counted, not written over another route
+    for (int c = 0; c < 20; ++c) for (int o = 0; o < rt.outputs(); ++o) { rt.set(c, o, 0); st.channels[size_t(c)].mute = false; st.channels[size_t(c)].gainDb = 0; }
+    s.sync(m); CHECK(s.dropped() > 0 && dev.live() == kMaxHandles && nr(dev.route(0, false, 0), 1) && nr(dev.route(1, true, 33), 1));
+    for (int c = 0; c < 20; ++c) for (int o = 0; o < rt.outputs(); ++o) rt.set(c, o, kNoRoute);
+    s.sync(m); CHECK(dev.live() == 0);
+    // Main volume, dim, trim, volume cap; speaker switch
+    auto vol = [&](int i) { return 20 * std::log10(std::max(1e-9, decodeAmp(dev.ctl[0x0100 + i]))); };
+    st.buses[0].volumeDb = -30; s.sync(m); CHECK(std::fabs(vol(0) + 30) < 0.1 && std::fabs(vol(1) + 30) < 0.1 && dev.ctl[0x0102] == 0);
+    st.buses[0].dim = true; s.sync(m); CHECK(std::fabs(vol(0) + 50) < 0.1); st.buses[0].dim = false; st.buses[0].trimDb = 2; s.sync(m); CHECK(std::fabs(vol(0) + 28) < 0.1); st.buses[0].trimDb = 0;
+    st.fn.monitorCapDb = -40; s.sync(m); CHECK(std::fabs(vol(0) + 40) < 0.1); st.fn.monitorCapDb = 6;
+    s.setSpeakerB(true); s.sync(m); CHECK(dev.ctl[0x0100] == 0 && dev.ctl[0x0102] != 0); s.setSpeakerB(false); s.sync(m);
+    CHECK(std::fabs(vol(32) + 10) < 0.05);
+    // reconnect: the table is cleared and written again
+    rt.set(11, 0, 0); s.sync(m); dev.words = 0; s.invalidate(); s.sync(m); CHECK(dev.words == kMaxHandles + 8 && dev.live() == 4);
+    {   // the meters: average block, then peak block with its mark
+        MeterReader r; uint8_t a[512] = {}, k[512] = {};
+        auto w32 = [](uint8_t* p, uint32_t v) { for (int i = 0; i < 4; ++i) p[i] = uint8_t(v >> (8 * i)); };
+        CHECK(r.peakDb(0, 0) == -120.0f);
+        const uint64_t ms = uint64_t(1) << 40; w32(a + 8 * 5, uint32_t(ms)); w32(a + 8 * 5 + 4, uint32_t(ms >> 32)); w32(k + 4 * 5, 1u << 26); for (int i = 72; i < 128; ++i) w32(k + 4 * i, 0xFFFFFFF2u);
+        CHECK(r.feed(k, 512) == 2);                                   // joined in the middle: peaks are right, no average yet
+        CHECK(r.feed(a, 512) == -1 && r.feed(k, 512) == 2 && std::fabs(r.peakDb(2, 5) + 6.02f) < 0.01f && std::fabs(r.rmsDb(2, 5) + 42.14f) < 0.01f && r.peakDb(2, 6) == -120.0f && r.count(0) == 0 && r.feed(a, 100) == -1);
+    }
 
     std::puts("digiface sync + layout: passed");
         {   // a transfer that fails is not remembered as sent: everything goes out again once the device answers

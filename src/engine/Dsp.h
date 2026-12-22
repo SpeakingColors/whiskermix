@@ -72,6 +72,7 @@ struct FxParams {
     float lowCutHz = 0;                       // 0 = off
     float lowGain = 0, lowFreq = 100;         // shelf
     float midGain = 0, midFreq = 1000, midQ = 1;
+    float mid2Gain = 0, mid2Freq = 3500, mid2Q = 1;   // second bell (high mid)
     float highGain = 0, highFreq = 8000;      // shelf
     float threshDb = -18, ratio = 3, attackMs = 10, releaseMs = 120, makeupDb = 0, kneeDb = 6;
 };
@@ -79,6 +80,7 @@ struct FxParams {
 inline bool operator==(const FxParams& a, const FxParams& b) {
     return a.eqOn == b.eqOn && a.compOn == b.compOn && a.lowCutHz == b.lowCutHz && a.lowGain == b.lowGain &&
            a.lowFreq == b.lowFreq && a.midGain == b.midGain && a.midFreq == b.midFreq && a.midQ == b.midQ &&
+           a.mid2Gain == b.mid2Gain && a.mid2Freq == b.mid2Freq && a.mid2Q == b.mid2Q &&
            a.highGain == b.highGain && a.highFreq == b.highFreq && a.threshDb == b.threshDb && a.ratio == b.ratio &&
            a.attackMs == b.attackMs && a.releaseMs == b.releaseMs && a.makeupDb == b.makeupDb && a.kneeDb == b.kneeDb;
 }
@@ -98,14 +100,14 @@ public:
     // Off = bypass: a section that is off is not run at all (no filtering, no gain, no state kept). It restarts clean when
     // switched on again. When both sections are off the engine does not call process() and the signal passes untouched.
     void process(const FxParams& p, float sr, const float* in, float* out, int n) {
-        if (!p.eqOn) { hp_.z1 = hp_.z2 = lo_.z1 = lo_.z2 = mid_.z1 = mid_.z2 = hi_.z1 = hi_.z2 = 0; }
+        if (!p.eqOn) { hp_.z1 = hp_.z2 = lo_.z1 = lo_.z2 = mid_.z1 = mid_.z2 = mid2_.z1 = mid2_.z2 = hi_.z1 = hi_.z2 = 0; }
         if (!p.compOn) { env_ = 0; grDb_ = 0; }
         if (sr != sr_ || !(p == last_)) { rebuild(p, sr); }
         float atk = std::exp(-1.0f / (0.001f * std::max(p.attackMs, 0.1f) * sr)), rel = std::exp(-1.0f / (0.001f * std::max(p.releaseMs, 1.0f) * sr));
         float mk = std::pow(10.0f, p.makeupDb / 20.0f);
         for (int i = 0; i < n; ++i) {
             float x = in[i];
-            if (p.eqOn) { if (p.lowCutHz > 0) x = hp_.tick(x); x = lo_.tick(x); x = mid_.tick(x); x = hi_.tick(x); }
+            if (p.eqOn) { if (p.lowCutHz > 0) x = hp_.tick(x); x = lo_.tick(x); x = mid_.tick(x); if (p.mid2Gain != 0) x = mid2_.tick(x); x = hi_.tick(x); }
             if (p.compOn) {
                 float lvl = std::fabs(x) + 1e-9f;
                 env_ = lvl > env_ ? atk * env_ + (1 - atk) * lvl : rel * env_ + (1 - rel) * lvl;
@@ -123,14 +125,37 @@ private:
         keep(hp_, p.lowCutHz > 0 ? Biquad::highPass(sr, p.lowCutHz) : Biquad{});
         keep(lo_, Biquad::lowShelf(sr, p.lowFreq, p.lowGain));
         keep(mid_, Biquad::peak(sr, p.midFreq, p.midGain, p.midQ));
+        keep(mid2_, Biquad::peak(sr, p.mid2Freq, p.mid2Gain, p.mid2Q));
         keep(hi_, Biquad::highShelf(sr, p.highFreq, p.highGain));
         sr_ = sr; last_ = p;
     }
-    Biquad hp_, lo_, mid_, hi_;
+    Biquad hp_, lo_, mid_, mid2_, hi_;
     float env_ = 0, grDb_ = 0, sr_ = 0;
     FxParams last_;
 };
 
+
+// Subwoofer crossover: Linkwitz-Riley 24 dB/octave (two Butterworth sections). Low and high add up flat (all-pass), so the level at the
+// crossover stays right when the sub and the speakers are in phase.
+class Crossover {
+public:
+    void set(float sr, float hz) {
+        if (sr == sr_ && hz == hz_) return;
+        sr_ = sr; hz_ = hz;
+        const float w = 2 * kPi * std::min(hz, 0.45f * sr) / sr, c = std::cos(w), al = std::sin(w) / (2 * 0.70710678f), a0 = 1 + al;
+        lp_.b0 = (1 - c) / 2 / a0; lp_.b1 = (1 - c) / a0; lp_.b2 = lp_.b0; lp_.a1 = -2 * c / a0; lp_.a2 = (1 - al) / a0;
+        hp_.b0 = (1 + c) / 2 / a0; hp_.b1 = -(1 + c) / a0; hp_.b2 = hp_.b0; hp_.a1 = lp_.a1; hp_.a2 = lp_.a2;
+        for (auto& q : l_) copy(q, lp_);
+        for (auto& q : h_) copy(q, hp_);
+    }
+    void reset() { for (auto& q : l_) { q.z1 = q.z2 = 0; }
+                   for (auto& q : h_) q.z1 = q.z2 = 0; }
+    float low(float x) { return l_[1].tick(l_[0].tick(x)); }
+    float high(float x) { return h_[1].tick(h_[0].tick(x)); }
+private:
+    static void copy(Biquad& d, const Biquad& s) { d.b0 = s.b0; d.b1 = s.b1; d.b2 = s.b2; d.a1 = s.a1; d.a2 = s.a2; }
+    Biquad lp_, hp_, l_[2], h_[2]; float sr_ = 0, hz_ = 0;
+};
 
 // Pink noise (Paul Kellet's filter), scaled to an RMS of 1.0 (measured: the raw filter output has an RMS of 1.7661). Used as a test signal to
 // match the loudness of the monitor outputs. Not for the audio chain.

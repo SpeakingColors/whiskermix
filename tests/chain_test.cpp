@@ -32,6 +32,7 @@ int main() {
         if (k == kLimiter) { c.s[k].p[0] = -12; }
         if (k == kMbComp) { c.s[k].p[0] = c.s[k].p[1] = c.s[k].p[2] = -30; c.s[k].p[3] = 100; }
         if (k == kOpto) { c.s[k].p[0] = 80; }
+        if (k == kExpander) { c.s[k].p[0] = -3; }   // the test tone must be below the threshold
         if (k == kMidSide) continue;                                       // needs a pair, tested below
         auto out = render(c, sig, 6);
         bool finite = true; for (float v : out) finite = finite && std::isfinite(v) && std::fabs(v) < 8.0f;
