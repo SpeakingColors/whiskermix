@@ -132,9 +132,9 @@ public:
         g.setColour(col::panel); g.fillRoundedRectangle(b, 6);
         g.setColour(colr); g.fillRoundedRectangle(b.withHeight(4.0f), 2.0f);
         if (selected) { g.setColour(col::teal); g.drawRoundedRectangle(b, 6, 2); }
-        if (!s.emoji.empty()) { g.setColour(col::text); g.setFont(14.0f); g.drawText(juce::CharPointer_UTF8(s.emoji.c_str()), emojiBox, juce::Justification::centred); }
+        if (!s.emoji.empty()) { g.setColour(col::text); g.setFont(mock::fs(14.0f)); g.drawText(juce::CharPointer_UTF8(s.emoji.c_str()), emojiBox, juce::Justification::centred); }
         // dB scale next to the fader and meter
-        g.setFont(9.5f);
+        g.setFont(mock::fs(9.5f));
         for (float db : {6.0f, 0.0f, -6.0f, -12.0f, -24.0f, -48.0f}) {
             float y = float(meter.getY()) + float(meter.getHeight()) * (1.0f - dbFrac(db));
             g.setColour(db == 0.0f ? colr : col::dim);
@@ -142,7 +142,7 @@ public:
             g.setColour(col::dim.withAlpha(0.4f)); g.fillRect(float(meter.getX()) - 2.0f, y, 2.0f, 1.0f);
         }
         if (wm::mixer::settings().showGrOnStrips && s.fx.compOn) {
-            g.setColour(col::orange); g.setFont(10.0f);
+            g.setColour(col::orange); g.setFont(mock::fs(10.0f));
             g.drawText("GR " + juce::String(gr, 1), getLocalBounds().withY(getHeight() - 16).withHeight(14), juce::Justification::centred);
         }
     }
@@ -215,10 +215,10 @@ public:
         drawCard(g, getLocalBounds(), "Channel settings", col::title);
         if (ch >= 0 && ch < int(mx.state().channels.size())) {
             auto& s = mx.state().channels[size_t(ch)];
-            g.setColour(stripColour(s.colour)); g.setFont(15.0f);
+            g.setColour(stripColour(s.colour)); g.setFont(mock::fs(15.0f));
             g.drawText(juce::String(s.name), 12, 24, getWidth() - 24, 20, juce::Justification::centredLeft);
         }
-        g.setColour(col::dim); g.setFont(11.0f);
+        g.setColour(col::dim); g.setFont(mock::fs(11.0f));
         g.drawText("WIDTH", knobL, juce::Justification::centredBottom); g.drawText("FX SEND", knobR, juce::Justification::centredBottom);
     }
     void resized() override {
@@ -303,13 +303,13 @@ public:
     void paint(juce::Graphics& g) override {
         g.fillAll(col::bg);
         g.setColour(col::panel); g.fillRoundedRectangle(mainCard.toFloat(), 8.0f);
-        g.setFont(9.5f);
+        g.setFont(mock::fs(9.5f));
         for (float db : {6.0f, 0.0f, -6.0f, -12.0f, -24.0f, -48.0f}) {
             float y = float(mainL.getY()) + float(mainL.getHeight()) * (1.0f - dbFrac(db));
             g.setColour(db == 0.0f ? col::orange : col::dim);
             g.drawText(juce::String(int(db)), mainL.getX() - 26, int(y) - 6, 22, 12, juce::Justification::centredRight);
         }
-        g.setColour(col::title); g.setFont(12.5f); g.drawText("MAIN", mainCard.getX() + 12, mainCard.getY() + 6, 80, 18, juce::Justification::centredLeft);
+        g.setColour(col::title); g.setFont(mock::fs(12.5f)); g.drawText("MAIN", mainCard.getX() + 12, mainCard.getY() + 6, 80, 18, juce::Justification::centredLeft);
     }
     void resized() override {
         auto r = getLocalBounds().reduced(6);

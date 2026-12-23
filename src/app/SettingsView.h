@@ -27,7 +27,7 @@ public:
         rows.clear(); removeAllChildren(); idx = indices();
         for (int c : idx) {
             auto row = std::make_unique<Row>();
-            row->name.setTooltip("Name");
+            row->name.setTooltip("Name"); row->name.setFont(juce::Font(mock::fs(12.0f))); row->name.setJustification(juce::Justification::centredLeft); row->name.setIndents(5, 0);
             row->name.onTextChange = [this, c, r = row.get()] { if (mode == 2) mx.state().buses[size_t(c)].name = r->name.getText().toStdString(); else mx.rename(c, r->name.getText().toStdString()); if (onChanged) onChanged(); };
             for (auto& e : emojiList()) row->emoji.addItem(e.empty() ? juce::String("(none)") : juce::String(juce::CharPointer_UTF8(e.c_str())), row->emoji.getNumItems() + 1);
             row->emoji.onChange = [this, c, r = row.get()] { (mode == 2 ? mx.state().buses[size_t(c)].emoji : mx.state().channels[size_t(c)].emoji) = emojiList()[size_t(r->emoji.getSelectedId() - 1)]; if (onChanged) onChanged(); };
@@ -78,14 +78,14 @@ public:
     }
     void paint(juce::Graphics& g) override {
         using namespace mock;
-        g.setColour(mute); g.setFont(juce::Font(9.5f));
+        g.setColour(mute); g.setFont(juce::Font(mock::fs(9.5f)));
         auto head = [&](const char* t, int x) { g.drawText(t, x, 0, 100, headH, juce::Justification::centredLeft, false); };
         head("Channel", cX[0]); head("Name", cX[1]);
         { head("Icon", cX[2]); head("Colour", cX[3]); head("Stereo", cX[4]); head("Hide in mixer", cX[5]); head("In use", cX[6]); }
         for (size_t i = 0; i < rows.size() && i < idx.size(); ++i) {
             int y = headH + int(i) * rowH, c = idx[i];
             if (i % 2 == 0) { g.setColour(mock::tc(0xff3a3d45)); g.fillRect(0, y, getWidth(), rowH); }
-            g.setColour(ink); g.setFont(juce::Font(10.5f)); g.drawText(label(c), cX[0], y, 70, rowH, juce::Justification::centredLeft, false);
+            g.setColour(ink); g.setFont(juce::Font(mock::fs(10.5f))); g.drawText(label(c), cX[0], y, 70, rowH, juce::Justification::centredLeft, false);
             if (mode == 2) { g.setColour(outputUsed(c) ? aqua : mock::tc(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6); g.setColour(stripColour(mx.state().buses[size_t(c)].colour)); g.fillEllipse(float(cX[3]) - 14, float(y + rowH / 2 - 5), 10, 10); continue; }
             bool used = false; for (int b = 0; b < rt.outputs(); ++b) used = used || (c < rt.inputs() && rt.routed(c, b));
             g.setColour(used ? aqua : mock::tc(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6);
@@ -154,7 +154,7 @@ public:
     }
     void resized() override {
         auto r = getLocalBounds();
-        int x = 3; for (auto* b : subB) { int w = int(textWidth(juce::Font(10.5f, juce::Font::bold), b->getButtonText())) + 20; b->setBounds(x, 3, w, 22); x += w + 2; } subW = x + 2;
+        int x = 3; for (auto* b : subB) { int w = int(textWidth(juce::Font(mock::fs(10.5f), juce::Font::bold), b->getButtonText())) + 20; b->setBounds(x, 3, w, 22); x += w + 2; } subW = x + 2;
         importB.setBounds(r.getRight() - 80 - 8, 2, 80, 24); exportB.setBounds(importB.getX() - 6 - 112, 2, 112, 24);
         vp.setBounds(r.withTrimmedTop(36));
         const int w = juce::jmax(640, vp.getWidth() - vp.getScrollBarThickness());
@@ -187,58 +187,56 @@ private:
             if (drop.getNumItems() > 0) drop.setSelectedId(juce::jlimit(0, drop.getNumItems() - 1, int(v + 0.5f)) + 1, juce::dontSendNotification);
         }
         void paint(juce::Graphics& g) override {
-            g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(11.0f)); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
+            g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(mock::fs(11.0f))); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
             const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
-            if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(juce::Font(10.0f)); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
+            if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(juce::Font(mock::fs(10.0f))); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
         }
         void resized() override {
             auto r = getLocalBounds();
             if (s.kind == OptSpec::Toggle) tog.setBounds(r.removeFromRight(24).withSizeKeepingCentre(22, 22));
             if (s.kind == OptSpec::Slider) sld.setBounds(r.removeFromRight(juce::jmin(190, r.getWidth() * 55 / 100)));
             if (s.kind == OptSpec::Drop) drop.setBounds(r.removeFromRight(juce::jmin((s.key == "iface" || s.key == "loopSrc") ? 190 : 120, r.getWidth() * ((s.key == "iface" || s.key == "loopSrc") ? 3 : 1) / 2 - ((s.key == "iface" || s.key == "loopSrc") ? 20 : 0))).reduced(0, 1));
-            if (s.kind == OptSpec::Seg) { int x = r.getRight(); for (int i = segs.size() - 1; i >= 0; --i) { int w = int(textWidth(juce::Font(10.0f, juce::Font::bold), s.opts[i])) + 18; x -= w; segs[i]->setBounds(x, 2, w, r.getHeight() - 4); } }
+            if (s.kind == OptSpec::Seg) { int x = r.getRight(); for (int i = segs.size() - 1; i >= 0; --i) { int w = int(textWidth(juce::Font(mock::fs(10.0f), juce::Font::bold), s.opts[i])) + 18; x -= w; segs[i]->setBounds(x, 2, w, r.getHeight() - 4); } }
         }
     };
     struct Card { juce::String title; std::vector<std::unique_ptr<OptRow>> rows; juce::Rectangle<int> r; int col = 0, rowTop = 0; };
     struct Inner : juce::Component {
-        SettingsView* o = nullptr; int totalH = 0; juce::Rectangle<int> layoutCard; int y1 = 0, y2 = 0, y3 = 0;
+        SettingsView* o = nullptr; int totalH = 0; juce::Rectangle<int> layoutCard;
         void paint(juce::Graphics& g) override {
             g.fillAll(col::bg);
-            drawCard(g, layoutCard, juce::String(juce::CharPointer_UTF8("Channel layout \xC2\xB7 names, icons and colours show everywhere (mixer, routing, MIDI hub)")), col::title);
-            for (auto& c : o->cards) drawCard(g, c.r, c.title, col::title);
+            if (!layoutCard.isEmpty()) drawCard(g, layoutCard, juce::String(juce::CharPointer_UTF8("Channel layout \xC2\xB7 names, icons and colours show everywhere (mixer, routing, MIDI hub)")), col::title);
+            for (auto& c : o->cards) if (!c.r.isEmpty()) drawCard(g, c.r, c.title, col::title);
         }
+        // Every tab shows its own cards, so nothing has to be scrolled. Tab 0 is the channel table.
+        static int tabOf(const juce::String& t) {
+            if (t == "Mixer" || t == "Level meters" || t == "Mixer views") return 1;
+            if (t == "Devices" || t == "TotalMix link") return 3;
+            if (t == "Remote control" || t == "Volume keys") return 4;
+            return 2; }
         void layoutAll(int w) {
-            const int gap = 8, rowH = 24, pad = 10;
-            layoutCard = {0, 0, w, 34 + 30 + o->table.neededHeight() + 8};
+            const int gap = 8, rowH = 28, pad = 10, sec = o->section; const bool table = sec == 0;
+            for (auto* b : o->modeB) b->setVisible(table); hideB().setVisible(table); resetB().setVisible(table); o->table.setVisible(table);
+            layoutCard = table ? juce::Rectangle<int>(0, 0, w, 34 + 30 + o->table.neededHeight() + 8) : juce::Rectangle<int>();
             o->modeB[0]->setBounds(10, 30, 52, 22); o->modeB[1]->setBounds(66, 30, 66, 22); o->modeB[2]->setBounds(136, 30, 62, 22);
             hideB().setBounds(w - 10 - 100 - 6 - 100, 28, 100, 24); resetB().setBounds(w - 10 - 100, 28, 100, 24);
             o->table.setBounds(10, 60, w - 20, o->table.neededHeight());
-            int y = layoutCard.getBottom() + gap; y1 = y;
-            const int cw = (w - 2 * gap) / 3;
-            auto place = [&](int ci, int col, int top) {
-                auto& c = o->cards[size_t(ci)]; c.r = {col * (cw + gap), top, cw, 30 + int(c.rows.size()) * rowH + pad}; int yy = c.r.getY() + 30;
-                for (auto& r : c.rows) { r->setBounds(c.r.getX() + pad, yy, cw - 2 * pad, rowH); yy += rowH; }
-                return c.r.getBottom(); };
-            const int n = int(o->cards.size()) - 1;   // the last card (Remote control) is full width
-            int ys[8] = {}, k = 0;
-            for (int i = 0; i < n; i += 3) {
-                ys[k++] = y; int bot = 0; const int cnt = juce::jmin(3, n - i);
-                for (int j = 0; j < cnt; ++j) bot = juce::jmax(bot, place(i + j, j, y));
-                for (int j = 0; j < cnt; ++j) o->cards[size_t(i + j)].r.setBottom(bot);
-                y = bot + gap;
+            totalH = table ? layoutCard.getBottom() + 8 : 8; std::vector<Card*> v;
+            for (auto& c : o->cards) { const bool on = !table && tabOf(c.title) == sec; c.r = {}; for (auto& x : c.rows) x->setVisible(on); if (on) v.push_back(&c); }
+            if (v.empty()) return;
+            const int cols = v.size() == 1 ? 1 : 2, cw = (w - (cols - 1) * gap) / cols; int ys[2] = {0, 0};
+            for (auto* c : v) {   // the next card goes under the shorter column
+                const int k = cols == 2 && ys[1] < ys[0] ? 1 : 0; c->r = {k * (cw + gap), ys[k], cw, 30 + int(c->rows.size()) * rowH + pad}; int yy = c->r.getY() + 30;
+                for (auto& x : c->rows) { x->setBounds(c->r.getX() + pad, yy, cw - 2 * pad, rowH); yy += rowH; }
+                ys[k] = c->r.getBottom() + gap;
             }
-            y1 = ys[0]; y2 = k > 1 ? ys[1] : y1; y3 = k > 2 ? ys[2] : y;   // the Remote button jumps to the row with the remote control cards
-            auto& rc = o->cards.back(); rc.r = {0, y, w, 30 + int(rc.rows.size()) * rowH + pad}; int yy = y + 30;
-            for (auto& r : rc.rows) { r->setBounds(pad, yy, w - 2 * pad, rowH); yy += rowH; }
-            totalH = rc.r.getBottom() + 8;
+            totalH = juce::jmax(ys[0], ys[1]);
         }
         MockButton& hideB() { return o->hideB; } MockButton& resetB() { return o->resetB; }
     } inner;
     void setMode(int m) { table.mode = m; for (int i = 0; i < 3; ++i) modeB[i]->setToggleState(i == m, juce::dontSendNotification); table.rebuild(); resized(); }
     void gotoSection(int i) {
         for (int k = 0; k < subB.size(); ++k) subB[k]->setToggleState(k == i, juce::dontSendNotification);
-        int y = i == 0 ? 0 : i == 1 ? inner.y1 : i == 2 ? inner.y2 : i == 3 ? inner.y2 : inner.y3;
-        vp.setViewPosition(0, y);
+        section = i; resized(); inner.repaint(); vp.setViewPosition(0, 0);
     }
     void addCard(const char* title, std::vector<OptSpec> specs) {
         cards.emplace_back(); auto& c = cards.back(); c.title = title;
@@ -279,6 +277,9 @@ private:
             T("Highlight submix frame", "hiSubmix", true, "Orange frame around the output whose mix the faders show (SUBMIX mode)")});
         addCard("Operation", {real(T("Disable double-click fader actions", "noDbl", false, "Double-click on a fader or knob does not reset it"), [&st] { return st.doubleClickReset ? 0.0f : 1.0f; }, [&st](float v) { st.doubleClickReset = v < 0.5f; }),
             T("Lock the mixer", "lockUi", false, "Faders, knobs and buttons of the strips cannot be moved by accident. The control room, snapshots and remotes still work"),
+            S("Text size", "textSize", 0, {"Normal", "Large", "Larger"}, "Makes the small text bigger. To make everything bigger, resize the window or use the % button at the top"),
+            T("Keep running when the window is closed", "trayOn", false, "Closing the window keeps the sound and the links running; the cat head in the system tray brings the window back or quits"),
+            T("Start with the computer", "autoStart", false, "Opens WhiskerMix when you log in; with the option above it starts hidden in the tray"),
             S("Theme", "theme", 0, {"Dark", "Darker", "Light", "High contrast"}, "The colours of the window. The window is built again when you change it; sound and hardware keep running, the Pulse and TotalMix links reconnect"),
             T("Disable mouse wheel operation", "noWheel", false, "The mouse wheel does not move faders and knobs (scrolling the page still works)"),
             real(T("Save changes regularly (within 1 min)", "auto", true, "Writes autosave.wmix in the app data folder"), [&st] { return st.autosave ? 1.0f : 0.0f; }, [&st](float v) { st.autosave = v > 0.5f; }),
@@ -308,7 +309,7 @@ private:
             L("TotalMix port incoming", "tmOut", 7002, 1024, 65535, 1, "", "The port TotalMix listens on (its Port incoming)"), L("TotalMix port outgoing", "tmIn", 9002, 1024, 65535, 1, "", "The port TotalMix sends to (its Port outgoing)")});
 #endif
         // after totalmix-volume-control (github.com/fgimian/totalmix-volume-control): same step limits (up to 6 dB in 0.5 steps, fine up to 3 dB in 0.25 steps)
-        addCard("Volume keys", {S("Keyboard volume keys control", "rcVolKeys", 0, {"Main", "Linux output"}, "Main: the volume and mute keys move the playing monitor (WhiskerMix's key listener). Linux output: WhiskerMix leaves them to the desktop. Ctrl or Alt + a volume key is always left to the desktop"),
+        addCard("Volume keys", {S("Keyboard volume keys control", "rcVolKeys", 0, {"Main", "System"}, "Main: the volume and mute keys move the playing monitor (WhiskerMix's key listener). Linux output: WhiskerMix leaves them to the desktop. Ctrl or Alt + a volume key is always left to the desktop"),
             L("Volume key step", "volStep", 2, 0.5f, 6, 0.5f, " dB", "How much one press of Volume up / down changes the playing monitor (also wm-monitor vol+ and vol- without a number)"),
             L("Fine step (Shift + volume key)", "volFine", 1, 0.25f, 3, 0.25f, " dB", "Hold Shift while pressing a volume key for this smaller step (also wm-monitor vol+ fine)"),
             T("Snap to whole steps", "volSnap", true, "The volume lands on whole steps: -13.3 dB up by 2 gives -12, then -10. Off: -11.3, then -9.3"),
@@ -332,7 +333,7 @@ private:
             if (wm::mixer::settings().fromJson(f.loadFileAsString().toStdString())) { syncSettings(); if (onSettingsChanged) onSettingsChanged(); } });
     }
     wm::mixer::Mixer& mx; LayoutTable table; juce::Viewport vp; MockButton hideB, resetB, exportB, importB; juce::OwnedArray<MockButton> modeB, subB;
-    std::vector<Card> cards; std::unique_ptr<juce::FileChooser> chooser; int subW = 0;
+    std::vector<Card> cards; std::unique_ptr<juce::FileChooser> chooser; int subW = 0, section = 0;
 };
 
 }  // namespace wmui

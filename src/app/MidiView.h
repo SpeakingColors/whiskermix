@@ -97,7 +97,7 @@ public:
     std::vector<wm::mixer::LogEntry> rows;
     void paint(juce::Graphics& g) override {
         g.fillAll(col::bg);
-        g.setFont(12.5f);
+        g.setFont(mock::fs(12.5f));
         int y = 0;
         for (auto& e : rows) {
             if (y + 20 > getHeight()) break;
@@ -184,19 +184,19 @@ public:
                 JUCE_END_IGNORE_DEPRECATION_WARNINGS
                 f.deleteFile(); juce::FileOutputStream out(f); if (out.openedOk()) b.writeToStream(out, nullptr); }); };
         btn(copyB, "Copy summary", "Copy the report text to the clipboard"); copyB.onClick = [this] { juce::SystemClipboard::copyTextToClipboard(report()); };
-        preview.setMultiLine(true); preview.setReadOnly(true); preview.setVisible(false); addAndMakeVisible(preview);
+        preview.setMultiLine(true); preview.setReadOnly(true); addChildComponent(preview);
         rescan(); startTimerHz(5);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(col::bg);
         drawCard(g, devCard, "Devices . " + juce::String(int(hub.devices().size())), col::title);
         drawCard(g, editCard, "Edit device", col::title);
-        if (!hub.devices().empty() && sel < int(hub.devices().size())) { g.setColour(stripColour(edit.colour)); g.setFont(15.0f); g.drawText(juce::String(edit.name), editCard.getX() + 110, editCard.getY() + 4, 300, 20, juce::Justification::centredLeft); }
+        if (!hub.devices().empty() && sel < int(hub.devices().size())) { g.setColour(stripColour(edit.colour)); g.setFont(mock::fs(15.0f)); g.drawText(juce::String(edit.name), editCard.getX() + 110, editCard.getY() + 4, 300, 20, juce::Justification::centredLeft); }
         drawCard(g, snapCard, "MIDI snapshots", col::title);
         for (int i = 0; i < 4; ++i) {}
         drawCard(g, logCard, "Live MIDI log", col::title);
         drawCard(g, repCard, "Export debug report . anonymous", col::title);
-        g.setColour(col::dim); g.setFont(12.0f);
+        g.setColour(col::dim); g.setFont(mock::fs(12.0f));
         g.drawText("Name", labX, nameE.getY(), 80, 24, juce::Justification::centredLeft); g.drawText("Emoji", labX, emojiC.getY(), 80, 24, juce::Justification::centredLeft);
         g.drawText("In port", labX, inE.getY(), 80, 24, juce::Justification::centredLeft); g.drawText("Out port", labX2, outE.getY(), 80, 24, juce::Justification::centredLeft);
         g.drawText("Clock", labX, clockB[0].getY(), 80, 24, juce::Justification::centredLeft); g.drawText("Log shows", labX2, pcT.getY(), 80, 24, juce::Justification::centredLeft);
@@ -208,12 +208,12 @@ public:
     void resized() override {
         auto r = getLocalBounds();
         devRows = rowsFor(r.getWidth() - 24);
-        devCard = r.removeFromTop(devRows * 38 + 52); r.removeFromTop(14);
-        editCard = r.removeFromTop(279); r.removeFromTop(14);
-        snapCard = r.removeFromTop(44); r.removeFromTop(14);
+        devCard = r.removeFromTop(devRows * 38 + 52); r.removeFromTop(10);
+        editCard = r.removeFromTop(242); r.removeFromTop(10);
+        snapCard = r.removeFromTop(44); r.removeFromTop(10);
         int logH = fullB.getToggleState() ? 460 : 100;
-        logCard = r.removeFromTop(logH + 90); r.removeFromTop(14);
-        repCard = r.removeFromTop(preview.isVisible() ? 360 : 165);
+        logCard = r.removeFromTop(logH + 90); r.removeFromTop(10);
+        repCard = r.removeFromTop(preview.isVisible() ? 360 : 162);
         // devices
         auto d = devCard.reduced(11); d.removeFromTop(28);
         rescanB.setBounds(devCard.getRight() - 68, devCard.getY() + 10, 58, 20);
@@ -226,10 +226,10 @@ public:
         auto rowR = [&R]() { auto x = R.removeFromTop(30); R.removeFromTop(10); return x.withTrimmedLeft(108); };
         nameE.setBounds(rowL()); emojiC.setBounds(rowL().removeFromLeft(160)); inE.setBounds(rowL());
         { auto c = rowL(); int w = c.getWidth() / 3; for (int i = 0; i < 3; ++i) clockB[i].setBounds(c.removeFromLeft(w).reduced(1)); }
-        { auto c = rowR(); sw.setBounds(c.removeFromLeft(9 * 28)); }
+        { auto c = rowR(); sw.setBounds(c); }
         { auto c = rowR(); singleB.setBounds(c.removeFromLeft(70).reduced(1)); multiB.setBounds(c.removeFromLeft(70).reduced(1)); c.removeFromLeft(8); loE.setBounds(c.removeFromLeft(44)); c.removeFromLeft(14); hiE.setBounds(c.removeFromLeft(44)); }
         outE.setBounds(rowR());
-        { auto c = rowR(); int w = c.getWidth() / 4; pcT.setBounds(c.removeFromLeft(w + 20)); ccT.setBounds(c.removeFromLeft(w - 20)); trT.setBounds(c.removeFromLeft(w + 10)); sxT.setBounds(c); }
+        { auto c = rowR(); int w = c.getWidth() / 4; pcT.setBounds(c.removeFromLeft(w + 38)); ccT.setBounds(c.removeFromLeft(w - 32)); trT.setBounds(c.removeFromLeft(w + 4)); sxT.setBounds(c); }
         { auto c = editCard.reduced(12).removeFromBottom(30); saveB.setBounds(c.removeFromLeft(70).reduced(1)); revertB.setBounds(c.removeFromLeft(80).reduced(1)); forgetB.setBounds(c.removeFromLeft(130).reduced(1)); }
         layoutEdit();
         // snapshots
@@ -244,7 +244,7 @@ public:
         logView.setBounds(l.removeFromTop(logH));
         shareNote.setBounds(l.removeFromTop(30).reduced(0, 4));
         // report
-        for (int i = 0; i < 4; ++i) audB[i].setBounds(repCard.getRight() - 11 - (4 - i) * 86 + (i == 3 ? 6 : 0), repCard.getY() + 6, i == 3 ? 92 : 84, 26);
+        for (int i = 0; i < 4; ++i) audB[i].setBounds(repCard.getRight() - 11 - (4 - i) * 94, repCard.getY() + 6, 92, 26);
         auto p = repCard.reduced(12); p.removeFromTop(48);
         auto grid = p.removeFromTop(56); int cw = grid.getWidth() / 4;
         for (int i = 0; i < 8; ++i) optT[i].setBounds(grid.getX() + (i % 4) * cw, grid.getY() + (i / 4) * 28, cw - 4, 26);
@@ -254,7 +254,7 @@ public:
     }
     void rescanPorts() { rescan(); }
     void refresh() { rebuildCards(); selectDevice(juce::jmin(sel, int(hub.devices().size()) - 1)); rebuildSnaps(); }
-    int neededHeight() const { return (devRows * 38 + 52) + 14 + 279 + 14 + 44 + 14 + ((fullB.getToggleState() ? 460 : 100) + 90) + 14 + (preview.isVisible() ? 360 : 165); }
+    int neededHeight() const { return (devRows * 38 + 52) + 10 + 242 + 10 + 44 + 10 + ((fullB.getToggleState() ? 460 : 100) + 90) + 10 + (preview.isVisible() ? 360 : 162); }
 private:
     int rowsFor(int width) const {
         int x = 0, rows = 1;

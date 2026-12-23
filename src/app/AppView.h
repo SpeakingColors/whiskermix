@@ -47,6 +47,19 @@ class AppView : public juce::Component, private juce::Timer {
 public:
     // Settings, "F-keys A / B / C speakers": F10, F11, F12 select monitor A, B, C while the window has the focus.
     bool keyPressed(const juce::KeyPress& k) override {
+        const auto mods = k.getModifiers();
+        if (mods.isCommandDown() && !mods.isAltDown()) {
+            const int c = juce::CharacterFunctions::toLowerCase(juce::juce_wchar(k.getKeyCode())); const bool sh = mods.isShiftDown();
+            if (c == 'z') { if (sh) doRedo(); else doUndo(); return true; }
+            if (c == 'y' && !sh) { doRedo(); return true; }
+            if (c == 's' && !sh) { doSave(); return true; }
+            if (c == 'o' && !sh) { doLoad(); return true; }
+            if (c == '0' && !sh) { if (onZoom) onZoom(0); return true; }
+            if (c == '+' || c == '=' || k.getKeyCode() == juce::KeyPress::numberPadAdd) { if (onZoom) onZoom(1); return true; }
+            if (c == '-' || k.getKeyCode() == juce::KeyPress::numberPadSubtract) { if (onZoom) onZoom(-1); return true; }
+            if (c >= '1' && c <= '6' && !sh) { if (openPage) openPage(c - '1'); return true; }
+            return false;
+        }
         if (wm::mixer::settings().getOpt("rcFkeys", 1) < 0.5f) return false;
         const int code = k.getKeyCode(), n = code == juce::KeyPress::F10Key ? 0 : code == juce::KeyPress::F11Key ? 1 : code == juce::KeyPress::F12Key ? 2 : -1;
         if (n < 0 || k.getModifiers().isAnyModifierKeyDown()) return false;
@@ -73,7 +86,7 @@ public:
         settingsView.loopStatus = [this] { return loopStatus ? loopStatus() : juce::String(); };
         settingsView.loopList = [this] { return loopList ? loopList() : juce::StringArray{"Windows default output"}; };
         settingsView.deviceList = [this] { return deviceList ? deviceList() : juce::StringArray{"Digiface USB"}; };
-        settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); if (onTheme) { autosave(); onTheme(int(wm::mixer::settings().getOpt("theme", 0) + 0.5f)); } };
+        settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); if (onStartup) onStartup(); if (onTheme) { autosave(); onTheme(int(wm::mixer::settings().getOpt("theme", 0) + 0.5f) + 10 * int(wm::mixer::settings().getOpt("textSize", 0) + 0.5f)); } };
         settingsView.clockStatus = [this] { return clockNote; };
         mixerView.onOpenFx = [this] { fxSub = 0; if (openPage) openPage(4); else tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
@@ -102,7 +115,7 @@ public:
         snapBox.setEditableText(true); snapBox.setTextWhenNothingSelected("snapshot name");
         snapBox.onChange = [this] { if (snapBox.getSelectedId() > 0) recallSnap(snapBox.getText().toStdString()); };
         addAndMakeVisible(snapBox);
-        dfLabel.setJustificationType(juce::Justification::centredRight); dfLabel.setFont(juce::Font(12.0f)); dfLabel.setColour(juce::Label::textColourId, col::text.withAlpha(0.8f));
+        dfLabel.setJustificationType(juce::Justification::centredRight); dfLabel.setFont(juce::Font(mock::fs(12.0f))); dfLabel.setColour(juce::Label::textColourId, col::text.withAlpha(0.8f));
         dfLabel.setTooltip("Digiface USB hardware mixer. Dry run: the same writes are made but nothing is sent (no device, no permission, or a test build)."); addAndMakeVisible(dfLabel);
         btn(saveB, "Save", [this] { save(); });
         btn(loadB, "Load", [this] { load(); });
@@ -155,6 +168,7 @@ public:
     std::function<void(int)> openPage;          // set by the frame: switch to a page (0 Mixer .. 4 Settings)
     std::function<void(bool)> onAlwaysOnTop;    // set by the app window
     // Options menu (the gear), like TotalMix FX: toggles, jumps to the settings sections, Reset Mix and Operational Mode.
+    void keepPrefs() { savePrefs(); }
     void showOptionsMenu(juce::Component* anchor) {
         auto& st = wm::mixer::settings(); juce::PopupMenu m, reset;
         m.addItem(1, "Deactivate screensaver", true, st.getOpt("noSaver", 0) > 0.5f);
@@ -180,11 +194,12 @@ public:
                                    "Set all channels mono", "Set all channels stereo", "Set inputs mono / outputs stereo", nullptr, "Total reset (I/O names)", "Load the Studio 87 example layout"};
         for (int i = 0; i < 14; ++i) { if (!rn[i]) reset.addSeparator(); else reset.addItem(100 + i, rn[i]); }
         m.addSubMenu("Reset mix", reset);
-        m.addItem(20, "Operational mode...");
+        m.addItem(20, "Operational mode..."); m.addSeparator(); m.addItem(21, "Keyboard shortcuts...");
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(anchor), [this, safe = juce::Component::SafePointer<AppView>(this)](int r) {
             if (!safe || r <= 0) return;
             auto& s = wm::mixer::settings();
             auto go = [this](int sec) { if (openPage) openPage(5); settingsView.showSection(sec); };
+            if (r == 21) { showKeys(); return; }
             if (r == 1) { bool v = s.getOpt("noSaver", 0) < 0.5f; s.setOpt("noSaver", v); juce::Desktop::getInstance().setScreenSaverEnabled(!v); savePrefs(); }
             else if (r == 2) { bool v = s.getOpt("alwaysTop", 0) < 0.5f; s.setOpt("alwaysTop", v); if (onAlwaysOnTop) onAlwaysOnTop(v); savePrefs(); }
             else if (r == 5) { s.setOpt("lockUi", s.getOpt("lockUi", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
@@ -235,6 +250,13 @@ public:
         }
         undo.push(before); last = sig(); eng.sync(); mixerView.refreshAll(); settingsView.rebuild(); routing.repaint(); reverb.refresh(); syncFx(); fxPage.repaint();
     }
+    std::function<void()> onStartup;   // tray and start at login follow the settings
+    std::function<void(int)> onZoom;   // +1 bigger, -1 smaller, 0 = 100 %
+    void showKeys() {
+        juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Keyboard shortcuts",
+            "Ctrl + Z: undo\nCtrl + Shift + Z, or Ctrl + Y: redo\nCtrl + S: save the workspace\nCtrl + O: open a workspace\nCtrl + 1 to 6: Mixer, Routing, MIDI hub, Pulse 16, FX, Settings\n"
+            "Ctrl + plus or minus: bigger or smaller window\nCtrl + 0: 100 %\nF10, F11, F12: speakers A, B, C\n\nOn a Mac use Cmd in place of Ctrl.");
+    }
     void showAbout() {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "WhiskerMix",
             "Studio hub: mixer for the RME Digiface USB, MIDI hub, Ferrofish Pulse 16 control. Free and open source. Digiface hardware mixer and Pulse 16 over USB MIDI; other interfaces are untested.");
@@ -276,7 +298,7 @@ public:
         // cat head logo + title
         auto lg = juce::Rectangle<float>(10, 4, 30, 28);
         wmlogo::draw(g, lg);
-        g.setColour(col::text); g.setFont(17.0f); g.drawText("WHISKERMIX", 48, 4, 130, 28, juce::Justification::centredLeft);
+        g.setColour(col::text); g.setFont(mock::fs(17.0f)); g.drawText("WHISKERMIX", 48, 4, 130, 28, juce::Justification::centredLeft);
     }
     void resized() override {
         auto r = getLocalBounds();
@@ -292,7 +314,7 @@ public:
 private:
     struct FxPage : juce::Component {
         EqGraph eq; CompGraph comp; juce::TextButton eqOn, compOn, presets; juce::ComboBox target; juce::Label info; int room = -1;   // room = output whose room EQ is shown, -1 = the selected channel
-        FxPage() { addAndMakeVisible(eq); addAndMakeVisible(comp); addAndMakeVisible(presets); addAndMakeVisible(target); addAndMakeVisible(info); info.setFont(juce::Font(11.0f)); info.setColour(juce::Label::textColourId, mock::mute); info.setJustificationType(juce::Justification::centredRight); presets.setButtonText(juce::CharPointer_UTF8("Presets \xE2\x96\xBE")); }
+        FxPage() { addAndMakeVisible(eq); addAndMakeVisible(comp); addAndMakeVisible(presets); addAndMakeVisible(target); addAndMakeVisible(info); info.setFont(juce::Font(mock::fs(11.0f))); info.setColour(juce::Label::textColourId, mock::mute); info.setJustificationType(juce::Justification::centredRight); presets.setButtonText(juce::CharPointer_UTF8("Presets \xE2\x96\xBE")); }
         void paint(juce::Graphics& g) override { g.fillAll(col::bg); }
         void resized() override {
             auto r = getLocalBounds().reduced(10);

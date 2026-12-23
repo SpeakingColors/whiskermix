@@ -4,7 +4,7 @@ set -e
 os=$1; b=$2; root="$(cd "$(dirname "$0")/.." && pwd)"
 d="$root/dist/WhiskerMix-$os"; rm -rf "$d"; mkdir -p "$d/plugins" "$d/manual" "$d/assets"
 cp "$root/packaging/common/INSTALL-$os.txt" "$d/INSTALL.txt"
-cp "$root/LICENSE" "$d/"
+cp "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$d/"; cp "$root/assets/fonts/LICENSE.txt" "$d/LICENSE-IBM-Plex-fonts.txt"
 cp "$root/docs/MANUAL.md" "$d/manual/"; [ -d "$root/docs/screenshots" ] && cp -r "$root/docs/screenshots" "$d/manual/"
 [ -n "$MANUAL_PDF" ] && cp "$MANUAL_PDF" "$d/WhiskerMix-manual.pdf"
 cp -r "$root/assets/." "$d/assets/"

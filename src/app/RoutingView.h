@@ -13,10 +13,10 @@ public:
         g.fillAll(col::bg);
         const int lw = 90, hh = 24, cw = 64, rh = 28;
         auto& st = mx.state();
-        g.setFont(13.0f);
-        g.setColour(col::dim); g.setFont(12.0f);
+        g.setFont(mock::fs(13.0f));
+        g.setColour(col::dim); g.setFont(mock::fs(12.0f));
         g.drawText("Click a square to route a channel to a bus. Drag up or down on a lit square to set the send level in dB.", lw, hh + int(st.channels.size()) * rh + 10, getWidth() - lw - 10, 20, juce::Justification::centredLeft);
-        g.setFont(13.0f);
+        g.setFont(mock::fs(13.0f));
         for (size_t b = 0; b < st.buses.size(); ++b) {
             g.setColour(col::title); g.drawText(st.buses[b].name, lw + int(b) * cw, 0, cw, hh, juce::Justification::centred);
         }

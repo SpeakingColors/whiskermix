@@ -14,6 +14,7 @@ set cmds to "rm -rf '/Library/Audio/Plug-Ins/VST3/ShimmerDelay.vst3' '/Library/A
 set cmds to cmds & "rmdir '/Library/Application Support/Studio 87' '/Library/Application Support/SpeakingColors' 2>/dev/null; for p in $(pkgutil --pkgs | grep '^io.github.speakingcolors.whiskermix'); do pkgutil --forget $p; done"
 do shell script cmds with administrator privileges
 -- standalone app settings (audio device choice only); exact file name unverified, removed if present
+do shell script "rm -f ~/Library/LaunchAgents/io.github.speakingcolors.whiskermix.plist"
 do shell script "rm -rf ~/Library/Application\\ Support/" & productName & " ~/Library/Preferences/" & productName & ".settings 2>/dev/null; true"
 if keepPresets is false then
 	do shell script "rm -rf " & quoted form of presetsDir & " " & quoted form of oldPresetsDir

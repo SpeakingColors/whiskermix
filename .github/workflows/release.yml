@@ -144,7 +144,7 @@ jobs:
           tag="$GITHUB_REF_NAME"; if [ "$GITHUB_REF_TYPE" != "tag" ]; then tag="${TAGIN:-dev}"; fi
           d="$NAME-$tag"; mkdir -p "$d/windows" "$d/macos" "$d/linux"
           cp -r parts/windows/. "$d/windows/"; cp -r parts/macos/. "$d/macos/"; cp -r parts/linux/. "$d/linux/"
-          cp parts/manual/*.pdf "$d/"; cp LICENSE "$d/"
+          cp parts/manual/*.pdf "$d/"; cp LICENSE THIRD_PARTY_NOTICES.md "$d/"; cp assets/fonts/LICENSE.txt "$d/LICENSE-IBM-Plex-fonts.txt"
           printf 'WhiskerMix %s\n\nOne folder per system: windows (installer .exe), macos (installer .pkg), linux (app + install.sh).\nEach folder has its INSTALL.txt and the manual. Made for an RME Digiface USB with a Ferrofish Pulse 16 DX; other interfaces untested.\nWorks offline. Free and open source (AGPL-3.0). https://github.com/SpeakingColors/whiskermix\n' "$tag" > "$d/README.txt"
           (cd "$d" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
           zip -r "$d.zip" "$d" >/dev/null; ls -l "$d.zip"

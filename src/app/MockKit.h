@@ -26,7 +26,7 @@ public:
         g.setColour(c); if (circle) g.fillEllipse(r); else g.fillRoundedRectangle(r, radius);
         if (!on || edge != mock::line) { g.setColour(on ? c : edge); if (circle) g.drawEllipse(r, 1.0f); else g.drawRoundedRectangle(r, radius, 1.0f); }
         if (icon) { icon(g, getLocalBounds().toFloat().reduced(4.0f), on ? textOn : textCol); return; }
-        g.setColour(on ? textOn : textCol); g.setFont(juce::Font(fontSize, bold ? juce::Font::bold : juce::Font::plain));
+        g.setColour(on ? textOn : textCol); g.setFont(juce::Font(mock::fs(fontSize), bold ? juce::Font::bold : juce::Font::plain));
         g.drawText(getButtonText(), getLocalBounds(), juce::Justification::centred, false);
     }
 };

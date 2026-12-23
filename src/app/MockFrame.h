@@ -14,6 +14,7 @@ namespace wmui {
 class MockFrame : public juce::Component, private juce::Timer {
 public:
     std::function<void()> resetSize;   // asks the window for 100%
+    std::function<void(int)> setSizePercent;   // a size in percent; 0 = as big as the screen allows
     explicit MockFrame(AppView& a) : app(a) {
         app.setChromeless(true); addAndMakeVisible(app);
         static const char* names[6] = {"Mixer", "Routing", "MIDI hub", "Pulse 16", "FX", "Settings"};
@@ -24,7 +25,11 @@ public:
             b->onClick = [this, i] { showPage(i); }; b->setTooltip(juce::String("Open ") + names[i]); addAndMakeVisible(b);
         }
         auto mk = [this](MockButton& b, const juce::String& t, const char* tip, std::function<void()> f) { b.setButtonText(t); b.setTooltip(tip); b.onClick = std::move(f); addAndMakeVisible(b); };
-        mk(sizeB, juce::CharPointer_UTF8("\xE2\xA4\xA1 100%"), "UI size: drag any corner or edge to resize (aspect ratio kept); click to reset to 100%", [this] { if (resetSize) resetSize(); });
+        mk(sizeB, juce::CharPointer_UTF8("\xE2\xA4\xA1 100%"), "Window size: pick one here, drag any edge, or press Ctrl and + or -. It is remembered", [this] {
+            juce::PopupMenu m; for (int p : {60, 75, 90, 100, 110, 125, 150, 175, 200}) m.addItem(p, juce::String(p) + "%", true, p == pct); m.addSeparator(); m.addItem(1, "Fit the screen");
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sizeB), [safe = juce::Component::SafePointer<MockFrame>(this)](int r) { if (safe && r > 0 && safe->setSizePercent) safe->setSizePercent(r == 1 ? 0 : r); }); });
+        app.onZoom = [this](int d) { if (!setSizePercent) return; static const int st[] = {60, 75, 90, 100, 110, 125, 150, 175, 200}; int p = 100;
+            if (d > 0) { p = 200; for (int x : st) if (x > pct) { p = x; break; } } else if (d < 0) { p = 60; for (int x : st) if (x < pct) p = x; } setSizePercent(p); };
         sizeB.fill = juce::Colours::transparentBlack; sizeB.edge = mock::tc(0xff6a6f7a); sizeB.textCol = mock::tc(0xffcfccc4); sizeB.radius = 15.0f;
         mk(infoB, "i", "What this plugin does", [this] { app.showAbout(); }); mk(gearB, juce::CharPointer_UTF8("\xE2\x9A\x99"), "Settings: MIDI, I/O, controller maps, help", [this] { app.showOptionsMenu(&gearB); });
         for (auto* b : {&infoB, &gearB}) { b->circle = true; b->fill = mock::btn; b->fontSize = 14.0f; b->bold = true; }
@@ -47,6 +52,7 @@ public:
         app.openPage = [this](int p) { showPage(p); };
         showPage(0); refreshQuick(); startTimerHz(8);
     }
+    bool keyPressed(const juce::KeyPress& k) override { return app.keyPressed(k); }   // also when a button of the top bar has the focus
     void showPage(int i) { page = i; app.showPage(i); layoutPage(); for (int k = 0; k < tabsBtn.size(); ++k) tabsBtn[k]->setToggleState(k == i, juce::dontSendNotification); repaint(); }
     void timerCallback() override { refreshQuick(); auto t = juce::String(juce::CharPointer_UTF8("\xF0\x9F\x92\xBE Workspace: ")) + app.workspaceName() + juce::String(juce::CharPointer_UTF8(" \xE2\x96\xBE")); if (t != wsB.getButtonText()) wsB.setButtonText(t); }
     void refreshQuick() { for (int i = 0; i < quick.size(); ++i) quick[i]->setToggleState(i == app.currentSlot(), juce::dontSendNotification); undoB.setEnabled(app.canUndo()); redoB.setEnabled(app.canRedo()); }
@@ -58,8 +64,8 @@ public:
         // logo: the Studio 87 cat head
         wmlogo::draw(g, {55.0f, 21.0f, 36.0f, 34.0f}, mock::tc(0xff0e0d0c), mock::tc(0xfff4efe6), 22.0f);
         // title
-        g.setColour(ink); { juce::Font f(19.0f, juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.drawText("WHISKERMIX", 102, 22, 160, 21, juce::Justification::centredLeft, false); }
-        g.setColour(mute); g.setFont(10.0f); g.drawFittedText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 42, 164, 13, juce::Justification::centredLeft, 1, 0.7f);
+        g.setColour(ink); { juce::Font f(mock::fs(19.0f), juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.drawText("WHISKERMIX", 102, 22, 160, 21, juce::Justification::centredLeft, false); }
+        g.setColour(mute); g.setFont(mock::fs(10.0f)); g.drawFittedText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 42, 164, 13, juce::Justification::centredLeft, 1, 0.7f);
         // nav pill
         g.setColour(dark); g.fillRoundedRectangle(270.0f, 18.0f, 436.0f, 40.0f, 8.0f); g.setColour(line); g.drawRoundedRectangle(270.5f, 18.5f, 435.0f, 39.0f, 8.0f, 1.0f);
     }

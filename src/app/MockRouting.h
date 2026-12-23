@@ -35,7 +35,7 @@ public:
     void visibilityChanged() override { if (isVisible()) refreshDevices(); }
 
     void paint(juce::Graphics& g) override {
-        auto lab = [&](const juce::String& t, juce::Rectangle<int> r, juce::Justification j = juce::Justification::centredLeft) { juce::Font f(10.0f); f.setExtraKerningFactor(0.14f); g.setFont(f); g.setColour(mock::mute); g.drawText(t.toUpperCase(), r, j, false); };
+        auto lab = [&](const juce::String& t, juce::Rectangle<int> r, juce::Justification j = juce::Justification::centredLeft) { juce::Font f(mock::fs(10.0f)); f.setExtraKerningFactor(0.14f); g.setFont(f); g.setColour(mock::mute); g.drawText(t.toUpperCase(), r, j, false); };
         auto panel = [&](juce::Rectangle<int> r) { g.setColour(mock::tc(0xff34373e)); g.fillRoundedRectangle(r.toFloat(), 8.0f); g.setColour(mock::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 8.0f, 1.0f); };
         panel(p1()); panel(p2());
         lab("Audio device aggregation", {11, 10, 300, 14});
@@ -49,7 +49,7 @@ public:
         }
         for (size_t i = 0; i < devs.size(); ++i) {
             auto row = juce::Rectangle<int>(11, 36 + int(i) * 40, 952, 30);
-            if (row.getBottom() > 280) break;
+            if (int(i) >= shown()) break;
             g.setColour(mock::tc(0xff3a3d45)); g.fillRoundedRectangle(row.toFloat(), 4.0f);
             auto box = juce::Rectangle<float>(float(row.getX() + 8), float(row.getY() + 5), 20.0f, 20.0f);
             static const juce::uint32 cs[4] = {0xff02ebba, 0xffc9a8ff, 0xffff9000, 0xff02ebba};
@@ -59,8 +59,8 @@ public:
             std::string stat = i == 0 ? (devs[i].enabled ? (devs[i].status.empty() ? std::string("clock master") : devs[i].status) : std::string("off")) : (devs[i].status.empty() ? std::string(kPipeWire ? "resampled" : "not open") : devs[i].status);
             g.setColour(devs[i].enabled && stat != "off" ? mock::aqua : mock::mute); g.drawText(juce::CharPointer_UTF8(stat.c_str()), 844, row.getY(), 106, 30, juce::Justification::centredLeft, true);
         }
-        lab("Clock", {11, 288, 50, 28}); lab("Drift fix", {196 + 14, 288, 70, 28});
-        g.setColour(mock::mute); g.setFont(mx_::f(10.0f)); g.drawText(kPipeWire ? "PipeWire joins every device into one graph: programs reach all of them through WhiskerMix, and it resamples the ones that are not the clock by itself." : "This build opens one device at a time (Settings, Devices). Joining devices needs PipeWire, so it works on Linux.", 11, 316, 800, 14, juce::Justification::centredLeft, false);
+        lab("Clock", {11, 48 + 40 * shown(), 50, 28}); lab("Drift fix", {196 + 14, 48 + 40 * shown(), 70, 28});
+        g.setColour(mock::mute); g.setFont(mx_::f(10.0f)); g.drawText(kPipeWire ? "PipeWire joins every device into one graph: programs reach all of them through WhiskerMix, and it resamples the ones that are not the clock by itself." : "This build opens one device at a time (Settings, Devices). Joining devices needs PipeWire, so it works on Linux.", 11, 76 + 40 * shown(), 800, 14, juce::Justification::centredLeft, false);
         // matrix panel
         auto q = p2(); lab(juce::String(juce::CharPointer_UTF8("Routing matrix \xC2\xB7 inputs \xE2\x86\x92 outputs")), {q.getX() + 11, q.getY() + 12, 400, 14});
         auto& st = mx.state(); int nb = int(st.buses.size()), nc = int(st.channels.size());
@@ -92,7 +92,7 @@ public:
         g.setColour(mock::mute); g.setFont(mx_::f(10.0f)); g.drawText(mono ? "Mono mode. In each square: top row = left of the channel, bottom row = right; left column = left of the output, right column = right. Tap a quarter to connect it." : "Tap to route, drag up/down for level, right-click for mute and phase. Right-click a name for its whole row or column. Pale = this monitor plays the Main mix.", q.getX() + 11, q.getBottom() - 18, 700, 14, juce::Justification::centredLeft, false);
     }
     void resized() override {
-        int ys = 284; ckDig.setBounds(58, ys, 60, 28); ckGpu.setBounds(118, ys, 41, 28); ckAuto.setBounds(159, ys, 42, 28);
+        int ys = 44 + 40 * shown(); ckDig.setBounds(58, ys, 60, 28); ckGpu.setBounds(118, ys, 41, 28); ckAuto.setBounds(159, ys, 42, 28);
         drAd.setBounds(275, ys, 118, 28); drOff.setBounds(393, ys, 32, 28);
         auto q = p2(); vMatrix.setBounds(q.getRight() - 117, q.getY() + 10, 53, 30); vCables.setBounds(q.getRight() - 64, q.getY() + 10, 53, 30); vMono.setBounds(q.getRight() - 178, q.getY() + 10, 53, 30);
         hoverC = hoverB = -1;
@@ -188,8 +188,9 @@ private:
         return false;
     }
     wm::mixer::ChannelSends clip;
-    juce::Rectangle<int> p1() const { return {0, 0, getWidth(), 337}; }
-    juce::Rectangle<int> p2() const { return {0, 353, getWidth(), juce::jmin(419, getHeight() - 353)}; }
+    juce::Rectangle<int> p1() const { return {0, 0, getWidth(), 97 + 40 * shown()}; }
+    int shown() const { return juce::jlimit(2, 6, int(devs.size())); }   // rows in the device card: the matrix gets the rest of the page
+    juce::Rectangle<int> p2() const { const int y = p1().getBottom() + 16; return {0, y, getWidth(), getHeight() - y}; }
     juce::Rectangle<int> matrixView() const { auto q = p2(); return {q.getX() + 11, q.getY() + 71, q.getWidth() - 22, q.getHeight() - 71 - 24}; }
     int maxScroll() const { return juce::jmax(0, int(mx.state().channels.size()) * 27 - matrixView().getHeight()); }
     bool cellAt(juce::Point<float> p, int& c, int& b) const {

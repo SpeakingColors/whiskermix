@@ -12,28 +12,42 @@
 #include "../mixer/Layout.h"
 #include "AppView.h"
 #include "MockFrame.h"
+#include "Tray.h"
 #include "DigifaceLink.h"
 #include "WasapiLoopback.h"
 #include "AppCapture.h"
 
-class MainWindow : public juce::DocumentWindow {
+class MainWindow : public juce::DocumentWindow, private juce::Timer {
 public:
     // content = the app view; the window shows it inside the mockup frame (wood cheeks, logo, tabs), scaled with the aspect kept.
-    MainWindow(wmui::AppView* app) : DocumentWindow("WhiskerMix", wmui::mock::outer, allButtons) {
+    MainWindow(wmui::AppView* app, bool show) : DocumentWindow("WhiskerMix", wmui::mock::outer, allButtons) {
         setUsingNativeTitleBar(true);
         setIcon(juce::ImageFileFormat::loadFrom(BinaryData::whiskermixicon256_png, BinaryData::whiskermixicon256_pngSize));
         auto* host = new wmui::ScaledHost(*app);
         host->frame.resetSize = [this] { setContentComponentSize(wmui::mock::kW, wmui::mock::kH); };
+        host->frame.setSizePercent = [this](int p) { setPercent(p); };
         owned.reset(app); setContentOwned(host, true);
         setResizable(true, true);
         constrainer.win = this; constrainer.setMinimumSize(540, 466);
         setConstrainer(&constrainer);
         setContentComponentSize(wmui::mock::kW, wmui::mock::kH);
         centreWithSize(getWidth(), getHeight());
-        setVisible(true);
+        const auto last = wm::mixer::settings().getStr("win"); if (!last.empty()) restoreWindowStateFromString(juce::String(last));   // size and place of the last time
+        setVisible(show); startTimer(2000);
     }
-    ~MainWindow() override { clearContentComponent(); }
-    void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+    ~MainWindow() override { timerCallback(); clearContentComponent(); }
+    void timerCallback() override {   // remembers size and place, also when the computer is switched off with WhiskerMix open
+        if (isMinimised() || !isVisible()) return;
+        const auto w = getWindowStateAsString().toStdString(); if (w != wm::mixer::settings().getStr("win")) { wm::mixer::settings().setStr("win", w); owned->keepPrefs(); }
+    }
+    // A size in percent, never bigger than the screen; 0 = as big as fits.
+    void setPercent(int p) {
+        const auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getBounds()); if (!d) return;
+        juce::BorderSize<int> f; if (auto* pe = getPeer()) f = pe->getFrameSize(); if (isFullScreen()) setFullScreen(false);
+        const auto a = f.subtractedFrom(d->userArea); const float mx = juce::jmin(float(a.getWidth()) / wmui::mock::kW, float(a.getHeight()) / wmui::mock::kH), s = p <= 0 ? mx : juce::jmin(mx, p / 100.0f);
+        setContentComponentSize(juce::roundToInt(wmui::mock::kW * s), juce::roundToInt(wmui::mock::kH * s)); setBounds(getBounds().constrainedWithin(a));
+    }
+    void closeButtonPressed() override { if (wm::mixer::settings().getOpt("trayOn", 0) > 0.5f) { setVisible(false); return; } juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 private:
     // Keeps the shape of the content, not of the whole window: the title bar has its own height, so a plain fixed ratio left bars at the sides.
     struct Shape : juce::ComponentBoundsConstrainer {
@@ -54,7 +68,11 @@ class WhiskerMixApp : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override { return "WhiskerMix"; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    void initialise(const juce::String&) override {
+    bool moreThanOneInstanceAllowed() override { return false; }   // two copies would fight over the interface and the MIDI ports
+    void anotherInstanceStarted(const juce::String&) override { showWindow(); }
+    void showWindow() { if (window) { window->setVisible(true); window->setMinimised(false); window->toFront(true); } }
+    void initialise(const juce::String& args) override {
+        hidden = args.contains("--tray");
         // Starts from the studio layout (hardware inputs, software playback, hardware outputs, control room).
         auto built = wm::mixer::buildFromLayout(wm::mixer::defaultLayout());   // I/O names; your own names come from the autosave or a workspace
         mixer = std::make_unique<wm::mixer::Mixer>(built.mixer);
@@ -79,7 +97,7 @@ public:
     void openWindow() {
         window.reset();   // the old one first: it holds MIDI ports and sockets the new one needs
         { const auto f = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("WhiskerMix").getChildFile("settings.json"); if (f.existsAsFile()) wm::mixer::settings().fromJson(f.loadFileAsString().toStdString()); }
-        themeNow = juce::jlimit(0, 3, int(wm::mixer::settings().getOpt("theme", 0) + 0.5f)); wmui::mock::setTheme(wmui::Theme(themeNow));
+        { const int t = juce::jlimit(0, 3, int(wm::mixer::settings().getOpt("theme", 0) + 0.5f)); wmui::mock::textSize() = juce::jlimit(0, 2, int(wm::mixer::settings().getOpt("textSize", 0) + 0.5f)); themeNow = t + 10 * wmui::mock::textSize(); wmui::mock::setTheme(wmui::Theme(t)); }
         look = std::make_unique<wmui::SodaLook>(); juce::LookAndFeel::setDefaultLookAndFeel(look.get());
         auto* view = new wmui::AppView(*mixer, *routing, *engine);
 #ifdef WM_JUCE_AUDIO
@@ -166,14 +184,22 @@ public:
 #ifdef WM_JUCE_AUDIO
         if (view->applyAudio) view->applyAudio();
 #endif
-        window = std::make_unique<MainWindow>(view);
+        window = std::make_unique<MainWindow>(view, !(hidden && wm::mixer::settings().getOpt("trayOn", 0) > 0.5f)); hidden = false;
+        view->onStartup = [this] { applyTray(); }; applyTray();
         view->onTheme = [this](int t) { if (t != themeNow) juce::MessageManager::callAsync([this] { openWindow(); if (page) page(5); }); };
         page = view->openPage;
         view->onAlwaysOnTop = [this](bool v) { if (window) window->setAlwaysOnTop(v); };
         if (wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) window->setAlwaysOnTop(true);
         if (wm::mixer::settings().getOpt("noSaver", 0) > 0.5f) juce::Desktop::getInstance().setScreenSaverEnabled(false);
     }
+    // The cat head in the system tray and the start at login follow their two settings.
+    void applyTray() {
+        const bool on = wm::mixer::settings().getOpt("trayOn", 0) > 0.5f;
+        if (on && !tray) { tray = std::make_unique<wmui::Tray>(); tray->onShow = [this] { showWindow(); }; tray->onQuit = [this] { systemRequestedQuit(); }; } else if (!on) tray.reset();
+        const int want = wm::mixer::settings().getOpt("autoStart", 0) > 0.5f ? (on ? 2 : 1) : 0; if (want != startNow) { if (startNow >= 0 || want > 0) wmui::setAutoStart(want); startNow = want; }
+    }
     void shutdown() override {
+        tray.reset();
 #ifdef WM_JUCE_AUDIO
         adm.removeAudioCallback(jaudio.get());
 #ifdef _WIN32
@@ -188,7 +214,7 @@ public:
 #endif
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
 private:
-    std::unique_ptr<wmui::SodaLook> look; int themeNow = 0; std::function<void(int)> page;   // shows a page of the window that is open now
+    std::unique_ptr<wmui::SodaLook> look; int themeNow = 0, startNow = -1; bool hidden = false; std::unique_ptr<wmui::Tray> tray; std::function<void(int)> page;   // shows a page of the window that is open now
     std::unique_ptr<wm::mixer::Mixer> mixer;
     std::unique_ptr<wm::mixer::RoutingMatrix> routing;
     std::unique_ptr<wm::engine::AudioEngine> engine;

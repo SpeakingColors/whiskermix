@@ -34,5 +34,8 @@ inline std::vector<NamedColour>& namedList() { static std::vector<NamedColour> v
 // Use: inline juce::Colour ink = named(ink, 0xffeceae4);
 inline juce::Colour named(juce::Colour& c, juce::uint32 argb) { namedList().push_back({&c, argb}); return juce::Colour(argb); }
 inline void setTheme(Theme t) { theme() = t; for (auto& n : namedList()) *n.target = themed(n.argb, t); }
+// Text size (Settings, Operation): 0 normal, 1 large, 2 larger. Small text grows most and headings stay, so the layout holds.
+inline int& textSize() { static int t = 0; return t; }
+inline float fs(float h) { const float k = textSize() == 0 ? 0.0f : textSize() == 1 ? 0.3f : 0.55f; return h < 13.0f ? h + (13.0f - h) * k : h; }
 }  // namespace mock
 }  // namespace wmui

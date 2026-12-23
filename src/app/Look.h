@@ -1,6 +1,7 @@
 // WhiskerMix look: navy panels, neon soda pop controls (same palette as the cat plugin suite), rounded buttons,
 // pill tabs, glowing knobs and faders with a dB scale. Pure JUCE, no extra dependencies (keeps offline builds working).
 #pragma once
+#include "BinaryData.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include "Theme.h"
 
@@ -18,6 +19,16 @@ inline const char* stripColourName(int i) {
 struct SodaLook : juce::LookAndFeel_V4 {
     juce::Colour bg{mock::tc(0xff1f2125)}, panel{mock::tc(0xff34373e)}, raised{mock::tc(0xff3d4048)}, text{mock::tc(0xffeceae4)}, dim{mock::tc(0xffa8a59d)}, teal{mock::tc(0xff01fcdc)}, orange{mock::tc(0xffff9000)}, line{mock::tc(0xff4a4e57)};
     const juce::Colour onAccent{0xff1e1f23};   // text and ticks on the neon colours, the same in every theme
+    // IBM Plex Sans and Mono, the fonts of the mockup (SIL Open Font License), come with the app: the text looks and fits the same on Windows, macOS and Linux.
+    // Signs they do not have (arrows, emoji) come from the system.
+    static juce::Typeface::Ptr face(const char* d, int n) { return juce::Typeface::createSystemTypefaceFor(d, size_t(n)); }
+    juce::Typeface::Ptr plex[4] = {face(BinaryData::IBMPlexSansRegular_ttf, BinaryData::IBMPlexSansRegular_ttfSize), face(BinaryData::IBMPlexSansBold_ttf, BinaryData::IBMPlexSansBold_ttfSize),
+                                   face(BinaryData::IBMPlexMonoRegular_ttf, BinaryData::IBMPlexMonoRegular_ttfSize), face(BinaryData::IBMPlexMonoBold_ttf, BinaryData::IBMPlexMonoBold_ttfSize)};
+    juce::Typeface::Ptr getTypefaceForFont(const juce::Font& f) override {
+        const auto n = f.getTypefaceName(); const int k = n == juce::Font::getDefaultSansSerifFontName() ? 0 : n == juce::Font::getDefaultMonospacedFontName() ? 2 : -1;
+        if (k >= 0) if (auto t = plex[k + (f.isBold() ? 1 : 0)]) return t;
+        return juce::LookAndFeel_V4::getTypefaceForFont(f);
+    }
     SodaLook() {
         setColour(juce::ResizableWindow::backgroundColourId, bg);
         setColour(juce::TextButton::buttonColourId, raised);
@@ -56,9 +67,9 @@ struct SodaLook : juce::LookAndFeel_V4 {
         g.setColour(c); g.fillRoundedRectangle(r, 6.0f);
         if (!on) { g.setColour(line.withAlpha(0.8f)); g.drawRoundedRectangle(r, 6.0f, 1.0f); }
     }
-    juce::Font getTextButtonFont(juce::TextButton&, int) override { return juce::Font(11.5f, juce::Font::bold); }
-    juce::Font getComboBoxFont(juce::ComboBox&) override { return juce::Font(12.0f); }
-    juce::Font getLabelFont(juce::Label&) override { return juce::Font(12.0f); }
+    juce::Font getTextButtonFont(juce::TextButton&, int) override { return juce::Font(mock::fs(11.5f), juce::Font::bold); }
+    juce::Font getComboBoxFont(juce::ComboBox&) override { return juce::Font(mock::fs(12.0f)); }
+    juce::Font getLabelFont(juce::Label&) override { return juce::Font(mock::fs(12.0f)); }
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override {
         auto r = b.getLocalBounds().toFloat();
         float s = juce::jmin(18.0f, r.getHeight() - 4.0f);
@@ -71,7 +82,7 @@ struct SodaLook : juce::LookAndFeel_V4 {
             t.lineTo(box.getRight() - s * 0.22f, box.getY() + s * 0.27f);
             g.setColour(onAccent); g.strokePath(t, juce::PathStrokeType(2.2f));
         }
-        g.setColour(b.isEnabled() ? text : dim); g.setFont(11.5f);
+        g.setColour(b.isEnabled() ? text : dim); g.setFont(mock::fs(11.5f));
         g.drawText(b.getButtonText(), r.withTrimmedLeft(s + 10.0f), juce::Justification::centredLeft);
     }
     void drawRotarySlider(juce::Graphics& g, int x, int y, int w, int h, float pos, float a0, float a1, juce::Slider& s) override {
@@ -113,7 +124,7 @@ struct SodaLook : juce::LookAndFeel_V4 {
         bool on = b.isFrontTab();
         if (on) { g.setColour(teal); g.fillRoundedRectangle(r, r.getHeight() / 2); }
         else if (over) { g.setColour(raised); g.fillRoundedRectangle(r, r.getHeight() / 2); }
-        g.setColour(on ? bg : text); g.setFont(15.0f);
+        g.setColour(on ? bg : text); g.setFont(mock::fs(15.0f));
         g.drawText(b.getButtonText(), r, juce::Justification::centred);
     }
     void drawTabAreaBehindFrontButton(juce::TabbedButtonBar&, juce::Graphics&, int, int) override {}
@@ -131,8 +142,8 @@ inline void drawCard(juce::Graphics& g, juce::Rectangle<int> r, const juce::Stri
     (void)titleCol;
     g.setColour(mock::tc(0xff34373e)); g.fillRoundedRectangle(r.toFloat(), 6.0f);
     g.setColour(mock::tc(0xff4a4e57)); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 6.0f, 1.0f);
-    if (title.isNotEmpty()) { juce::Font f(10.0f); f.setExtraKerningFactor(0.14f); g.setFont(f); g.setColour(mock::tc(0xffa8a59d)); g.drawText(title.toUpperCase(), r.getX() + 11, r.getY() + 8, r.getWidth() - 24, 14, juce::Justification::centredLeft); }
-    g.setFont(juce::Font(12.0f));   // drop the letter-spaced title font so later text is normal
+    if (title.isNotEmpty()) { juce::Font f(mock::fs(10.0f)); f.setExtraKerningFactor(0.14f); g.setFont(f); g.setColour(mock::tc(0xffa8a59d)); g.drawText(title.toUpperCase(), r.getX() + 11, r.getY() + 8, r.getWidth() - 24, 14, juce::Justification::centredLeft); }
+    g.setFont(juce::Font(mock::fs(12.0f)));   // drop the letter-spaced title font so later text is normal
 }
 
 }  // namespace wmui

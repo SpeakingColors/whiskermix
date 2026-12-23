@@ -15,7 +15,7 @@ namespace mx_ {
 inline juce::Colour secBg = mock::named(secBg, 0xff1a1c1f), side = mock::named(side, 0xff22252a), bar = mock::named(bar, 0xff1e2024), pill = mock::named(pill, 0xff3a3e45), 
     pillEdge = mock::named(pillEdge, 0xff555a63), slot = mock::named(slot, 0xff1f2125), ink = mock::named(ink, 0xffeceae4), mute = mock::named(mute, 0xffb9b6ae), 
     yel = mock::named(yel, 0xffffd100), lav = mock::named(lav, 0xffc0a9fe), knobEdge = mock::named(knobEdge, 0xff1a1c1f);
-inline juce::Font f(float h, bool bold = false) { return juce::Font(h, bold ? juce::Font::bold : juce::Font::plain); }
+inline juce::Font f(float h, bool bold = false) { return juce::Font(mock::fs(h), bold ? juce::Font::bold : juce::Font::plain); }
 inline juce::Font mono(float h) { return juce::Font(juce::Font::getDefaultMonospacedFontName(), h, juce::Font::plain); }
 // Fader thumb top (px in the 120 px block) for a dB value, measured in the mockup.
 inline float thumbTop(float db) {

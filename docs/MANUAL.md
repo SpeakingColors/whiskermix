@@ -72,10 +72,15 @@ Per channel, click the FX button on the strip: the FX panel opens beside the cha
 The FX page shows the EQ (four bands and low cut, with presets) and the compressor of the selected channel, or the **room EQ** of any output: pick it in the list. Every monitor has its own room EQ, so it follows the A / B / C switch. The top line shows the delay the channel's FX add (only the limiter's lookahead does) and how much of the processor the mixer uses. Reverb, Echo and Chorus sit on the output marked FX return, where every FX SEND knob goes.
 
 ### Settings
-Channel layout (names, icons, colours, stereo, hide), mixer preferences, theme (Dark, Darker, Light, High contrast), devices, remote control (Mackie, OSC), UI size reset to 100%, tooltips on or off, autosave. MIDI filters are on by default.
+Channel layout (names, icons, colours, stereo, hide), mixer preferences, theme (Dark, Darker, Light, High contrast), devices, remote control (Mackie, OSC), text size, tray and start at login, tooltips on or off, autosave. MIDI filters are on by default.
 
 ## Window
-Fixed size, resizable from any corner or edge keeping the aspect ratio. Click a wood cheek or the size button to go back to 100%.
+- **Size:** drag any edge or corner, use the % button at the top (60 to 200%, or Fit the screen), or press Ctrl with plus, minus or 0. Size and place are remembered. Click a wood cheek for 100%.
+- **Text size** (Settings, Preferences): Normal, Large or Larger. It makes the small text bigger and leaves the layout as it is.
+- **Keyboard:** Ctrl + Z undo, Ctrl + Shift + Z or Ctrl + Y redo, Ctrl + S save, Ctrl + O open, Ctrl + 1 to 6 the pages, F10 to F12 speakers A, B, C. The gear menu shows the list. On a Mac use Cmd.
+- **Keep running when the window is closed** (Settings, Preferences): the sound and the links go on and WhiskerMix sits in the system tray. If your desktop shows no tray icon, start WhiskerMix again and the window comes back.
+- **Start with the computer** (Settings, Preferences): opens WhiskerMix at login, hidden in the tray when the option above is on. The Flatpak cannot set this by itself: add WhiskerMix to your desktop's own autostart list.
+- Only one copy runs at a time; a second start brings the first window to the front.
 
 ## Updates
 The Settings page has a button that opens the GitHub page where new versions are listed.

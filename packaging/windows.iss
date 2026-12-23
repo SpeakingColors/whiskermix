@@ -1,4 +1,4 @@
-; WhiskerMix Windows installer + uninstaller (Inno Setup). Called as: ISCC /DName=WhiskerMix /DProduct=WhiskerMix /DVersion=0.8.0 packaging\windows.iss
+; WhiskerMix Windows installer + uninstaller (Inno Setup). Called as: ISCC /DName=WhiskerMix /DProduct=WhiskerMix /DVersion=0.9.0 packaging\windows.iss
 ; Files are staged in ..\stage by the release workflow. Works offline. The uninstaller removes everything it installed;
 ; your workspaces and snapshots (%APPDATA%\WhiskerMix) are kept unless you answer Yes when it asks.
 [Setup]
@@ -46,6 +46,7 @@ procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var d: String;
 begin
   if CurUninstallStep = usPostUninstall then begin
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'WhiskerMix');
     d := ExpandConstant('{userappdata}\WhiskerMix');
     if DirExists(d) then
       if (not UninstallSilent) and (MsgBox('Also delete your WhiskerMix workspaces, snapshots and settings?' + #13#10 + d, mbConfirmation, MB_YESNO) = IDYES) then

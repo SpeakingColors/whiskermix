@@ -1,8 +1,14 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-23 (v0.8.0) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-23 (v0.9.0) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). Not yet: the Digiface's own mixer, TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.0
+- **The mockup's own fonts** (IBM Plex Sans and Mono) come with the app, so text fits the same on every system.
+- **Text size** Normal, Large, Larger. **Window size** menu and shortcuts, remembered size and place.
+- **Settings tabs** show only their own cards, the MIDI hub page fits the window, the routing matrix uses the free height: no scrolling there in the normal case.
+- **System tray, start with the computer, one copy at a time, keyboard shortcuts.**
 
 ## Done in 0.8.0
 - **TotalMix link checked against RME's own Global OSC table** (21.07.2026): same addresses, numbering and fader curve. New: TotalMix snapshots 1 to 8 from the sidebar, channel names, stereo width, M/S, speaker link, recall volume, a note when stereo pairs differ, and a level that stays put is no longer shown as silence.

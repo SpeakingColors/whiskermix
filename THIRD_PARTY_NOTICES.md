@@ -1,5 +1,9 @@
 # Third-party notices
 
+## IBM Plex Sans and IBM Plex Mono
+
+Copyright (c) 2017 IBM Corp. with Reserved Font Name "Plex". SIL Open Font License 1.1, full text in `assets/fonts/LICENSE.txt`. The unmodified font files are built into the app.
+
 ## totalmix-volume-control
 
 https://github.com/fgimian/totalmix-volume-control (commit 761e96c).

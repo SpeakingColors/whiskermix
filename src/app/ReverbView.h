@@ -36,7 +36,7 @@ public:
             x == 0 ? q.startNewSubPath(box.getX(), y) : q.lineTo(box.getX() + float(x), y);
         }
         g.setColour(col::violet); g.strokePath(q, juce::PathStrokeType(1.5f));
-        g.setColour(col::text); g.setFont(12.f);
+        g.setColour(col::text); g.setFont(mock::fs(12.f));
         g.drawText("RT60 " + juce::String(rt, 1) + " s" + (isPlate(s) ? " (approx)" : ""), getLocalBounds().removeFromTop(18).reduced(6, 0), juce::Justification::right);
     }
     static bool isPlate(const wm::engine::ReverbSettings& s) { return s.type == wm::engine::ReverbType::Plate || s.type == wm::engine::ReverbType::ShimmerPlate; }

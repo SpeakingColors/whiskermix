@@ -26,7 +26,7 @@ public:
     PulseView() : session(link) {
         link.onSysEx = [this](const wm::pulse16::Bytes& m) { feedSysEx(m); };
         link.onSent = [this](const wm::pulse16::Bytes& m) { logSysEx("OUT", m); };
-        auto lab = [this](juce::Label& l, const char* t) { l.setText(t, juce::dontSendNotification); l.setColour(juce::Label::textColourId, col::dim); l.setFont(12.5f); addAndMakeVisible(l); };
+        auto lab = [this](juce::Label& l, const char* t) { l.setText(t, juce::dontSendNotification); l.setColour(juce::Label::textColourId, col::dim); l.setFont(mock::fs(12.5f)); addAndMakeVisible(l); };
         auto btn = [this](juce::TextButton& b, const char* t, std::function<void()> f, const char* tip) { b.setButtonText(t); b.setTooltip(tip); b.onClick = std::move(f); addAndMakeVisible(b); };
 
         lab(inLab, "MIDI in"); lab(outLab, "MIDI out");
@@ -57,7 +57,7 @@ public:
         rateBox.onChange = [this] { if (guard) return; session.setRate(wm::pulse16::Rate(rateBox.getSelectedId() - 1)); };
         btn(resendRateB, "Resend", [this] { if (rateBox.getSelectedId() > 0) session.setRate(wm::pulse16::Rate(rateBox.getSelectedId() - 1)); },
             "The Pulse screen can show a rate it is not running. This sends the chosen rate again.");
-        clockHint.setColour(juce::Label::textColourId, col::dim); clockHint.setFont(12.0f);
+        clockHint.setColour(juce::Label::textColourId, col::dim); clockHint.setFont(mock::fs(12.0f));
         clockHint.setText("Pulse on Master: set the audio interface to follow its ADAT input. Never set both to follow each other.", juce::dontSendNotification);
         addAndMakeVisible(clockHint);
 
@@ -146,15 +146,15 @@ public:
         addChildComponent(pane); pane.addChildComponent(backupText);
         pane.onPaint = [this](juce::Graphics& g) {
             auto r = pane.getLocalBounds(); g.setColour(mock::tc(0xff34373e)); g.fillRoundedRectangle(r.toFloat(), 8.0f); g.setColour(col::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 8.0f, 1.0f);
-            g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(11.0f, juce::Font::bold)); g.drawText(logOpen ? "SYSEX LOG, NEWEST FIRST" : "BACKUP AS TEXT", 12, 8, 300, 18, juce::Justification::centredLeft, false);
+            g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(mock::fs(11.0f), juce::Font::bold)); g.drawText(logOpen ? "SYSEX LOG, NEWEST FIRST" : "BACKUP AS TEXT", 12, 8, 300, 18, juce::Justification::centredLeft, false);
             if (!logOpen) return;
             auto lr = r.reduced(12).withTrimmedTop(24); g.setColour(mock::tc(0xff1f2125)); g.fillRoundedRectangle(lr.toFloat(), 4.0f);
-            g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 9.5f, juce::Font::plain)); int n = (lr.getHeight() - 4) / 13;
+            g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), mock::fs(9.5f), juce::Font::plain)); int n = (lr.getHeight() - 4) / 13;
             for (int i = 0; i < n && i < logLines.size(); ++i) { const auto& ln = logLines[logLines.size() - 1 - i]; g.setColour(ln.contains(" OUT ") ? col::orange : col::mint); g.drawText(ln, lr.getX() + 6, lr.getY() + 2 + i * 13, lr.getWidth() - 12, 13, juce::Justification::centredLeft, true); } };
         btn(logClear, "Clear", [this] { logLines.clear(); pane.repaint(); }, "Empty the log"); btn(logCopy, "Copy", [this] { juce::SystemClipboard::copyTextToClipboard(logLines.joinIntoString("\n")); }, "Copy the log text");
         pollsTgl.setButtonText("show meter polls"); pollsTgl.setTooltip("The unit is asked for meter data several times a second; hidden unless this is on"); addAndMakeVisible(pollsTgl);
 
-        unitNote.setColour(juce::Label::textColourId, col::dim); unitNote.setFont(11.5f);
+        unitNote.setColour(juce::Label::textColourId, col::dim); unitNote.setFont(mock::fs(11.5f));
         unitNote.setText("", juce::dontSendNotification);
         addAndMakeVisible(unitNote);
         setControlsEnabled(false);
@@ -181,29 +181,29 @@ public:
         const juce::Colour mute = mock::tc(0xffa8a59d), ink = mock::tc(0xffeceae4);
         // header band
         g.setColour(mock::tc(0xff34373e)); g.fillRoundedRectangle(conn.toFloat(), 8.0f); g.setColour(col::line); g.drawRoundedRectangle(conn.toFloat().reduced(0.5f), 8.0f, 1.0f);
-        { juce::Font f(20.0f, juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.setColour(ink); g.drawText("PULSE 16", conn.getX() + 12, conn.getY() + 5, 130, 30, juce::Justification::centredLeft); }
-        g.setFont(juce::Font(10.0f)); g.setColour(mute); g.drawText("Ferrofish Pulse 16 over MIDI SysEx", conn.getX() + 140, conn.getY() + 10, 220, 20, juce::Justification::centredLeft);
+        { juce::Font f(mock::fs(20.0f), juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.setColour(ink); g.drawText("PULSE 16", conn.getX() + 12, conn.getY() + 5, 130, 30, juce::Justification::centredLeft); }
+        g.setFont(juce::Font(mock::fs(10.0f))); g.setColour(mute); g.drawText("Ferrofish Pulse 16 over MIDI SysEx", conn.getX() + 140, conn.getY() + 10, 220, 20, juce::Justification::centredLeft);
         bool on = session.status() == wm::pulse16::Status::Connected;
         auto pill = [&](juce::Rectangle<int> r, const juce::String& t, bool dot, juce::Colour dc, bool mono) {
             g.setColour(mock::tc(0xff1f2125)); g.fillRoundedRectangle(r.toFloat(), 11.0f); g.setColour(col::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 11.0f, 1.0f);
             if (dot) { g.setColour(dc); g.fillEllipse(float(r.getX() + 9), float(r.getCentreY() - 3), 6.0f, 6.0f); }
-            g.setColour(ink); g.setFont(mono ? juce::Font(juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::plain) : juce::Font(10.0f)); g.drawText(t, r.withTrimmedLeft(dot ? 18 : 10), juce::Justification::centredLeft, false); };
+            g.setColour(ink); g.setFont(mono ? juce::Font(juce::Font::getDefaultMonospacedFontName(), mock::fs(10.0f), juce::Font::plain) : juce::Font(mock::fs(10.0f))); g.drawText(t, r.withTrimmedLeft(dot ? 18 : 10), juce::Justification::centredLeft, false); };
         pill({conn.getX() + 368, conn.getY() + 9, 120, 22}, on ? "Connected" : session.status() == wm::pulse16::Status::Lost ? "Connection lost" : "Not connected", true, on ? col::teal : mock::tc(0xff6a6f7a), false);
         idR = {conn.getX() + 498, conn.getY() + 9, 176, 22};   // the ID holds the unit's serial number: hidden until clicked, so a screenshot is safe to share
         pill(idR, "unit ID: " + (!on ? juce::String("not read yet") : showId ? juce::String(wm::pulse16::idText(session.unitId())) : juce::String("hidden, click")), false, col::teal, true);
-        g.setColour(mute); g.setFont(juce::Font(11.0f)); g.drawText("MIDI in", conn.getX() + 12, conn.getY() + 44, 48, 28, juce::Justification::centredLeft); g.drawText("MIDI out", conn.getX() + 254, conn.getY() + 44, 56, 28, juce::Justification::centredLeft);
-        g.setFont(juce::Font(10.5f)); g.drawText(infoText, infoR, juce::Justification::topLeft, true);
+        g.setColour(mute); g.setFont(juce::Font(mock::fs(11.0f))); g.drawText("MIDI in", conn.getX() + 12, conn.getY() + 44, 48, 28, juce::Justification::centredLeft); g.drawText("MIDI out", conn.getX() + 254, conn.getY() + 44, 56, 28, juce::Justification::centredLeft);
+        g.setFont(juce::Font(mock::fs(10.5f))); g.drawText(infoText, infoR, juce::Justification::topLeft, true);
         drawCard(g, clockR, "Clock and sample rate"); drawCard(g, hpR, "Headphones");
-        g.setColour(mute); g.setFont(juce::Font(9.0f)); g.drawText("CLOCK SOURCE", clockR.getX() + 12, clockR.getY() + 26, 100, 12, juce::Justification::centredLeft, false); g.drawText("MASTER SAMPLE RATE", clockR.getX() + 216, clockR.getY() + 26, 140, 12, juce::Justification::centredLeft, false);
+        g.setColour(mute); g.setFont(juce::Font(mock::fs(9.0f))); g.drawText("CLOCK SOURCE", clockR.getX() + 12, clockR.getY() + 26, 100, 12, juce::Justification::centredLeft, false); g.drawText("MASTER SAMPLE RATE", clockR.getX() + 216, clockR.getY() + 26, 140, 12, juce::Justification::centredLeft, false);
         g.drawText("SOURCE", hpR.getX() + 12, hpR.getY() + 26, 80, 12, juce::Justification::centredLeft, false); g.drawText("CHANNEL", hpR.getX() + 150, hpR.getY() + 26, 80, 12, juce::Justification::centredLeft, false); g.drawText("VOLUME", hpR.getX() + 12, hpR.getY() + 62, 80, 12, juce::Justification::centredLeft, false);
-        g.setColour(mock::tc(0xff1f2125)); g.setFont(juce::Font(10.0f)); g.setColour(mute); g.drawFittedText(clockHintTxt, clockR.getX() + 12, clockR.getY() + 73, clockR.getWidth() - 24, 28, juce::Justification::topLeft, 2, 1.0f);
+        g.setColour(mock::tc(0xff1f2125)); g.setFont(juce::Font(mock::fs(10.0f))); g.setColour(mute); g.drawFittedText(clockHintTxt, clockR.getX() + 12, clockR.getY() + 73, clockR.getWidth() - 24, 28, juce::Justification::topLeft, 2, 1.0f);
         drawCard(g, lvlR, "");
         {   // levels: headings, divider and channel numbers
             int sw = (lvlR.getWidth() - 16) / 32, x0 = lvlR.getX() + 8, mid = x0 + 16 * sw;
             juce::Font hf(12.0f, juce::Font::bold); hf.setExtraKerningFactor(0.08f); g.setFont(hf);
             g.setColour(col::teal); g.drawText("INPUT GAIN 1-16", x0 + 4, lvlR.getY() + 8, 16 * sw, 16, juce::Justification::centredLeft);
             g.setColour(col::orange); g.drawText("OUTPUT LEVEL 1-16", mid + 8, lvlR.getY() + 8, 16 * sw, 16, juce::Justification::centredLeft);
-            g.setColour(mute); g.setFont(juce::Font(9.0f)); g.drawText("dBu = 20 - gain", x0 + 4 + int(textWidth(hf, "INPUT GAIN 1-16")) + 10, lvlR.getY() + 9, 90, 14, juce::Justification::centredLeft, false);
+            g.setColour(mute); g.setFont(juce::Font(mock::fs(9.0f))); g.drawText("dBu = 20 - gain", x0 + 4 + int(textWidth(hf, "INPUT GAIN 1-16")) + 10, lvlR.getY() + 9, 90, 14, juce::Justification::centredLeft, false);
             g.drawText("dBu, double-click resets", mid, lvlR.getY() + 9, 16 * sw - 6, 14, juce::Justification::centredRight, false);
             g.setColour(mock::tc(0xff4a4e57)); g.fillRect(float(mid) - 1.0f, float(lvlR.getY() + 30), 1.0f, float(lvlR.getHeight() - 60));
             if (metersTgl.getToggleState() && session.state().metersKnown) {   // the unit's own meters
@@ -213,35 +213,35 @@ public:
                     g.setColour(mock::tc(0xff1f2125)); g.fillRect(x, top, 3.0f, h);
                     g.setColour(f > 0.98f ? mock::tc(0xffff4060) : i < 16 ? col::teal : col::orange); g.fillRect(x, top + h * (1.0f - f), 3.0f, h * f);
                 }
-                g.setColour(mute); g.setFont(juce::Font(8.0f)); for (int k : {0, 16}) { g.drawText("0", x0 + k * sw + 1, int(top) - 10, 14, 9, juce::Justification::centredLeft, false); g.drawText("-60", x0 + k * sw + 1, int(top + h), 18, 9, juce::Justification::centredLeft, false); }
+                g.setColour(mute); g.setFont(juce::Font(mock::fs(8.0f))); for (int k : {0, 16}) { g.drawText("0", x0 + k * sw + 1, int(top) - 10, 14, 9, juce::Justification::centredLeft, false); g.drawText("-60", x0 + k * sw + 1, int(top + h), 18, 9, juce::Justification::centredLeft, false); }
             }
-            g.setColour(mute); g.setFont(juce::Font(9.0f));
+            g.setColour(mute); g.setFont(juce::Font(mock::fs(9.0f)));
             for (int i = 0; i < 32; ++i) g.drawText(juce::String(i % 16 + 1), x0 + i * sw, lvlR.getBottom() - 16, sw, 12, juce::Justification::centred);
         }
         // routing grid: 14 output blocks (rows) by 14 input blocks (columns, headers rotated). A row takes exactly one source.
         drawCard(g, routeR, "Routing - rows are outputs, columns are inputs - one source per row");
         const int lw = kLabW, hh = kHeadH, cw = cellW(), rh = kRowH;
         for (int c = 0; c < 14; ++c) {
-            g.setColour(c < 6 ? ink : mute); g.setFont(juce::Font(8.5f));
+            g.setColour(c < 6 ? ink : mute); g.setFont(juce::Font(mock::fs(8.5f)));
             g.saveState(); g.addTransform(juce::AffineTransform::rotation(-juce::MathConstants<float>::halfPi, 0, 0).translated(float(routeR.getX() + lw + c * cw + cw / 2 + 4), float(routeR.getY() + 28 + hh - 2)));
             g.drawText(wm::pulse16::kInputBlockNames[c], 0, -6, hh - 4, 12, juce::Justification::centredLeft, false); g.restoreState();
         }
         for (int r = 0; r < 14; ++r) {
             int y = routeR.getY() + 28 + hh + r * rh;
-            g.setColour(r < 6 ? ink : mute); g.setFont(juce::Font(9.5f)); g.drawText(wm::pulse16::kOutputBlockNames[r], routeR.getX() + 12, y, lw - 12, rh, juce::Justification::centredLeft);
+            g.setColour(r < 6 ? ink : mute); g.setFont(juce::Font(mock::fs(9.5f))); g.drawText(wm::pulse16::kOutputBlockNames[r], routeR.getX() + 12, y, lw - 12, rh, juce::Justification::centredLeft);
             for (int c = 0; c < 14; ++c) {
                 auto cell = juce::Rectangle<int>(routeR.getX() + lw + c * cw, y, cw, rh).reduced(2);
                 bool lit = session.haveState() && session.state().routeCol[r] == c;
                 g.setColour(lit ? col::teal : mock::tc(0xff1f2125)); g.fillRoundedRectangle(cell.toFloat(), 3);
             }
         }
-        g.setColour(mute); g.setFont(juce::Font(9.5f)); g.drawText("Click a square: that output block takes that input block. Rows 14 to 21 exist in the unit's state (probably Dante) and are not shown.", routeR.getX() + 12, routeR.getBottom() - 28, routeR.getWidth() - 24, 26, juce::Justification::topLeft, true);
+        g.setColour(mute); g.setFont(juce::Font(mock::fs(9.5f))); g.drawText("Click a square: that output block takes that input block. Rows 14 to 21 exist in the unit's state (probably Dante) and are not shown.", routeR.getX() + 12, routeR.getBottom() - 28, routeR.getWidth() - 24, 26, juce::Justification::topLeft, true);
         drawCard(g, presetR, "Presets - stored in the Pulse"); drawCard(g, unitR, "Unit settings"); drawCard(g, backR, "Backup and restore");
         { int bw = (presetR.getWidth() - 22) / 6; for (int i = 0; i < 6; ++i) { auto c = juce::Rectangle<int>(presetR.getX() + 11 + i * bw, presetR.getY() + 28, bw - 6, 64);
             g.setColour(mock::tc(0xff2b2e34)); g.fillRoundedRectangle(c.toFloat(), 6.0f); g.setColour(col::line); g.drawRoundedRectangle(c.toFloat().reduced(0.5f), 6.0f, 1.0f);
             if (session.state().settingsKnown && session.state().activePreset == i + 1) { g.setColour(col::teal); g.drawRoundedRectangle(c.toFloat().reduced(0.5f), 6.0f, 1.5f); }
-            g.setColour(ink); g.setFont(juce::Font(16.0f, juce::Font::bold)); g.drawText(juce::String(i + 1), c.getX(), c.getY() + 3, c.getWidth(), 22, juce::Justification::centred, false); } }
-        g.setColour(mute); g.setFont(juce::Font(9.5f)); g.drawFittedText("Save overwrites the slot and asks you to confirm. Load offers everything or one part. Headphone volume is not part of a preset.", presetR.getX() + 11, presetR.getY() + 96, presetR.getWidth() - 22, 24, juce::Justification::topLeft, 2, 1.0f);
+            g.setColour(ink); g.setFont(juce::Font(mock::fs(16.0f), juce::Font::bold)); g.drawText(juce::String(i + 1), c.getX(), c.getY() + 3, c.getWidth(), 22, juce::Justification::centred, false); } }
+        g.setColour(mute); g.setFont(juce::Font(mock::fs(9.5f))); g.drawFittedText("Save overwrites the slot and asks you to confirm. Load offers everything or one part. Headphone volume is not part of a preset.", presetR.getX() + 11, presetR.getY() + 96, presetR.getWidth() - 22, 24, juce::Justification::topLeft, 2, 1.0f);
         g.drawText("DISPLAY BRIGHTNESS", unitR.getX() + 11, unitR.getY() + 24, 140, 12, juce::Justification::centredLeft, false);
         g.drawText(optNote, unitR.getX() + 11, unitR.getBottom() - 20, unitR.getWidth() - 22, 14, juce::Justification::centredLeft, true);
         for (int k = 0; k < optBox.size(); ++k) { auto o = optRect(k); g.drawText(wm::pulse16::optionList()[size_t(k)].name, o.withHeight(12), juce::Justification::centredLeft, false); }
