@@ -99,9 +99,7 @@ private:
         const auto& img = woodImage(left);
         if (img.isValid()) g.drawImage(img, r.toFloat(), juce::RectanglePlacement::stretchToFit);
         else {   // the images could not be read: plain walnut colours
-            juce::ColourGradient cg(juce::Colour(0xff3d2210), float(x), 0.0f, juce::Colour(0xff3d2210), float(x + mock::kCheek), 0.0f, false);
-            cg.addColour(0.4, juce::Colour(0xff7b4a26)); cg.addColour(0.75, juce::Colour(0xff5a3419));
-            g.setGradientFill(cg); g.fillRect(r);
+            g.setColour(juce::Colour(0xff4a2d17)); g.fillRect(r);
         }
         g.setColour(juce::Colours::black.withAlpha(0.6f)); g.strokePath(clip, juce::PathStrokeType(2.0f));   // 1 px inside the clip
     }
