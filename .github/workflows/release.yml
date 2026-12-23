@@ -86,7 +86,7 @@ jobs:
           osacompile -o "root/app/Uninstall $PRODUCT.app" packaging/macos-uninstall.applescript
           cp -R build/WhiskerMix_artefacts/Release/WhiskerMix.app root/app/
           un="root/app/Uninstall $PRODUCT.app/Contents"   # the uninstaller carries the WhiskerMix icon too
-          cp root/app/WhiskerMix.app/Contents/Resources/Icon.icns "$un/Resources/applet.icns"; rm -f "$un/Resources/Assets.car"; /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$un/Info.plist" 2>/dev/null || true
+          cp root/app/WhiskerMix.app/Contents/Resources/*.icns "$un/Resources/applet.icns"; rm -f "$un/Resources/Assets.car"; /usr/libexec/PlistBuddy -c "Delete :CFBundleIconName" "$un/Info.plist" 2>/dev/null || true
           for p in ShimmerDelay ShimmerReverb; do cp -R build/${p}_artefacts/Release/VST3/$p.vst3 root/vst3/; done
           cp manual/*.pdf "root/doc/$NAME-manual.pdf"
           for a in root/app/*.app root/vst3/*.vst3; do codesign --force --deep -s - "$a"; done
