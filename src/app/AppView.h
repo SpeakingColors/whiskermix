@@ -34,11 +34,11 @@
 
 namespace wmui {
 
-// Gives the Pulse page a scrollbar when the window is shorter than the page.
+// Holds the Pulse page (it fits the window; the wheel still scrolls it if the frame were ever shorter).
 class PulseHost : public juce::Component {
 public:
     PulseHost(PulseView& p, juce::Viewport& v) : pulse(p), vp(v) {}
-    void resized() override { vp.setBounds(getLocalBounds()); pulse.setSize(juce::jmax(900, getWidth() - 12), juce::jmax(getHeight(), pulse.neededHeight())); }
+    void resized() override { vp.setBounds(getLocalBounds()); pulse.setSize(juce::jmax(900, getWidth()), juce::jmax(getHeight(), pulse.neededHeight())); }
 private:
     PulseView& pulse; juce::Viewport& vp;
 };
@@ -62,7 +62,7 @@ public:
         tabs.addTab("Routing", col::panel, &routing, false);
         tabs.addTab("Reverb / Delay", col::panel, &reverb, false);
         tabs.addTab("MIDI hub", col::panel, &midi, false);
-        pulseVp.setViewedComponent(&pulse, false); pulseVp.setScrollBarsShown(true, false); pulseHost.addAndMakeVisible(pulseVp);
+        pulseVp.setViewedComponent(&pulse, false); pulseVp.setScrollBarsShown(false, false); pulseHost.addAndMakeVisible(pulseVp);
         tabs.addTab("Pulse 16", col::panel, &pulseHost, false);
         tabs.addTab("Settings", col::panel, &settingsView, false);
         tabs.setTabBarDepth(40); tabs.setOutline(0);
@@ -120,6 +120,8 @@ public:
         mixerView.onSelect = [this](int) { syncFx(); fxPage.repaint(); };
         mixerView.hwMeter = [this](bool b, int i, float* p, float* r) { return linkOn() ? linkMeter(b, i, p, r) : hwMeter && hwMeter(b, i, p, r); };
         mixerView.tmLinked = [this] { return linkOn(); };
+        mixerView.tmSnapNow = [this] { return peer.state() == wm::mixer::TotalMixPeer::State_::Linked || peer.state() == wm::mixer::TotalMixPeer::State_::Reading ? peer.info().snapshot : -1; };
+        mixerView.onTmSnap = [this](int n) { undo.push(current()); peer.loadSnapshot(n); };
         mixerView.onRef = [this](bool menu) { refClick(menu); };
         settingsView.tmStatus = [this] { return linkText(); };
         settingsView.webStatus = [this] {
@@ -442,6 +444,7 @@ private:
                 if (g.known) {
                     changed = changed || g.changed; if (!oscGlobal || g.wantsAll) { oscGlobal = true; oscGlobalSent.clear(); }
                     if (g.snapshot >= 0 && g.snapshot < 5) quickSlot(g.snapshot, false);
+                    if (g.undo) doUndo(); if (g.redo) doRedo();
                     continue;
                 }
                 if (oscGlobal) { oscGlobal = false; oscFbCache.clear(); }   // the remote speaks the classic table after all
@@ -588,16 +591,20 @@ private:
             case S::Waiting: return "waiting for TotalMix";
             case S::Reading: return "reading the mix";
             case S::Lost: return "no answer, TotalMix closed?";
-            default: return "linked" + (peer.device().empty() ? juce::String() : " (" + juce::String(peer.device()) + ")") + (peer.hasLevels() ? juce::String() : juce::String(", no levels (Send Level Messages)"));
+            default: break;
         }
+        if (!peer.info().connected) return "TotalMix runs, no interface connected";
+        const auto odd = peer.pairMismatches(mx.state());
+        if (!odd.empty()) { juce::String t = "linked, but stereo / mono differs on "; for (size_t i = 0; i < odd.size() && i < 3; ++i) t << (i ? ", " : "") << odd[i]; if (odd.size() > 3) t << " and " << int(odd.size() - 3) << " more"; return t; }
+        return "linked" + (peer.device().empty() ? juce::String() : " (" + juce::String(peer.device()) + ")") + (peer.hasLevels() ? juce::String() : juce::String(", no levels (Send Level Messages)"));
     }
     bool linkMeter(bool bus, int i, float* pk, float* rms) const {
-        const auto& st = mx.state(); int hw = -1, group = 2; bool two = false; const auto now = juce::Time::getMillisecondCounter();
+        const auto& st = mx.state(); int hw = -1, group = 2; bool two = false;
         if (bus) { if (i >= int(st.buses.size())) return false; hw = st.buses[size_t(i)].hwFirst; two = st.buses[size_t(i)].stereo; }
         else { if (i >= int(st.channels.size())) return false; const auto& c = st.channels[size_t(i)]; hw = c.hwFirst; two = c.stereoLinked; group = c.playback ? 1 : 0; }
         if (hw < 0) return false;
         bool any = false;
-        for (int k = 0; k < 2; ++k) { float db = -120.0f; any = peer.level(group, hw + (two ? k : 0), now, db) || any; pk[k] = db; rms[k] = db; }   // TotalMix sends peaks only
+        for (int k = 0; k < 2; ++k) { float db = -120.0f; any = peer.level(group, hw + (two ? k : 0), db) || any; pk[k] = db; rms[k] = db; }   // TotalMix sends peaks only
         return any;
     }
     void tickLink() {
@@ -616,6 +623,8 @@ private:
         const auto msgs = peer.tick(mx.state(), rt, now, changed);
         if (!msgs.empty()) { std::vector<std::vector<uint8_t>> packets; for (const auto& m : msgs) packets.push_back(wm::mixer::encodeOscMessage(m)); tmSock.sendTo("127.0.0.1", out, packets); }
         if (changed) { eng.sync(); mixerView.refreshValues(); routing.repaint(); }
+        if (ticks % 30 == 0) mixerView.syncTmSnaps();
+        if (ticks % 30 == 0 && s.getOpt("tmNames", 0) > 0.5f && peer.takeNames(mx.state()) > 0) mixerView.refreshAll();
 #endif
     }
     void addGlobalLevels(std::vector<wm::mixer::OscOut>& msgs) {

@@ -26,7 +26,7 @@ public:
         host->frame.resetSize = [this] { setContentComponentSize(wmui::mock::kW, wmui::mock::kH); };
         owned.reset(app); setContentOwned(host, true);
         setResizable(true, true);
-        constrainer.setFixedAspectRatio(double(wmui::mock::kW) / wmui::mock::kH); constrainer.setMinimumSize(540, 466);
+        constrainer.win = this; constrainer.setMinimumSize(540, 466);
         setConstrainer(&constrainer);
         setContentComponentSize(wmui::mock::kW, wmui::mock::kH);
         centreWithSize(getWidth(), getHeight());
@@ -35,7 +35,19 @@ public:
     ~MainWindow() override { clearContentComponent(); }
     void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 private:
-    juce::ComponentBoundsConstrainer constrainer; std::unique_ptr<wmui::AppView> owned;
+    // Keeps the shape of the content, not of the whole window: the title bar has its own height, so a plain fixed ratio left bars at the sides.
+    struct Shape : juce::ComponentBoundsConstrainer {
+        juce::Component* win = nullptr;
+        void checkBounds(juce::Rectangle<int>& b, const juce::Rectangle<int>& old, const juce::Rectangle<int>& limits, bool top, bool left, bool bottom, bool right) override {
+            juce::ComponentBoundsConstrainer::checkBounds(b, old, limits, top, left, bottom, right);
+            auto* p = win ? win->getPeer() : nullptr; if (p == nullptr || p->isFullScreen()) return;
+            const auto f = p->getFrameSize(); const double ratio = double(wmui::mock::kW) / wmui::mock::kH; const int fw = f.getLeftAndRight(), fh = f.getTopAndBottom();
+            const int cx = b.getCentreX(), r0 = b.getRight(), b0 = b.getBottom();
+            if ((top || bottom) && !(left || right)) { b.setWidth(juce::roundToInt((b.getHeight() - fh) * ratio) + fw); b.setX(cx - b.getWidth() / 2); }
+            else { b.setHeight(juce::roundToInt((b.getWidth() - fw) / ratio) + fh); if (top) b.setY(b0 - b.getHeight()); if (left) b.setX(r0 - b.getWidth()); }
+        }
+    };
+    Shape constrainer; std::unique_ptr<wmui::AppView> owned;
 };
 
 class WhiskerMixApp : public juce::JUCEApplication {

@@ -53,15 +53,13 @@ public:
     void setPercent(int p) { if (p != pct) { pct = p; sizeB.setButtonText(juce::String(juce::CharPointer_UTF8("\xE2\xA4\xA1 ")) + juce::String(p) + "%"); } }
     void paint(juce::Graphics& g) override {
         using namespace mock;
-        g.fillAll(outer);
         // everything below is drawn in design pixels (the frame is scaled by the window)
-        g.setColour(body); g.fillRect(kCheek, 0, kW - 2 * kCheek, kH);
-        wood(g, 0, true); wood(g, kW - kCheek, false);
+        // The body colour and the wood cheeks are painted by the window (ScaledHost), out to its real edges.
         // logo: the Studio 87 cat head
         wmlogo::draw(g, {55.0f, 21.0f, 36.0f, 34.0f}, mock::tc(0xff0e0d0c), mock::tc(0xfff4efe6), 22.0f);
         // title
         g.setColour(ink); { juce::Font f(19.0f, juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.drawText("WHISKERMIX", 102, 22, 160, 21, juce::Justification::centredLeft, false); }
-        g.setColour(mute); g.setFont(10.0f); g.drawText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 43, 160, 11, juce::Justification::centredLeft, false);
+        g.setColour(mute); g.setFont(10.0f); g.drawFittedText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 42, 164, 13, juce::Justification::centredLeft, 1, 0.7f);
         // nav pill
         g.setColour(dark); g.fillRoundedRectangle(270.0f, 18.0f, 436.0f, 40.0f, 8.0f); g.setColour(line); g.drawRoundedRectangle(270.5f, 18.5f, 435.0f, 39.0f, 8.0f, 1.0f);
     }
@@ -81,28 +79,20 @@ public:
         const int y = pulse ? 66 : kContentY;
         app.setBounds(kCheek + kPadX, y, kW - 2 * (kCheek + kPadX), kH - y - 18);
     }
-    void mouseUp(const juce::MouseEvent& e) override {
-        if (!e.mouseWasDraggedSinceMouseDown() && (e.x < mock::kCheek || e.x >= mock::kW - mock::kCheek) && resetSize) resetSize();   // wood cheek click = 100%
-    }
     juce::MouseCursor getMouseCursor() override { return juce::MouseCursor::NormalCursor; }
-private:
-    // Wood cheeks: the walnut images shared with cat-ui (one image per side, stretched to the cheek, thin dark edge). The outer corners are rounded.
+    // Wood cheeks: the walnut images shared with cat-ui (one image per side, stretched to the cheek, thin dark inner edge).
     static const juce::Image& woodImage(bool left) {
         static const juce::Image l = juce::ImageFileFormat::loadFrom(BinaryData::woodleft_jpg, size_t(BinaryData::woodleft_jpgSize));
         static const juce::Image r = juce::ImageFileFormat::loadFrom(BinaryData::woodright_jpg, size_t(BinaryData::woodright_jpgSize));
         return left ? l : r;
     }
-    static void wood(juce::Graphics& g, int x, bool left) {
-        juce::Path clip; clip.addRoundedRectangle(float(x), 0.0f, float(mock::kCheek), float(mock::kH), 6.0f, 6.0f, left, !left, left, !left);
-        juce::Graphics::ScopedSaveState s(g); g.reduceClipRegion(clip);
-        const juce::Rectangle<int> r(x, 0, mock::kCheek, mock::kH);
+    static void wood(juce::Graphics& g, juce::Rectangle<float> r, bool left) {
         const auto& img = woodImage(left);
-        if (img.isValid()) g.drawImage(img, r.toFloat(), juce::RectanglePlacement::stretchToFit);
-        else {   // the images could not be read: plain walnut colours
-            g.setColour(juce::Colour(0xff4a2d17)); g.fillRect(r);
-        }
-        g.setColour(juce::Colours::black.withAlpha(0.6f)); g.strokePath(clip, juce::PathStrokeType(2.0f));   // 1 px inside the clip
+        if (img.isValid()) g.drawImage(img, r, juce::RectanglePlacement::stretchToFit);
+        else { g.setColour(juce::Colour(0xff4a2d17)); g.fillRect(r); }   // the images could not be read: plain walnut colour
+        g.setColour(juce::Colours::black.withAlpha(0.6f)); g.fillRect(left ? r.withLeft(r.getRight() - 1.0f) : r.withWidth(1.0f));
     }
+private:
     AppView& app; int page = 0, pct = 100; int tabW[6] = {}; juce::OwnedArray<MockButton> fxSubB;
     juce::OwnedArray<MockButton> tabsBtn, quick; MockButton sizeB, infoB, gearB, wsB, saveB, loadB, undoB, redoB;
 };
@@ -110,13 +100,20 @@ private:
 // Window content: holds the frame at its design size and scales it to the window, aspect kept.
 class ScaledHost : public juce::Component {
 public:
-    explicit ScaledHost(AppView& a) : frame(a) { addAndMakeVisible(frame); frame.setSize(mock::kW, mock::kH); }
+    explicit ScaledHost(AppView& a) : frame(a) { frame.setInterceptsMouseClicks(false, true); addAndMakeVisible(frame); frame.setSize(mock::kW, mock::kH); }
     void resized() override {
-        float s = juce::jmin(float(getWidth()) / mock::kW, float(getHeight()) / mock::kH);
+        s = juce::jmin(float(getWidth()) / mock::kW, float(getHeight()) / mock::kH);
         frame.setTransform(juce::AffineTransform::scale(s).translated((getWidth() - mock::kW * s) / 2, (getHeight() - mock::kH * s) / 2));
         frame.setPercent(int(std::lround(s * 100.0f)));
     }
-    void paint(juce::Graphics& g) override { g.fillAll(mock::outer); }
-    MockFrame frame;
+    // The cheeks stand at the window's own edges and the body fills everything between them, so no window shape (maximised, half screen) shows bars.
+    void paint(juce::Graphics& g) override {
+        g.fillAll(mock::body); const auto r = getLocalBounds().toFloat(); const float c = mock::kCheek * s;
+        MockFrame::wood(g, r.withWidth(c), true); MockFrame::wood(g, r.withLeft(r.getRight() - c), false);
+    }
+    void mouseUp(const juce::MouseEvent& e) override {   // wood cheek click = 100%
+        const float c = mock::kCheek * s; if (!e.mouseWasDraggedSinceMouseDown() && (float(e.x) < c || float(e.x) >= float(getWidth()) - c) && frame.resetSize) frame.resetSize();
+    }
+    MockFrame frame; float s = 1.0f;
 };
 }  // namespace wmui

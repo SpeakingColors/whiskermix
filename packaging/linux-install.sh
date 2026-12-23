@@ -25,6 +25,7 @@ Name=WhiskerMix
 Comment=Mixer and MIDI hub for RME Digiface USB
 Exec="$opt/WhiskerMix"
 Icon=whiskermix
+StartupWMClass=WhiskerMix
 Categories=AudioVideo;Audio;Mixer;
 D
 echo "Installing the Digiface USB rule (sudo needed once)..."

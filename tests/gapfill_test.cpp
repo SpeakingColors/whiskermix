@@ -18,10 +18,11 @@ static void play(Mixer& m, RM& rt, float& l, float& r, float* meter = nullptr, b
     l = o[0][511]; r = o[1][511]; if (meter) { meter[0] = e.inputPeakDb(0, 0); meter[1] = e.inputPeakDb(0, 1); }
 }
 struct SimMix {   // the part of TotalMix this link needs: it stores what it is sent, echoes it and answers /sendall
-    OscMap v; int refused = 1; std::vector<OscMessage> out; int writes = 0;
+    OscMap v; int refused = 1; std::vector<OscMessage> out; int writes = 0; OscMap other;   // other: what its snapshot 2 holds
     void in(const std::vector<OscOut>& ms) {
         for (auto& m : ms) {
             if (m.address == "/sendall") { if (refused-- > 0) continue; for (auto& kv : v) if (kv.second != 0.0f || kv.first.compare(0, 5, "/mix/") != 0) out.push_back({kv.first, {kv.second}, {}}); out.push_back({"/status/device", {}, {"Digiface USB"}}); }
+            else if (m.address == "/snapshot/load/2") { v = other; out.push_back({"/snapshot/load/1", {0.0f}, {}}); out.push_back({"/snapshot/load/2", {2.0f}, {}}); }
             else if (m.address.compare(0, 5, "/send") == 0) out.push_back({"/status/connection", {1.0f}, {}});
             else { v[m.address] = m.f; ++writes; out.push_back({m.address, {m.f}, {}}); }
         }
@@ -71,10 +72,23 @@ int main() {
         rt.set(0, 0, -25); step(33); p.onMessage(s, rt, {"/mix/in/0/0/faderlin", {dbToOscFader(-20)}, {}}, now); CHECK(rt.get(0, 0) == -25);   // late echo of the older value: held back
         step(2000); const int w = t.writes; now += 500; p.onMessage(s, rt, {"/mix/in/0/0/balpan", {-0.5f}, {}}, now); p.onMessage(s, rt, {"/output/0/volume", {-33.0f}, {}}, now);
         CHECK(s.channels[0].pan == -0.5f && std::fabs(s.buses[0].volumeDb + 33) < 0.01f); step(1000); CHECK(t.writes == w);   // what came from there is not sent back
-        p.onMessage(s, rt, {"/level/out/0", {-6.5f}, {}}, now); float db; CHECK(p.level(2, 0, now, db) && db == -6.5f && p.level(2, 0, now + 600, db) && db == -120.0f && !p.level(2, 1, now, db));
-        now += 5000; p.tick(s, rt, now, ch); CHECK(p.state() == TotalMixPeer::State_::Lost); t.v["/output/0/faderlin"] = dbToOscFader(-10); s.buses[0].volumeDb = 0; step(5000);
+        p.onMessage(s, rt, {"/level/out/0", {-6.5f}, {}}, now); float db; CHECK(p.level(2, 0, db) && db == -6.5f && !p.level(2, 1, db));
+        now += 5000; p.tick(s, rt, now, ch); CHECK(p.state() == TotalMixPeer::State_::Lost && (!p.level(2, 0, db) || db == -120.0f)); t.v["/output/0/faderlin"] = dbToOscFader(-10); s.buses[0].volumeDb = 0; step(5000);
         CHECK(p.state() == TotalMixPeer::State_::Linked && std::fabs(s.buses[0].volumeDb + 10) < 0.05f);   // TotalMix came back: its volume wins, nothing jumps
-        rt.set(0, 0, kNoRoute); step(100); CHECK(t.v["/mix/in/0/0/faderlin"] == 0.0f);
+        {   // TotalMix's own snapshots: loading one reads the mix again; what is off there goes off here, and nothing is written into it
+            rt.set(1, 0, -9); step(100); t.other = t.v; t.other["/mix/in/0/0/faderlin"] = dbToOscFader(-40); t.other["/mix/in/2/0/faderlin"] = 0; t.other["/output/0/faderlin"] = dbToOscFader(-50); const OscMap want = t.other; const int wr = t.writes;
+            p.onMessage(s, rt, {"/snapshot/load/1", {2}, {}}, now); CHECK(p.info().snapshot == 1 && p.state() == TotalMixPeer::State_::Linked);
+            p.loadSnapshot(2); step(3000); CHECK(p.state() == TotalMixPeer::State_::Linked && p.info().snapshot == 2 && t.writes == wr && t.v == want);
+            CHECK(std::fabs(rt.get(0, 0) + 40) < 0.05f && !rt.routed(1, 0) && std::fabs(s.buses[0].volumeDb + 50) < 0.05f);
+            p.onMessage(s, rt, {"/snapshot/load/2", {3}, {}}, now); step(400); CHECK(p.info().snapshotChanged && p.state() == TotalMixPeer::State_::Linked);
+        }
+        {   // names, pairs, connection and the values that are only read
+            p.onMessage(s, rt, {"/input/2/name", {}, {"CAT"}}, now); p.onMessage(s, rt, {"/output/32/name", {}, {"PH"}}, now); p.onMessage(s, rt, {"/input/2/stereo", {1}, {}}, now); p.onMessage(s, rt, {"/input/0/stereo", {1}, {}}, now);
+            CHECK(p.takeNames(s) == 2 && s.channels[1].name == "CAT" && s.buses[2].name == "PH" && p.takeNames(s) == 0 && p.pairMismatches(s).size() == 1 && p.pairMismatches(s)[0] == "CAT");
+            p.onMessage(s, rt, {"/status/connection", {0}, {}}, now); CHECK(!p.info().connected); p.onMessage(s, rt, {"/controlroom/dimreduction", {-25}, {}}, now); CHECK(s.buses[0].dimDb == -25 && s.buses[1].dimDb == -25);
+            p.onMessage(s, rt, {"/controlroom/linkab", {1}, {}}, now); CHECK(s.buses[0].link && s.buses[1].link); p.onMessage(s, rt, {"/mix/in/0/0/fader", {-300}, {}}, now); CHECK(!rt.routed(0, 0));
+        }
+        rt.set(0, 0, 0); step(100); rt.set(0, 0, kNoRoute); step(100); CHECK(t.v["/mix/in/0/0/faderlin"] == 0.0f);
     }
     {   // reference track: same loudness as the mix, the mix meters do not see it, no jump at the switch
         Mixer m(1, 1); RM rt(1, 1); rt.set(0, 0, 0); m.state().buses[0].controlRoom = true; m.state().buses[0].crRole = 1; engine::AudioEngine e(m, rt); e.sync();

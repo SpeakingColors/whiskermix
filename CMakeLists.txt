@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(WhiskerMix VERSION 0.7.0 LANGUAGES C CXX)
+project(WhiskerMix VERSION 0.8.0 LANGUAGES C CXX)
 set(CMAKE_CXX_STANDARD 17)
 option(WM_WINDOWS_TEST "JUCE audio device instead of PipeWire/libusb (Windows and macOS builds, same UI)" OFF)
 option(WM_BUILD_PLUGINS "Build the standalone effect plugins (VST3 + Standalone)" OFF)
@@ -18,7 +18,7 @@ if(WM_BUILD_APP)
     pkg_check_modules(USB REQUIRED libusb-1.0)
   endif()
   add_subdirectory(third_party/JUCE)   # JUCE added as a vendored source (needed for offline Flatpak builds)
-  juce_add_gui_app(WhiskerMix PRODUCT_NAME "WhiskerMix" ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/whiskermix-icon.png" ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/assets/whiskermix-icon-256.png")
+  juce_add_gui_app(WhiskerMix PRODUCT_NAME "WhiskerMix" ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/whiskermix-icon.png" ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/assets/whiskermix-icon-48.png")
   juce_add_binary_data(WhiskerMixIcon SOURCES assets/whiskermix-icon-256.png assets/wood/wood-left.jpg assets/wood/wood-right.jpg assets/remote.html)   # icon and the walnut wood cheeks (same images as cat-ui)
   target_link_libraries(WhiskerMix PRIVATE WhiskerMixIcon)
   target_sources(WhiskerMix PRIVATE src/app/Main.cpp)
@@ -51,6 +51,8 @@ if(WM_BUILD_PLUGINS)
     juce_add_plugin(${plug}
       PRODUCT_NAME "${plug}"
       COMPANY_NAME "Studio 87"
+      ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/assets/whiskermix-icon.png"
+      ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/assets/whiskermix-icon-48.png"
       PLUGIN_MANUFACTURER_CODE Spco
       PLUGIN_CODE ${code}
       FORMATS VST3 Standalone

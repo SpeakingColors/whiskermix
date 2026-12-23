@@ -40,7 +40,7 @@ public:
     }
 private:
     void run() override {
-        std::vector<uint8_t> buf(8192);
+        std::vector<uint8_t> buf(65536);   // the largest UDP packet: TotalMix sends big ones
         while (!threadShouldExit() && sock) {
             if (sock->waitUntilReady(true, 100) != 1) continue;
             juce::String ip; int senderPort = 0;
@@ -49,7 +49,7 @@ private:
             auto ms = wm::mixer::parseOscPacket(buf.data(), size_t(n));
             std::lock_guard<std::mutex> l(mu);
             if (!ms.empty()) lastIp = ip;
-            for (auto& m : ms) { if (q.size() >= 8192) q.erase(q.begin()); q.push_back(std::move(m)); }
+            for (auto& m : ms) { if (q.size() >= 65536) q.erase(q.begin()); q.push_back(std::move(m)); }
         }
     }
     std::unique_ptr<juce::DatagramSocket> sock, out; int openPort = -1; mutable std::mutex mu; std::vector<wm::mixer::OscMessage> q; juce::String lastIp;

@@ -55,12 +55,12 @@ Every MIDI device in one place: name, colour, icon, channel, in and out port, cl
 ### Pulse 16
 Controls a Ferrofish Pulse 16 over DIN MIDI (SysEx) through any class compliant MIDI interface; RemoteFish is not needed and must be closed because it holds the port.
 1. Connect the Pulse MIDI in and out to your interface (OUT of the interface to IN of the Pulse, and back).
-2. Press Find Pulse (or pick the ports and press Connect). The page shows what the unit reports: gains, levels, routing, clock, rate, headphones, active preset, unit id.
+2. Press Find Pulse (or pick the ports and press Connect). The page shows what the unit reports: gains, levels, routing, clock, rate, headphones, active preset. The unit ID contains the serial number, so it stays hidden until you click it; the log shows -- in its place.
 3. Clock: one master only. With the Pulse on Master, set the Digiface to follow its ADAT input. Never set both to follow each other.
 4. The Pulse screen can show a rate it is not running: Resend sends it again.
 5. Routing: rows are output blocks, columns are input blocks, one source per row.
 6. Presets 1 to 6 live in the unit. Save overwrites the slot and asks twice. Headphone volume is not part of a preset.
-7. Backup writes the whole setup as text; Restore sends a saved backup back to the unit.
+7. Backup now writes the whole setup as text (Text shows it), To file saves it; Restore or From file sends a saved backup back to the unit. SysEx log opens over the lower cards.
 8. The line under the header shows what the unit measures: firmware, lock, the rate it runs at and the rate on BNC and each ADAT input. "no signal" on an ADAT input means nothing arrives there.
 9. Load offers the whole preset or only the gains, the levels or the routing. If the unit changes more than you asked for, WhiskerMix puts the rest back and says so.
 10. Unit settings (MIDI routing, BNC termination, MADI frames, delay compensation, language, key click, brightness) show what the unit reports. After a change WhiskerMix asks the unit again and tells you whether it took.
@@ -181,9 +181,10 @@ RME's driver holds the hardware there, so WhiskerMix works it through TotalMix F
 2. Address 127.0.0.1, port incoming 7002, port outgoing 9002, Mode: Global OSC.
 3. Details: tick Send changes, Send status and Send Level Messages.
 4. Options menu: tick Enable OSC Control.
+   Also switch "Follow Submix" off for this remote, as RME advises for Global OSC.
 5. WhiskerMix: Settings, TotalMix link, Control the hardware through TotalMix. The state line should say "linked".
 
-Faders, volumes, mutes, solo, pan, phase, dim, mono, talkback, Speaker B, Loopback and the meters then go both ways. While linked, TotalMix does the mixing: WhiskerMix's own effects, room EQ and reference track are not heard. Tested here against a simulated TotalMix, not yet a real one.
+Faders, volumes, mutes, solo, pan, phase, dim, mono, talkback, Speaker B, Link, recall volume, stereo width, M/S, Loopback and the meters then go both ways. **TM 1 to TM 8** in the sidebar load TotalMix's own snapshots, the lit one is active. Settings, TotalMix link, can also take the channel names from TotalMix. If a channel is stereo on one side and mono on the other, the state line says which. Dim level and external input gain are read from TotalMix and set there. While linked, TotalMix does the mixing: WhiskerMix's own effects, room EQ and reference track are not heard. Tested here against a simulated TotalMix, not yet a real one.
 
 ## One program per strip (Windows 10 2004 and later)
 Right-click a playback strip, Sound of a program, and pick a program that is playing. Its sound feeds that strip. The program also keeps playing to its own output, so give it an output nobody hears (Windows settings, Volume mixer). On Linux, PipeWire does this without a trick (see Streaming, calls and Bluetooth).

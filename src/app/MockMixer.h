@@ -74,10 +74,10 @@ public:
         if (l != m[0] || r != m[1]) { m[0] = l; m[1] = r; repaint(); }
     }
     void paint(juce::Graphics& g) override {
-        static const struct { const char* t; float db; int y; } sc[6] = {{"0", 0, -5}, {"-6", -6, 14}, {"-12", -12, 31}, {"-24", -24, 57}, {"-48", -48, 88}, {"\xE2\x88\x9E", -60, 115}};
-        // the first label is "+6" in the mockup scale: tick text for the 0 dB mark shown as "0"
+        static const struct { const char* t; float db; int unused; } sc[6] = {{"+6", 6, 0}, {"0", 0, 0}, {"-6", -6, 0}, {"-12", -12, 0}, {"-24", -24, 0}, {"-48", -48, 0}};
+        // each label sits at the middle of the thumb and at the meter height for its value
         g.setFont(mx_::f(7.0f)); g.setColour(mx_::mute);
-        for (auto& s : sc) g.drawText(juce::CharPointer_UTF8(s.t), 0, s.y, 19, 9, juce::Justification::centredRight, false);
+        for (auto& s : sc) g.drawText(juce::CharPointer_UTF8(s.t), 0, int(std::lround(mx_::thumbTop(s.db) + 11.0f - 4.5f)), 19, 9, juce::Justification::centredRight, false);
         for (int k = 0; k < 2; ++k) {
             auto box = juce::Rectangle<float>(21.0f + 6.0f * float(k), 11.0f, 5.0f, 109.0f);
             g.setColour(mx_::slot); g.fillRect(box);
@@ -465,6 +465,8 @@ public:
     std::function<void(bool menu)> onRef;                       // REF button
     void setRefState(bool on) { if (refB.getToggleState() != on) refB.setToggleState(on, juce::dontSendNotification); }
     std::function<std::vector<std::string>()> appList;           // Windows: programs that make sound now; empty function = not in this build
+    std::function<int()> tmSnapNow; std::function<void(int)> onTmSnap;   // TotalMix's own snapshots 1..8 over the link: the active one (-1 = not linked), and loading one
+    void syncTmSnaps() { const int n = tmSnapNow ? tmSnapNow() : -1; if ((n >= 0) != tmSnapB[0].isVisible()) { for (auto& x : tmSnapB) x.setVisible(n >= 0); layoutSidebar(); } for (int i = 0; i < 8; ++i) tmSnapB[i].setToggleState(n == i + 1, juce::dontSendNotification); }
     std::function<bool()> tmLinked;                              // TotalMix does the mixing: its Loopback button is offered
     std::function<bool(bool isBus, int idx, float* peak, float* rms)> hwMeter;   // levels from the Digiface itself; false = none for this strip
     std::function<void()> onStoreSnap;      // store the mix as a new snapshot, on disk too
@@ -499,7 +501,7 @@ public:
     }
     void refreshAll() { rebuild(); for (auto& s : strips) s->refresh(); refreshSnaps(); settings.sync(); syncCr(); }
     // MIDI remote control: the output the channel faders send to (MIDI always works in submix mode), selecting it, and a light repaint.
-    void refreshSnaps() { snapNames = mx.snapshotNames(); snaps.updateContent(); snaps.repaint(); }
+    void refreshSnaps() { snapNames = mx.snapshotNames(); sidebar.noSnaps = [this] { return snapNames.empty(); }; sidebar.repaint(); snaps.updateContent(); snaps.repaint(); }
     int submixBus() const { return subCtx.bus; }
     wm::mixer::MasterMemory& masterMemory() { return master; }
     // Groups (TotalMix 19.5.2). Store takes what is set now: the temporary fader group (Shift-clicked faders), the mutes, the solos.
@@ -848,6 +850,7 @@ private:
                 if (r == 1) q.setOpt("rcMidi", q.getOpt("rcMidi", 0) < 0.5f); else if (r == 2) q.setOpt("rcOsc", q.getOpt("rcOsc", 0) < 0.5f); else if (r == 3) q.setOpt("rcMackie", q.getOpt("rcMackie", 1) < 0.5f); });
         };
         snaps.setTooltip("Snapshots: click to recall, right-click to overwrite, rename or delete"); snaps.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); snaps.setModel(&snapModel); snapModel.owner = this; snaps.setRowHeight(14); sidebar.addAndMakeVisible(snaps);
+        for (int i = 0; i < 8; ++i) { auto& x = tmSnapB[i]; x.setButtonText("TM " + juce::String(i + 1)); x.fontSize = 9.0f; x.setTooltip("Load TotalMix snapshot " + juce::String(i + 1) + ". Lit: the one TotalMix has active"); x.onClick = [this, i] { if (onTmSnap) onTmSnap(i + 1); }; sidebar.addChildComponent(x); }
         sidebar.addAndMakeVisible(loudPanel); loudPanel.onReset = [this] { eng.loudness().resetRequest = true; }; loudPanel.scope = [this](float* l, float* r, int n) { return eng.scope(l, r, n); };
     }
     // Layout presets (TotalMix 19.5.3): per preset which strips are hidden or narrow, which rows are closed, 2 ROW and the Sub view. Saved in the settings.
@@ -902,7 +905,7 @@ private:
         sidebar.crOff = o;
         const bool loudFits = o >= 70;   // the loudness panel takes the bottom of the snapshot list when the window is tall enough
         loudPanel.setVisible(loudFits); if (loudFits) loudPanel.setBounds(6, 304 + o - 64, 138, 62);
-        snaps.setBounds(10, 260, 130, 44 + o - (loudFits ? 68 : 0)); storeB.setBounds(6, 308 + o, 138, 20);
+        { const bool tm = tmSnapB[0].isVisible() && o >= 120; const int d = tm ? 46 : 0; for (int i = 0; i < 8; ++i) tmSnapB[i].setBounds(8 + (i % 4) * 34, 260 + (i / 4) * 21, 32, 18); snaps.setBounds(10, 260 + d, 130, 44 + o - d - (loudFits ? 68 : 0)); sidebar.snapHint = 262 + d; } storeB.setBounds(6, 308 + o, 138, 20);
         crDim.setBounds(6, 356 + o, 66, 18); crMono.setBounds(78, 356 + o, 66, 18); dimKnob.setBounds(14, 380 + o, 30, 30); crLink.setBounds(52, 386 + o, 44, 18); crNoise.setBounds(100, 386 + o, 44, 18);
         crRecall.setBounds(6, 436 + o, 66, 18); crTalk.setBounds(78, 436 + o, 66, 18); crExt.setBounds(6, 458 + o, 66, 18); crMuteFx.setBounds(78, 458 + o, 66, 18); crFed.setBounds(6, 480 + o, 90, 18); refB.setBounds(100, 480 + o, 44, 18);
         assignB.setBounds(6, 502 + o, 138, 18); syncCr();   // syncCr places the monitor buttons (A B C ...) in the row under the dim knob
@@ -976,7 +979,7 @@ private:
         });
     }
     struct Side : juce::Component {
-        bool showCr = true; int crOff = 0;
+        bool showCr = true; int crOff = 0, snapHint = 262; std::function<bool()> noSnaps;
         void paint(juce::Graphics& g) override {
             auto r = getLocalBounds().toFloat().reduced(0.5f); g.setColour(mx_::side); g.fillRoundedRectangle(r, 6.0f); g.setColour(mock::tc(0xff4a4e57)); g.drawRoundedRectangle(r, 6.0f, 1.0f);
             auto bar = [&](int y, const char* t) { g.setColour(mock::tc(0xff3308af)); g.fillRoundedRectangle(6.0f, float(y), 138.0f, 18.0f, 3.0f); g.setColour(juce::Colours::white); g.setFont(mx_::f(10.0f, true)); g.drawText(t, 12, y, 120, 18, juce::Justification::centredLeft, false); };
@@ -984,6 +987,7 @@ private:
             g.setColour(juce::Colours::white); g.setFont(mx_::f(7.0f, true));
             g.drawText("ROUTING MODE", 6, 114, 138, 10, juce::Justification::centred, false); g.drawText("LEVEL METERS", 6, 146, 138, 10, juce::Justification::centred, false); g.drawText("SHOW", 6, 178, 138, 10, juce::Justification::centred, false);
             bar(238, "Snapshots");
+            if (crOff > 60 && noSnaps && noSnaps()) { g.setColour(mx_::mute); g.setFont(mx_::f(9.0f)); g.drawFittedText("None yet. Store keeps the whole mix here; click it later to bring it back.", 12, snapHint, 126, 40, juce::Justification::topLeft, 3, 1.0f); }
             if (showCr) bar(334 + crOff, "Control room");
         }
     };
@@ -1018,7 +1022,7 @@ private:
         void paint(juce::Graphics& g) override { auto r = juce::Rectangle<int>(getWidth() - 74, 4, 68, 16); g.setColour(mock::tc(0xffff9000)); g.fillRoundedRectangle(r.toFloat(), 4.0f); g.setColour(juce::Colours::black); g.setFont(mx_::f(9.0f, true)); g.drawText("LOCKED", r, juce::Justification::centred, false); }
     } lockPane;
     std::vector<std::string> appNames; wm::mixer::ChannelSends sendClip; bool subView = false;
-    Side sidebar; LoudPanel loudPanel; juce::Label devLabel; MockButton refB, meterFx, spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
+    Side sidebar; LoudPanel loudPanel; juce::Label devLabel; MockButton tmSnapB[8], refB, meterFx, spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
     bool fxOpen_ = false, panelOpen_ = false, showFx = true, showTrim = true, showNames = true; int areaW = 816, settingsX = 0;
 };
 }  // namespace wmui
