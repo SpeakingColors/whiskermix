@@ -14,8 +14,8 @@ public:
 #else
         if (!e.mods.isPopupMenu()) { if (onShow) onShow(); return; }
 #endif
-        juce::PopupMenu m; m.addItem(1, "Open WhiskerMix"); m.addSeparator(); m.addItem(2, "Quit");
-        m.showMenuAsync(juce::PopupMenu::Options().withMousePosition(), [safe = juce::Component::SafePointer<Tray>(this)](int r) { if (!safe) return; if (r == 1 && safe->onShow) safe->onShow(); if (r == 2 && safe->onQuit) safe->onQuit(); });
+        juce::Component::SafePointer<Tray> safe(this); juce::PopupMenu m; m.addItem(1, "Open WhiskerMix"); m.addSeparator(); m.addItem(2, "Quit");
+        m.showMenuAsync(juce::PopupMenu::Options().withMousePosition(), [safe](int r) { if (!safe) return; if (r == 1 && safe->onShow) safe->onShow(); if (r == 2 && safe->onQuit) safe->onQuit(); });
     }
 };
 

@@ -26,8 +26,8 @@ public:
         }
         auto mk = [this](MockButton& b, const juce::String& t, const char* tip, std::function<void()> f) { b.setButtonText(t); b.setTooltip(tip); b.onClick = std::move(f); addAndMakeVisible(b); };
         mk(sizeB, juce::CharPointer_UTF8("\xE2\xA4\xA1 100%"), "Window size: pick one here, drag any edge, or press Ctrl and + or -. It is remembered", [this] {
-            juce::PopupMenu m; for (int p : {60, 75, 90, 100, 110, 125, 150, 175, 200}) m.addItem(p, juce::String(p) + "%", true, p == pct); m.addSeparator(); m.addItem(1, "Fit the screen");
-            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sizeB), [safe = juce::Component::SafePointer<MockFrame>(this)](int r) { if (safe && r > 0 && safe->setSizePercent) safe->setSizePercent(r == 1 ? 0 : r); }); });
+            juce::Component::SafePointer<MockFrame> safe(this); juce::PopupMenu m; for (int p : {60, 75, 90, 100, 110, 125, 150, 175, 200}) m.addItem(p, juce::String(p) + "%", true, p == pct); m.addSeparator(); m.addItem(1, "Fit the screen");
+            m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&sizeB), [safe](int r) { if (safe && r > 0 && safe->setSizePercent) safe->setSizePercent(r == 1 ? 0 : r); }); });
         app.onZoom = [this](int d) { if (!setSizePercent) return; static const int st[] = {60, 75, 90, 100, 110, 125, 150, 175, 200}; int p = 100;
             if (d > 0) { p = 200; for (int x : st) if (x > pct) { p = x; break; } } else if (d < 0) { p = 60; for (int x : st) if (x < pct) p = x; } setSizePercent(p); };
         sizeB.fill = juce::Colours::transparentBlack; sizeB.edge = mock::tc(0xff6a6f7a); sizeB.textCol = mock::tc(0xffcfccc4); sizeB.radius = 15.0f;
