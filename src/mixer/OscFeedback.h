@@ -3,7 +3,8 @@
 // columns, page 1): faders 0..1 in the fader curve (see oscFaderToDb), pan 0..1, on/off 0 or 1, names as strings, and for the faders an extra
 // "...Val" string in dB. The dB text follows what TotalMix was seen sending (totalmix-volume-control's tests: "-12.1 dB", "-38.2 dB", "-oo"
 // for off); for values above 0 dB no sample was seen, WhiskerMix writes "+3.0 dB".
-// Not sent: meter levels (/1/levelNLeft/Right: their scale, kOSCScaleLevel, is not described in the table), select, pages 2 and 3.
+// Meter levels (/1/levelNLeft/Right and their "...Val" texts, "-6.5 dBFS") are in oscLevels(). RME's table does not describe their 0..1 scale;
+// WhiskerMix sends 0 at -60 dBFS to 1 at 0 dBFS, evenly in dB. The text form is unambiguous. Not sent: select, pages 2 and 3.
 // Like TotalMix (as totalmix-volume-control reports), messages go out in bundles.
 #pragma once
 #include <cmath>
@@ -64,6 +65,20 @@ inline std::vector<OscOut> oscFeedback(const State& st, const RoutingMatrix& rt,
     onOff("/1/globalMute", anyChannelMute(st)); onOff("/1/globalSolo", anyChannelSolo(st));
     bool allTrim = !st.channels.empty(); for (const auto& c : st.channels) allTrim = allTrim && c.trim;
     onOff("/1/trim", allTrim);
+    return o;
+}
+
+// Peak levels of the strips of the bank. level(isBus, index, side) gives dBFS.
+template <class F> inline std::vector<OscOut> oscLevels(const State& st, const OscContext& ctx, F&& level) {
+    std::vector<OscOut> o;
+    for (int k = 0; k < OscContext::kBank; ++k) for (int side = 0; side < 2; ++side) {
+        const int idx = oscStrip(st, ctx.row, ctx.bankStart + k); const bool bus = ctx.row == 2;
+        const bool two = idx >= 0 && (bus ? st.buses[size_t(idx)].stereo : st.channels[size_t(idx)].stereoLinked);
+        const float db = idx >= 0 ? level(bus, idx, two ? side : 0) : -120.0f; const std::string a = "/1/level" + std::to_string(k + 1) + (side ? "Right" : "Left");
+        OscOut m; m.address = a; m.f = std::min(1.0f, std::max(0.0f, std::round((db + 60.0f) / 60.0f * 1000.0f) / 1000.0f)); o.push_back(m);
+        char b[32]; if (db <= -119.5f) std::snprintf(b, sizeof b, "-oo"); else std::snprintf(b, sizeof b, "%.1f dBFS", double(db));
+        OscOut t; t.address = a + "Val"; t.isString = true; t.s = b; o.push_back(t);
+    }
     return o;
 }
 

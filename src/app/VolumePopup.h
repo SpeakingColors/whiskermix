@@ -30,7 +30,7 @@ public:
     }
     void paint(juce::Graphics& g) override {
         auto r = getLocalBounds().toFloat();
-        g.setColour(juce::Colour(0xff1e2328)); g.fillRoundedRectangle(r, 10.0f);
+        g.setColour(mock::tc(0xff1e2328)); g.fillRoundedRectangle(r, 10.0f);
         g.setColour(col::line); g.drawRoundedRectangle(r.reduced(0.5f), 10.0f, 1.0f);
         auto in = r.reduced(16.0f, 10.0f);
         g.setFont(juce::FontOptions(13.0f)); g.setColour(col::title);
@@ -41,9 +41,9 @@ public:
         if (muted) t << "  muted"; else if (dimmed) t << "  dim";
         g.drawText(t, in.removeFromTop(40.0f), juce::Justification::centredLeft);
         auto bar = in.removeFromTop(8.0f);
-        g.setColour(juce::Colour(0xff333333)); g.fillRoundedRectangle(bar, 3.0f);
+        g.setColour(mock::tc(0xff333333)); g.fillRoundedRectangle(bar, 3.0f);
         const float f = wm::mixer::dbToOscFader(volDb);   // same travel as a TotalMix fader
-        g.setColour(muted ? col::pink.darker(0.6f) : dimmed ? juce::Colour(0xff996500) : juce::Colour(0xff999999));
+        g.setColour(muted ? col::pink.darker(0.6f) : dimmed ? mock::tc(0xff996500) : mock::tc(0xff999999));
         g.fillRoundedRectangle(bar.withWidth(bar.getWidth() * f), 3.0f);
     }
 private:

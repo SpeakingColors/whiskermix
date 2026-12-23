@@ -1,0 +1,40 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>WhiskerMix remote</title>
+<style>
+:root{color-scheme:dark;--bg:#2a2c31;--card:#34373e;--slot:#1f2125;--line:#4a4e57;--ink:#eceae4;--mute:#b9b6ae;--aqua:#01fcdc;--or:#ff9000;--red:#ff4060}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}html{scrollbar-width:none}::-webkit-scrollbar{display:none}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.3 system-ui,sans-serif;padding:0 max(12px,env(safe-area-inset-right)) 24px max(12px,env(safe-area-inset-left));touch-action:manipulation}
+header{position:sticky;top:0;background:var(--bg);padding:12px 0 8px;z-index:2}h1{font-size:17px;letter-spacing:.08em;margin:0}#st{color:var(--mute);font-size:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}button,select{font:600 14px system-ui;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:0 14px}
+button.on{background:var(--aqua);color:#111}button.or.on{background:var(--or)}button.rd.on{background:var(--red);color:#fff}select{flex:1;min-width:0}
+.s{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:8px 0}.t{display:flex;align-items:center;gap:8px}.t b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.t span{font-variant-numeric:tabular-nums;color:var(--aqua);min-width:64px;text-align:right}.t button{min-height:36px;padding:0 12px}
+input[type=range]{width:100%;height:36px;margin:4px 0 0;accent-color:var(--aqua);touch-action:pan-y}.m{height:5px;background:var(--slot);border-radius:3px;overflow:hidden}.m i{display:block;height:100%;width:0;background:var(--aqua)}
+.sc{display:flex;justify-content:space-between;color:var(--mute);font-size:10px}h2{font-size:12px;letter-spacing:.12em;color:var(--mute);margin:16px 0 4px;text-transform:uppercase}
+#in{display:none;max-width:320px;margin:20vh auto 0;text-align:center}#in input{font:600 26px ui-monospace,monospace;letter-spacing:.3em;text-align:center;width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--slot);color:var(--ink);margin:12px 0}#er{color:var(--or);min-height:1.4em}
+</style></head><body>
+<form id="in"><h1>WHISKERMIX</h1><p>Type the code shown in WhiskerMix, Settings, Remote control.</p><input id="cd" inputmode="numeric" maxlength="6" autocomplete="off" aria-label="Code"><button>Connect</button><p id="er" role="status"></p></form>
+<main id="app" hidden><header><h1>WHISKERMIX</h1><div id="st"></div></header><h2>Monitors</h2><div class="row" id="mon"></div><div id="mv"></div>
+<div class="row"><button class="or" data-f="dim">Dim</button><button class="or" data-f="mono">Mono</button><button class="or" data-f="talk">Talkback</button><button id="rec">Recall</button></div>
+<div class="row"><select id="sn" aria-label="Snapshot"></select><button id="go">Load</button></div><h2>Mix</h2><div class="row"><select id="sub" aria-label="Which mix"></select></div><div id="ov"></div><h2>Inputs</h2><div id="a"></div><h2>Playbacks</h2><div id="b"></div></main>
+<script>
+const $=i=>document.getElementById(i);let code='',S=null,sub=0,hold={},q={},shape='';try{code=localStorage.wm||''}catch(e){}if(/^#\d{6}$/.test(location.hash))code=location.hash.slice(1);
+const T=v=>v<=-60?'off':(v>0?'+':'')+v.toFixed(1)+' dB',P=v=>{v=Math.max(-60,Math.min(6,v));return v>=-20?40+(v+20)/26*60:(v+60)},D=p=>p>=40?-20+(p-40)/60*26:p-60;
+async function call(p,b){const r=await fetch(p,{method:b?'POST':'GET',headers:{'X-Code':code},body:b});if(r.status==403||r.status==429){ask(r.status==429?'Too many wrong codes, wait ten seconds.':code?'That code is not right.':'');throw 0}return r}
+function ask(m){$('app').hidden=true;$('in').style.display='block';$('er').textContent=m||''}
+$('in').onsubmit=e=>{e.preventDefault();code=$('cd').value.trim();try{localStorage.wm=code}catch(x){}$('in').style.display='none';tick()};
+function send(k,c){q[k]=c}setInterval(()=>{const c=Object.values(q);if(c.length){q={};call('/do',c.join('\n')).catch(()=>{})}},60);
+function strip(el,key,solo){const d=document.createElement('div');d.className='s';d.innerHTML='<div class="t"><b></b><span></span>'+(solo?'<button class="s1 or">S</button>':'')+'<button class="m1 rd">M</button></div><input type="range" min="0" max="100" step="0.25"><div class="m"><i></i></div><div class="sc"><i>-60</i><i>-40</i><i>-20</i><i>0 dBFS</i></div>';el.append(d);
+const r=d.querySelector('input');d.r=r;d.key=key;return d}
+function show(d,name,v,l,m,s){d.querySelector('b').textContent=name;const held=hold[d.key]>Date.now();if(!held){d.r.value=P(v);d.querySelector('span').textContent=T(v)}d.r.setAttribute('aria-label',name);d.r.setAttribute('aria-valuetext',T(held?D(+d.r.value):v));d.querySelector('.m i').style.width=Math.max(0,Math.min(100,(l+60)/60*100))+'%';d.querySelector('.m1').classList.toggle('on',!!m);const x=d.querySelector('.s1');if(x)x.classList.toggle('on',!!s)}
+function drag(d,f){d.r.oninput=()=>{hold[d.key]=Date.now()+700;const v=+d.r.value<=0?-120:D(+d.r.value);d.querySelector('span').textContent=T(v);f(v.toFixed(1))}}
+let C=[],MV,OV;function build(){for(const i of ['a','b','mv','ov','mon'])$(i).textContent='';C=[];sub=Math.min(sub,S.bus.length-1);
+S.mon.forEach((b,k)=>{const x=document.createElement('button');x.className='or';x.textContent=String.fromCharCode(65+k)+'  '+S.bus[b].n;x.onclick=()=>send('mon','mon '+k);$('mon').append(x)});
+MV=strip($('mv'),'mv');drag(MV,v=>send('mv','v '+S.mon[S.sel]+' '+v));MV.querySelector('.m1').onclick=()=>send('mm','bm '+S.mon[S.sel]+' '+(S.bus[S.mon[S.sel]].m?0:1));MV.hidden=!S.mon.length;
+OV=strip($('ov'),'ov');drag(OV,v=>send('ov','v '+sub+' '+v));OV.querySelector('.m1').onclick=()=>send('om','bm '+sub+' '+(S.bus[sub].m?0:1));
+S.ch.forEach((c,i)=>{if(c.h)return;const d=strip($(c.p?'b':'a'),'c'+i,1);d.i=i;C.push(d);drag(d,v=>send('f'+i,'f '+i+' '+sub+' '+v));d.querySelector('.m1').onclick=()=>send('m'+i,'m '+i+' '+(S.ch[i].m?0:1));d.querySelector('.s1').onclick=()=>send('s'+i,'s '+i+' '+(S.ch[i].s?0:1))});
+$('sub').textContent='';S.bus.forEach((b,i)=>{if(b.h)return;const o=new Option('Mix for '+b.n,i);$('sub').add(o)});$('sub').value=sub;$('sn').textContent='';S.snap.forEach(n=>$('sn').add(new Option(n,n)));$('go').disabled=!S.snap.length;if(!S.snap.length)$('sn').add(new Option('No snapshots yet',''))}
+$('sub').onchange=e=>{sub=+e.target.value;hold={};draw()};$('go').onclick=()=>{if($('sn').value)send('sn','snap '+$('sn').value)};$('rec').onclick=()=>send('rc','recall');document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>send(b.dataset.f,b.dataset.f+' '+(S[b.dataset.f]?0:1)));
+function draw(){$('st').textContent=S.st;[...$('mon').children].forEach((b,k)=>b.classList.toggle('on',k==S.sel));document.querySelectorAll('[data-f]').forEach(b=>b.classList.toggle('on',!!S[b.dataset.f]));
+if(S.mon.length){const m=S.bus[S.mon[S.sel]];show(MV,m.n,m.v,m.l,m.m)}const o=S.bus[sub];show(OV,o.n+' output',o.v,o.l,o.m);for(const d of C){const c=S.ch[d.i];show(d,c.n,c.t?c.g:c.f[sub],c.l,c.m,c.s)}}
+async function tick(){try{const r=await call('/state');S=await r.json();if(S.ch){$('app').hidden=false;$('in').style.display='none';const k=JSON.stringify([S.mon,S.snap,S.bus.map(b=>[b.n,b.h]),S.ch.map(c=>[c.p,c.h])]);if(k!=shape){shape=k;build()}draw()}setTimeout(tick,200)}catch(e){if(e!==0){$('st').textContent='No connection to WhiskerMix, trying again';setTimeout(tick,1500)}}}
+if(code)tick();else ask();
+</script></body></html>

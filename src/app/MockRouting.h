@@ -27,6 +27,7 @@ public:
         for (auto* x : {&ckDig, &ckGpu, &ckAuto, &drAd, &drOff}) { x->setEnabled(false); x->setAlpha(0.55f); }
         seg(vMatrix, "Matrix", "Routing matrix view", [this] { cables = false; sync(); });
         seg(vCables, "Cables", "Cables view: lines from inputs to outputs", [this] { cables = true; sync(); });
+        seg(vMono, "Mono", "Mono mode: every square splits into four, left and right of the channel (rows) to left and right of the output (columns). Click a quarter to switch that one connection; drag still sets the level of the whole route", [this] { mono = !mono; sync(); });
         sync(); refreshDevices();
         setWantsKeyboardFocus(false);
     }
@@ -35,7 +36,7 @@ public:
 
     void paint(juce::Graphics& g) override {
         auto lab = [&](const juce::String& t, juce::Rectangle<int> r, juce::Justification j = juce::Justification::centredLeft) { juce::Font f(10.0f); f.setExtraKerningFactor(0.14f); g.setFont(f); g.setColour(mock::mute); g.drawText(t.toUpperCase(), r, j, false); };
-        auto panel = [&](juce::Rectangle<int> r) { g.setColour(juce::Colour(0xff34373e)); g.fillRoundedRectangle(r.toFloat(), 8.0f); g.setColour(mock::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 8.0f, 1.0f); };
+        auto panel = [&](juce::Rectangle<int> r) { g.setColour(mock::tc(0xff34373e)); g.fillRoundedRectangle(r.toFloat(), 8.0f); g.setColour(mock::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 8.0f, 1.0f); };
         panel(p1()); panel(p2());
         lab("Audio device aggregation", {11, 10, 300, 14});
         int nin = 0, nout = 0; for (auto& c : mx.state().channels) nin += c.stereoLinked ? 2 : 1; for (auto& b : mx.state().buses) nout += b.stereo ? 2 : 1;
@@ -49,7 +50,7 @@ public:
         for (size_t i = 0; i < devs.size(); ++i) {
             auto row = juce::Rectangle<int>(11, 36 + int(i) * 40, 952, 30);
             if (row.getBottom() > 280) break;
-            g.setColour(juce::Colour(0xff3a3d45)); g.fillRoundedRectangle(row.toFloat(), 4.0f);
+            g.setColour(mock::tc(0xff3a3d45)); g.fillRoundedRectangle(row.toFloat(), 4.0f);
             auto box = juce::Rectangle<float>(float(row.getX() + 8), float(row.getY() + 5), 20.0f, 20.0f);
             static const juce::uint32 cs[4] = {0xff02ebba, 0xffc9a8ff, 0xffff9000, 0xff02ebba};
             if (devs[i].enabled) { g.setColour(juce::Colour(cs[i % 4])); g.fillRoundedRectangle(box, 3.0f); } else { g.setColour(mock::mute); g.drawRoundedRectangle(box, 3.0f, 1.5f); }
@@ -78,21 +79,22 @@ public:
             g.drawText((ch.emoji.empty() ? juce::String() : juce::String(juce::CharPointer_UTF8(ch.emoji.c_str())) + " ") + juce::String(juce::CharPointer_UTF8(ch.name.c_str())), q.getX() + 11, y, 118, 24, juce::Justification::centredLeft, true);
             for (int b = 0; b < nb; ++b) {
                 auto r = juce::Rectangle<int>(x0 + b * pitch, y, cell, 24); const int q = src(b); const bool on = rt.routed(c, q), mu = on && rt.muted(c, q), iv = on && rt.inverted(c, q);
-                juce::Colour cc = st.buses[size_t(b)].controlRoom ? juce::Colour(0xffff9000) : (b == nb - 1 ? juce::Colour(0xffffd100) : juce::Colour(0xff01fcdc));
-                g.setColour(on ? (mu ? juce::Colour(0xff6e2440) : q != b ? cc.withAlpha(0.45f) : cc) : juce::Colour(0xff1f2125)); g.fillRoundedRectangle(r.toFloat(), 3.0f);
+                juce::Colour cc = st.buses[size_t(b)].controlRoom ? mock::tc(0xffff9000) : (b == nb - 1 ? mock::tc(0xffffd100) : mock::tc(0xff01fcdc));
+                g.setColour(on ? (mu ? mock::tc(0xff6e2440) : q != b ? cc.withAlpha(0.45f) : cc) : mock::tc(0xff1f2125)); g.fillRoundedRectangle(r.toFloat(), 3.0f);
+                if (mono) { paintCross(g, r, c, q, on && !mu, cc); if (!on) continue; g.setColour(mock::ink); g.setFont(mx_::f(9.0f)); g.drawText(juce::String(rt.get(c, q), 1), r.withTrimmedLeft(r.getWidth() / 2 + 2), juce::Justification::centred, true); continue; }
                 if (hoverC == c && hoverB == b && !on) { g.setColour(mock::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 3.0f, 1.0f); }
-                if (on) { const float v = rt.get(c, q); g.setColour(mu ? mock::ink : juce::Colour(0xff1e1f23)); g.setFont(mx_::f(10.0f)); g.drawText((iv ? juce::String(juce::CharPointer_UTF8("\xC3\x98 ")) : juce::String()) + (mu ? juce::String("M ") : juce::String()) + juce::String(v, v == std::floor(v) ? 0 : 1) + (mu || iv || cell < 44 ? "" : " dB"), r, juce::Justification::centred, false); }
+                if (on) { const float v = rt.get(c, q); g.setColour(mu ? mock::ink : mock::tc(0xff1e1f23)); g.setFont(mx_::f(10.0f)); g.drawText((iv ? juce::String(juce::CharPointer_UTF8("\xC3\x98 ")) : juce::String()) + (mu ? juce::String("M ") : juce::String()) + juce::String(v, v == std::floor(v) ? 0 : 1) + (mu || iv || cell < 44 ? "" : " dB"), r, juce::Justification::centred, false); }
             }
         }
         g.restoreState();
-        if (maxScroll() > 0) { auto tr = juce::Rectangle<float>(float(q.getRight() - 8), float(vp.getY()), 4.0f, float(vp.getHeight())); g.setColour(juce::Colour(0xff1f2125)); g.fillRoundedRectangle(tr, 2.0f);
-            float f = float(vp.getHeight()) / float(nc * 27), th = juce::jmax(20.0f, tr.getHeight() * f); g.setColour(juce::Colour(0xff6a6f7a)); g.fillRoundedRectangle(tr.getX(), tr.getY() + (tr.getHeight() - th) * float(scrollY) / float(maxScroll()), 4.0f, th, 2.0f); }
-        g.setColour(mock::mute); g.setFont(mx_::f(10.0f)); g.drawText("Tap to route, drag up/down for level, right-click for mute and phase. Right-click a name for its whole row or column. Pale = this monitor plays the Main mix.", q.getX() + 11, q.getBottom() - 18, 700, 14, juce::Justification::centredLeft, false);
+        if (maxScroll() > 0) { auto tr = juce::Rectangle<float>(float(q.getRight() - 8), float(vp.getY()), 4.0f, float(vp.getHeight())); g.setColour(mock::tc(0xff1f2125)); g.fillRoundedRectangle(tr, 2.0f);
+            float f = float(vp.getHeight()) / float(nc * 27), th = juce::jmax(20.0f, tr.getHeight() * f); g.setColour(mock::tc(0xff6a6f7a)); g.fillRoundedRectangle(tr.getX(), tr.getY() + (tr.getHeight() - th) * float(scrollY) / float(maxScroll()), 4.0f, th, 2.0f); }
+        g.setColour(mock::mute); g.setFont(mx_::f(10.0f)); g.drawText(mono ? "Mono mode. In each square: top row = left of the channel, bottom row = right; left column = left of the output, right column = right. Tap a quarter to connect it." : "Tap to route, drag up/down for level, right-click for mute and phase. Right-click a name for its whole row or column. Pale = this monitor plays the Main mix.", q.getX() + 11, q.getBottom() - 18, 700, 14, juce::Justification::centredLeft, false);
     }
     void resized() override {
         int ys = 284; ckDig.setBounds(58, ys, 60, 28); ckGpu.setBounds(118, ys, 41, 28); ckAuto.setBounds(159, ys, 42, 28);
         drAd.setBounds(275, ys, 118, 28); drOff.setBounds(393, ys, 32, 28);
-        auto q = p2(); vMatrix.setBounds(q.getRight() - 117, q.getY() + 10, 53, 30); vCables.setBounds(q.getRight() - 64, q.getY() + 10, 53, 30);
+        auto q = p2(); vMatrix.setBounds(q.getRight() - 117, q.getY() + 10, 53, 30); vCables.setBounds(q.getRight() - 64, q.getY() + 10, 53, 30); vMono.setBounds(q.getRight() - 178, q.getY() + 10, 53, 30);
         hoverC = hoverB = -1;
     }
     void mouseMove(const juce::MouseEvent& e) override { int c, b; if (cellAt(e.position, c, b) && !cables) { if (c != hoverC || b != hoverB) { hoverC = c; hoverB = b; repaint(); } } else if (hoverC >= 0) { hoverC = hoverB = -1; repaint(); } }
@@ -111,11 +113,38 @@ public:
         if (std::abs(e.getDistanceFromDragStartY()) > 3) moved = true;
         if (moved) { rt.set(ci, bi, juce::jlimit(-60.0f, 6.0f, std::round((startDb - float(e.getDistanceFromDragStartY()) * 0.25f) * 2.0f) / 2.0f)); repaint(); }
     }
-    void mouseUp(const juce::MouseEvent&) override { if (ci >= 0 && !moved) { rt.toggle(ci, bi); repaint(); } if (ci >= 0 && onEdited) onEdited(); ci = -1; }
+    void mouseUp(const juce::MouseEvent& e) override { if (ci >= 0 && !moved) { if (!mono || !toggleCross(e.position)) rt.toggle(ci, bi); repaint(); } if (ci >= 0 && onEdited) onEdited(); ci = -1; }
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { scrollY = juce::jlimit(0, maxScroll(), scrollY - int(w.deltaY * 160.0f)); repaint(); }
     void refresh() { sync(); repaint(); }
 
 private:
+    // ---- mono mode: the four connections of one square, drawn in its left half
+    using Cross = wm::mixer::RoutingMatrix::Cross;
+    juce::Rectangle<int> quarter(juce::Rectangle<int> r, int row, int col) const { const int w = juce::jmax(6, (r.getWidth() / 2 - 2) / 2), h = r.getHeight() / 2 - 1; return {r.getX() + 1 + col * (w + 1), r.getY() + 1 + row * (h + 1), w, h - 1}; }
+    static Cross crossOf(int row, int col) { return row == 0 ? (col == 0 ? Cross::LL : Cross::LR) : (col == 0 ? Cross::RL : Cross::RR); }
+    void paintCross(juce::Graphics& g, juce::Rectangle<int> r, int c, int q, bool on, juce::Colour cc) const {
+        g.setColour(mock::tc(0xff1f2125)); g.fillRoundedRectangle(r.toFloat(), 3.0f);
+        const bool st = mx.state().channels[size_t(c)].stereoLinked;
+        for (int row = 0; row < (st ? 2 : 1); ++row) for (int col = 0; col < 2; ++col) {
+            const Cross k = st ? crossOf(row, col) : (col == 0 ? Cross::LL : Cross::RR); const auto z = st ? quarter(r, row, col) : quarter(r, 0, col).withHeight(r.getHeight() - 3);
+            g.setColour(on && rt.cross(c, q, k) ? cc : mock::tc(0xff3a3d45)); g.fillRoundedRectangle(z.toFloat(), 1.5f);
+        }
+    }
+    bool toggleCross(juce::Point<float> p) {
+        int c, b; if (!cellAt(p, c, b) || c != ci || b != bi) return false;
+        const bool st = mx.state().channels[size_t(c)].stereoLinked;
+        for (int row = 0; row < 2; ++row) for (int col = 0; col < 2; ++col) {
+            auto z = quarter(cellRect(c, b), row, col).expanded(1); if (!z.toFloat().contains(p)) continue;
+            const Cross k = st ? crossOf(row, col) : (col == 0 ? Cross::LL : Cross::RR);
+            if (!rt.routed(c, b)) { rt.set(c, b, 0.0f); for (auto x : {Cross::LL, Cross::RR, Cross::LR, Cross::RL}) rt.setCross(c, b, x, x == k); return true; }   // a first connection: only this one
+            rt.setCross(c, b, k, !rt.cross(c, b, k));
+            bool any = false; for (auto x : {Cross::LL, Cross::RR, Cross::LR, Cross::RL}) any = any || (rt.cross(c, b, x) && (st || x <= Cross::RR));
+            if (!any) { rt.set(c, b, wm::mixer::kNoRoute); rt.setFlags(c, b, 0); }   // the last connection is gone: no route
+            return true;
+        }
+        return false;
+    }
+    juce::Rectangle<int> cellRect(int c, int b) const { auto q = p2(); const int nb = int(mx.state().buses.size()), pitch = juce::jmin(104, (q.getWidth() - 135 - 20) / juce::jmax(1, nb)); return {q.getX() + 135 + b * pitch, matrixView().getY() + c * 27 - scrollY, pitch - 4, 24}; }
     int src(int b) const { return wm::mixer::mixSource(mx.state(), b); }
     void before() { if (onBeforeEdit) onBeforeEdit(); }
     // Editing the column of a monitor that plays the Main mix gives it a mix of its own, starting as a copy.
@@ -178,7 +207,7 @@ private:
         for (int b = 0; b < nb; ++b) { float y = float(vp.getY()) + rh * (float(b) + 0.5f); g.setColour(mock::ink); g.drawText(juce::CharPointer_UTF8(st.buses[size_t(b)].name.c_str()), int(xr) + 8, int(y - 7), 135, 14, juce::Justification::centredLeft, true); }
         for (int c = 0; c < nc; ++c) for (int b = 0; b < nb; ++b) if (rt.routed(c, src(b)) && !rt.muted(c, src(b))) {
             float y1 = float(vp.getY()) + rh * (float(c) + 0.5f), y2 = float(vp.getY()) + rh * (float(b) + 0.5f); juce::Path p; p.startNewSubPath(xl, y1); p.cubicTo(xl + 120, y1, xr - 120, y2, xr, y2);
-            g.setColour(st.buses[size_t(b)].controlRoom ? juce::Colour(0xffff9000) : juce::Colour(0xff01fcdc)); g.strokePath(p, juce::PathStrokeType(1.5f));
+            g.setColour(st.buses[size_t(b)].controlRoom ? mock::tc(0xffff9000) : mock::tc(0xff01fcdc)); g.strokePath(p, juce::PathStrokeType(1.5f));
         }
     }
     void prefs() { sync(); if (onPrefs) onPrefs(); }
@@ -186,9 +215,9 @@ private:
         MockButton* ck[3] = {&ckDig, &ckGpu, &ckAuto};
         for (int i = 0; i < 3; ++i) ck[i]->setToggleState(i == 2 && kPipeWire, juce::dontSendNotification);
         drAd.setToggleState(kPipeWire, juce::dontSendNotification); drOff.setToggleState(!kPipeWire, juce::dontSendNotification);
-        vMatrix.setToggleState(!cables, juce::dontSendNotification); vCables.setToggleState(cables, juce::dontSendNotification); repaint();
+        vMatrix.setToggleState(!cables, juce::dontSendNotification); vCables.setToggleState(cables, juce::dontSendNotification); vMono.setToggleState(mono, juce::dontSendNotification); vMono.setVisible(!cables); repaint();
     }
-    wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; std::vector<Dev> devs; bool cables = false, moved = false; int scrollY = 0, ci = -1, bi = 0, hoverC = -1, hoverB = -1; float startDb = 0;
-    MockButton ckDig, ckGpu, ckAuto, drAd, drOff, vMatrix, vCables;
+    wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; std::vector<Dev> devs; bool cables = false, mono = false, moved = false; int scrollY = 0, ci = -1, bi = 0, hoverC = -1, hoverB = -1; float startDb = 0;
+    MockButton ckDig, ckGpu, ckAuto, drAd, drOff, vMatrix, vCables, vMono;
 };
 }  // namespace wmui

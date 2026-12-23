@@ -20,9 +20,8 @@ using Bytes = std::vector<uint8_t>;
 // Session learns and uses for every later frame (do not hardcode it, it may differ per unit).
 using Id = std::array<uint8_t, 5>;
 inline constexpr Id kBroadcastId{0, 0, 0, 0, 0};
-// "0B 01 02 03 04" style text for the UI. This is the unit id from the probe answer, NOT the serial number printed on the unit:
-// RemoteFish shows a serial (SN nnn-nnn-nnn) but no captured frame carries it in any encoding tried (7-bit, nibbles, ASCII, BCD,
-// plain arithmetic on the id). Where RemoteFish gets it is UNKNOWN: a capture of RemoteFish starting up is needed.
+// "0B 01 02 03 04" style text for the UI. The first byte is the kind of unit (0A = A32, 0B = Pulse 16, 10 = Pulse 16 MX, 11 = A32 Pro,
+// 12 = Pulse 8 AE, 13 = Pulse 16 AE), the other four identify the unit itself: do not publish them.
 inline std::string idText(const Id& id) {
     static const char* h = "0123456789ABCDEF"; std::string t;
     for (size_t i = 0; i < id.size(); ++i) { if (i) t += ' '; t += h[id[i] >> 4]; t += h[id[i] & 15]; }
@@ -68,19 +67,36 @@ struct Frames {
     // Master sync frequency, CONFIRMED by dropdown order: 00 32k, 01 44.1k, 02 48k, 03 64k, 04 88.2k, 05 96k, 06 128k, 07 176.4k, 08 192k.
     // The GUI shows 48 kHz even when the unit runs another rate, and re-picking the shown value sends nothing,
     // so always send this explicitly. WARNING: on the ADAT-only DX, RemoteFish sent this same 01 02 command for its MIDI routing,
-    // MADI 96k frame, MADI short frame and BNC termination controls. Do NOT map those to 01 02; their real commands are unknown.
+    // MADI 96k frame, MADI short frame and BNC termination controls. Do NOT map those to 01 02; see option().
     Bytes sampleRate(int r) const { return frame({0x01, 0x02, uint8_t(r)}); }                            // Rate
 
-    Bytes displayBrightness(int v) const { return frame({0x01, 0x0E, uint8_t(std::clamp(v, 0, 15))}); } // 0 darkest, 15 brightest. CONFIRMED
+    Bytes displayBrightness(int v) const { return frame({0x01, 0x0E, uint8_t(std::clamp(v, 0, 15))}); } // 0 = BRIGHTEST, 15 = DARKEST (checked against the unit's own settings block)
     Bytes keyClick(bool on) const { return frame({0x01, 0x0D, uint8_t(on ? 1 : 0)}); }                  // PROBABLE
-    // Language 00 = English PROBABLE (do not expose others). Delay compensation 01 10 00/01 PROBABLE.
-    // Not implemented (command unknown): MIDI routing, MADI 96k frame, MADI short frame, BNC termination.
+    // The unit's options, by number. The settings block lists them in the same order, one byte each, so reading them is CONFIRMED (a real
+    // block matches what the unit's screen showed for all of them). Writing: the numbers 0 to 5, 0D, 0E and 10 were seen on the wire; 07 to 0A
+    // follow the same rule but nobody has seen them sent, so Session reads the block back after every write.
+    Bytes option(int id, int v) const { return frame({0x01, uint8_t(id & 0x7F), uint8_t(v & 0x7F)}); }
 
     // Presets, slots 1..6. CONFIRMED. Save N = 02 07 (N-1), ack 34 (overwrites the slot).
     // Load N = 02 06 (N-1) 07, ack 35, then the unit sends its state blocks. Headphone volume is not part of a preset.
     Bytes savePreset(int n) const { return frame({0x02, 0x07, uint8_t(std::clamp(n, 1, 6) - 1)}); }
     Bytes loadPreset(int n) const { return frame({0x02, 0x06, uint8_t(std::clamp(n, 1, 6) - 1), 0x07}); }
+    // The last byte says what is loaded; RemoteFish always sends 7 = everything. The unit's own menu offers gains, levels and routing one by one, which
+    // fits one bit each in that order: ASSUMED, so Session checks what came back (loadPresetPart).
+    Bytes loadPresetPart(int n, int mask) const { return frame({0x02, 0x06, uint8_t(std::clamp(n, 1, 6) - 1), uint8_t(mask & 7)}); }
 };
+
+// Options of the settings block (byte number = option number).
+enum Opt : int { kOptLanguage = 0x00, kOptMidiRouting = 0x07, kOptBnc = 0x08, kOptMadi96 = 0x09, kOptMadiShort = 0x0A, kOptKeyClick = 0x0D, kOptBrightness = 0x0E, kOptDelayComp = 0x10 };
+constexpr int kOptCount = 0x11;
+struct OptInfo { int id; const char* name; std::vector<const char*> values; bool seenOnWire; };
+inline const std::vector<OptInfo>& optionList() {
+    static const std::vector<OptInfo> l{{kOptMidiRouting, "MIDI routing", {"Both", "MADI", "MIDI"}, false}, {kOptBnc, "BNC termination", {"Off", "On"}, false},
+        {kOptMadi96, "MADI 96k frame", {"Off", "On"}, false}, {kOptMadiShort, "MADI short frame", {"Off", "On"}, false},
+        {kOptDelayComp, "Delay compensation", {"Single", "1 of 2", "2 of 2", "1 of 3", "2 of 3", "3 of 3", "1 of 4", "2 of 4", "3 of 4", "4 of 4"}, true},
+        {kOptLanguage, "Language", {"English", "Deutsch"}, true}};
+    return l;
+}
 
 enum class HpSource : uint8_t { AnalogIn, AnalogOut, AdatIn, AdatOut, MadiIn, MadiOut, DanteIn, DanteOut };
 enum class Clock : uint8_t { Master = 0, Adat = 1, Bnc = 2 };
@@ -124,12 +140,20 @@ struct Pulse16State {
     Clock clock = Clock::Master;   // valid only when clockKnown: set from echoes, the connect blocks holding it are not decoded yet
     Rate rate = Rate::k48;         // valid only when rateKnown
     bool clockKnown = false, rateKnown = false;
-    // Meter poll reply (02 04): 32 raw bytes. EXPERIMENTAL: only near-silent captures exist (values 0 to 3), so the scale is
-    // unvalidated; 0 or 1 = no signal, 2 or more = signal. Assumed order: 16 inputs then 16 outputs (UNVERIFIED).
+    // From the 51 byte block (03 00), sent on connect and after every clock change. CONFIRMED with the sample rate capture (nine rates in a row).
+    // Rates: 0 = no signal, else the sampleRate() number + 1 (1 = 32k, 2 = 44.1k, 3 = 48k ...).
+    bool statusKnown = false, locked = false; int fwMain = 0, fwSub = 0;
+    int measured[9]{};             // BNC, MADI 1, MADI 2, ADAT 1 to 4, Dante, the unit's own clock
+    int running = 0;               // the rate the unit runs at, 0 while it settles
+    int opt[kOptCount];            // options as the unit reported them, -1 = not read yet
+    Pulse16State() { for (int& o : opt) o = -1; }
+    // Meter poll reply (02 04): 32 raw bytes, inputs 1 to 16 then outputs 1 to 16, 0 to 38 steps. The maker's scale runs from -60 to 0 dBFS
+    // over those steps; how many dB each step is worth is not known (only near-silent captures exist, values 0 to 3).
     uint8_t meters[32]{};
     bool metersKnown = false;
 };
 inline bool signalPresent(uint8_t raw) { return raw >= 2; }
+inline float meterFraction(uint8_t raw) { return std::min(1.0f, float(raw) / 38.0f); }   // height of a bar on the maker's -60 to 0 scale
 inline bool parseMeters(const Bytes& m, Pulse16State& s) {
     // F0 00 11 22 <id5> 04 00 <32 meter bytes> 01 01 F7 (46 bytes). The two trailing 01 are constant in every capture.
     if (m.size() != 46 || m[9] != 0x04 || m[10] != 0x00) return false;
@@ -149,7 +173,16 @@ inline bool parseSettings(const Bytes& m, Pulse16State& s) {
     s.clock = Clock(b[1]); s.clockKnown = true;
     s.rate = Rate(b[2]); s.rateKnown = true;
     s.hpVolumeVv = b[3]; s.hpSource = b[4]; s.hpChannelCode = b[5]; s.activePreset = b[34];
+    for (int i = 0; i < kOptCount; ++i) s.opt[i] = b[i];
     s.settingsKnown = true;
+    return true;
+}
+inline bool parseStatus(const Bytes& m, Pulse16State& s) {
+    if (m.size() != 51 || m[9] != 0x03 || m[10] != 0x00) return false;
+    const uint8_t* b = m.data() + 11;
+    s.fwMain = b[1]; s.fwSub = b[2] / 2;
+    for (int i = 0; i < 9; ++i) s.measured[i] = b[0x0D + i] <= 9 ? b[0x0D + i] : 0;
+    s.running = b[0x16] <= 9 ? b[0x16] : 0; s.locked = b[0x21] == 0; s.statusKnown = true;
     return true;
 }
 inline bool parseRouting(const Bytes& m, Pulse16State& s) {

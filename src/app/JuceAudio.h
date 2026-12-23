@@ -21,9 +21,15 @@ public:
                                           int n, const juce::AudioIODeviceCallbackContext&) override {
         // Engine wants one input per channel and two outputs per bus; pad missing ones with silence.
         if (n > maxN) { for (int o = 0; o < nOut; ++o) if (out[o]) std::fill(out[o], out[o] + n, 0.0f); return; }
+        if (hardwareMixes.load(std::memory_order_relaxed)) {   // TotalMix mixes: WhiskerMix's own mix stays out of it, a program's sound goes straight to the playback channel of its strip
+            const uint64_t apps = passThrough.load(std::memory_order_relaxed);
+            for (int o = 0; o < nOut; ++o) if (out[o]) { std::fill(out[o], out[o] + n, 0.0f); if (o < 64 && ((apps >> o) & 1)) feed.read(size_t(o), out[o], n); }
+            return;
+        }
         eng.processMapped(in, nIn, feed, outs.data(), n);
         for (int o = 0; o < nOut; ++o) if (out[o]) for (int i = 0; i < n; ++i) out[o][i] = o < wantOut ? tmp[size_t(o)][size_t(i)] : 0.0f;
     }
+    std::atomic<bool> hardwareMixes{false}; std::atomic<uint64_t> passThrough{0};   // see audioDeviceIOCallbackWithContext
     int wantIn = int(wm::engine::kMaxChannels), wantOut = int(wm::engine::kMaxBuses) * 2, maxN = 0;
 private:
     wm::engine::AudioEngine& eng; wm::engine::VirtualFeed& feed;

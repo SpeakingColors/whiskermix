@@ -1,12 +1,14 @@
 // Shared pieces of the ported mockup: design-size constants, palette, and the flat mockup button.
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Theme.h"
 
 namespace wmui {
 namespace mock {
 constexpr int kW = 1082, kH = 931, kCheek = 34, kPadX = 20, kContentY = 106;
-const juce::Colour outer(0xff0b0b0c), body(0xff2a2c31), dark(0xff1f2125), line(0xff4a4e57), btn(0xff3d4048), ink(0xffeceae4),
-    mute(0xffb9b6ae), aqua(0xff01fcdc), orange(0xffff9000), ink2(0xff1e1f23);
+inline juce::Colour outer = named(outer, 0xff0b0b0c), body = named(body, 0xff2a2c31), dark = named(dark, 0xff1f2125), line = named(line, 0xff4a4e57), 
+    btn = named(btn, 0xff3d4048), ink = named(ink, 0xffeceae4), mute = named(mute, 0xffb9b6ae), aqua = named(aqua, 0xff01fcdc), 
+    orange = named(orange, 0xffff9000), ink2 = named(ink2, 0xff1e1f23);
 }
 
 inline float textWidth(const juce::Font& f, const juce::String& t) { juce::GlyphArrangement ga; ga.addLineOfText(f, t, 0.0f, 0.0f); return ga.getBoundingBox(0, -1, true).getWidth(); }

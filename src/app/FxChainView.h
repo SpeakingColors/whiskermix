@@ -26,17 +26,17 @@ public:
     void setChannel(int c) { ch = c; rebuildKnobs(); refresh(); }
     // Mockup layout (214 x 366): title, type select + On/Off, display, IN/OUT meters, 2x2 knobs, chain buttons, note.
     void paint(juce::Graphics& g) override {
-        g.setColour(juce::Colour(0xff262930)); g.fillRoundedRectangle(getLocalBounds().toFloat(), 6);
-        g.setColour(juce::Colour(0xff4a4e57)); g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 6, 1.0f);
-        g.setColour(juce::Colour(0xffc0a9fe)); g.setFont(juce::Font(10.0f, juce::Font::bold));
+        g.setColour(mock::tc(0xff262930)); g.fillRoundedRectangle(getLocalBounds().toFloat(), 6);
+        g.setColour(mock::tc(0xff4a4e57)); g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(0.5f), 6, 1.0f);
+        g.setColour(mock::tc(0xffc0a9fe)); g.setFont(juce::Font(10.0f, juce::Font::bold));
         if (ch >= 0 && ch < int(mx.state().channels.size())) g.drawText(juce::String(juce::CharPointer_UTF8("FX \xC2\xB7 ")) + juce::String(juce::CharPointer_UTF8(mx.state().channels[size_t(ch)].name.c_str())).toUpperCase(), 10, 8, getWidth() - 40, 14, juce::Justification::centredLeft);
         // display: the live output level of this FX over time (flat and dim when it is off)
-        auto d = juce::Rectangle<float>(10, 56, 128, 96); g.setColour(juce::Colour(0xff14161a)); g.fillRoundedRectangle(d, 4);
-        bool on = isOn(kind); g.setColour(juce::Colour(0xff2c3036)); for (int i = 1; i < 4; ++i) g.drawHorizontalLine(int(d.getY() + d.getHeight() * float(i) / 4), d.getX() + 2, d.getRight() - 2);
+        auto d = juce::Rectangle<float>(10, 56, 128, 96); g.setColour(mock::tc(0xff14161a)); g.fillRoundedRectangle(d, 4);
+        bool on = isOn(kind); g.setColour(mock::tc(0xff2c3036)); for (int i = 1; i < 4; ++i) g.drawHorizontalLine(int(d.getY() + d.getHeight() * float(i) / 4), d.getX() + 2, d.getRight() - 2);
         juce::Path p; for (size_t i = 0; i < hist.size(); ++i) { float x = d.getX() + 2 + float(i) * (d.getWidth() - 4) / float(kHist - 1), y = d.getBottom() - 4 - (d.getHeight() - 8) * juce::jlimit(0.0f, 1.0f, (hist[i] + 60.0f) / 60.0f); if (i == 0) p.startNewSubPath(x, y); else p.lineTo(x, y); }
-        g.setColour((on ? juce::Colour(0xff01fcdc) : juce::Colour(0xff4a4e57))); g.strokePath(p, juce::PathStrokeType(1.5f));
-        if (!on) { g.setColour(juce::Colour(0xff6a6f7a)); g.setFont(10.0f); g.drawText("off", d, juce::Justification::centred); }
-        g.setColour(juce::Colour(0xffb9b6ae)); g.setFont(8.0f);
+        g.setColour((on ? mock::tc(0xff01fcdc) : mock::tc(0xff4a4e57))); g.strokePath(p, juce::PathStrokeType(1.5f));
+        if (!on) { g.setColour(mock::tc(0xff6a6f7a)); g.setFont(10.0f); g.drawText("off", d, juce::Justification::centred); }
+        g.setColour(mock::tc(0xffb9b6ae)); g.setFont(8.0f);
         g.drawText(inTxt, meterIn.getX() - 6, meterIn.getBottom() + 2, 34, 10, juce::Justification::centred); g.drawText(outTxt, meterOut.getX() - 6, meterOut.getBottom() + 2, 34, 10, juce::Justification::centred);
         g.drawText("IN", meterIn.getX(), meterIn.getY() - 11, 22, 10, juce::Justification::centred); g.drawText("OUT", meterOut.getX(), meterOut.getY() - 11, 22, 10, juce::Justification::centred);
         g.setFont(9.0f); g.drawText(kind == wm::engine::kMidSide ? "M/S works on a stereo strip" : on ? "On: the FX runs" : "Off: bypassed, the sound passes untouched", 10, 350, getWidth() - 20, 12, juce::Justification::centredLeft);

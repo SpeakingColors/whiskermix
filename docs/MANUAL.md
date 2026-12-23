@@ -14,6 +14,7 @@ See INSTALL.txt in your system's folder. Linux needs PipeWire and libusb; the in
 
 ## Pages
 ### Mixer
+**POST** (View options, Level meters) shows the input and playback meters after the channel's own effects.
 - Four rows like TotalMix: hardware inputs, software playback, hardware outputs, control room (the monitor outputs, phones and cue).
 - Fader: drag, mouse wheel, double-click resets to 0 dB. The dB value is under every fader.
 - M mutes (red), S solos (yellow). Pan knob above the fader.
@@ -46,6 +47,8 @@ See INSTALL.txt in your system's folder. Linux needs PipeWire and libusb; the in
 ### Routing
 Inputs and playbacks on the rows, outputs on the columns. Tap a square to route, drag up or down for the level. Right-click a square to mute that route or invert its phase (M and the phase sign show it). Right-click a name for its whole row (copy, paste, clear) or column (copy to, clear, every playback at 0 dB). A pale square means that monitor plays the Main mix; editing it gives the monitor its own mix. The Cables view shows the active routes.
 
+**Mono** splits every square into four: the top row is the left side of the channel, the bottom row the right side; the left column is the left side of the output, the right column the right side. Tap a quarter to switch that one connection.
+
 ### MIDI hub
 Every MIDI device in one place: name, colour, icon, channel, in and out port, clock, filters (PC, CC, transport, SysEx). Snapshots recall a whole MIDI setup. **Clock:** set the clock master to Send; its clock, start and stop go to every device set to Receive. The live log shows the last 10 minutes; filters narrow it. The debug report is anonymised and nothing is sent anywhere by itself.
 
@@ -58,7 +61,10 @@ Controls a Ferrofish Pulse 16 over DIN MIDI (SysEx) through any class compliant 
 5. Routing: rows are output blocks, columns are input blocks, one source per row.
 6. Presets 1 to 6 live in the unit. Save overwrites the slot and asks twice. Headphone volume is not part of a preset.
 7. Backup writes the whole setup as text; Restore sends a saved backup back to the unit.
-Brightness and key click are not reported by the unit, so the page only shows what you set. Signal lights are experimental.
+8. The line under the header shows what the unit measures: firmware, lock, the rate it runs at and the rate on BNC and each ADAT input. "no signal" on an ADAT input means nothing arrives there.
+9. Load offers the whole preset or only the gains, the levels or the routing. If the unit changes more than you asked for, WhiskerMix puts the rest back and says so.
+10. Unit settings (MIDI routing, BNC termination, MADI frames, delay compensation, language, key click, brightness) show what the unit reports. After a change WhiskerMix asks the unit again and tells you whether it took.
+11. Level meters beside the faders are the unit's own, -60 to 0 dBFS; the steps in between are a guide.
 
 ### FX
 Per channel, click the FX button on the strip: the FX panel opens beside the channel. Fourteen FX: EQ (low cut, low, mid, high), Dynamics (compressor with gain reduction meter), Reverb, Echo, Chorus, Phaser, Flanger, M/S (on a linked pair), MB Comp (3 bands), Limiter, Purr Trio (Drive, Transistor, Fuzz) Opto (LA-2A style), Expander (a gate at high ratio and range) and Auto level (a slow gain rider). Each has its own On/Off, four knobs and IN/OUT meters; lit buttons in the chain row are on. Off means bypassed: the FX is not run, the sound passes untouched and its meters go idle. Channel settings (wrench) start closed. FX bus: reverb, delay and pitch shift with sends from every strip. All of it runs on the computer; the Digiface has no DSP.
@@ -66,7 +72,7 @@ Per channel, click the FX button on the strip: the FX panel opens beside the cha
 The FX page shows the EQ (four bands and low cut, with presets) and the compressor of the selected channel, or the **room EQ** of any output: pick it in the list. Every monitor has its own room EQ, so it follows the A / B / C switch. The top line shows the delay the channel's FX add (only the limiter's lookahead does) and how much of the processor the mixer uses. Reverb, Echo and Chorus sit on the output marked FX return, where every FX SEND knob goes.
 
 ### Settings
-Channel layout (names, icons, colours, stereo, hide), mixer preferences, devices, remote control (Mackie, OSC), UI size reset to 100%, tooltips on or off, autosave. MIDI filters are on by default.
+Channel layout (names, icons, colours, stereo, hide), mixer preferences, theme (Dark, Darker, Light, High contrast), devices, remote control (Mackie, OSC), UI size reset to 100%, tooltips on or off, autosave. MIDI filters are on by default.
 
 ## Window
 Fixed size, resizable from any corner or edge keeping the aspect ratio. Click a wood cheek or the size button to go back to 100%.
@@ -166,6 +172,25 @@ On by default for the MIDI remotes (Settings, Remote control). The unit must be 
 
 Lights, motor faders, pan rings, meters and the display follow the mixer when an output port is chosen. Built from the documentation; not tried with a real unit yet.
 
+## Phone remote
+Settings, Remote control, Phone remote. Open the address shown there on any phone or tablet in your network and type the six digit code. You get the monitors (volume, A / B / C, dim, mono, talkback, recall), every mix with its faders, mute, solo and meters, and the snapshots. Nothing to install; off by default. The connection is not encrypted, so use it on your own network only. If the page does not open, the computer's firewall blocks the port (8087).
+
+## Windows and macOS: control the Digiface through TotalMix
+RME's driver holds the hardware there, so WhiskerMix works it through TotalMix FX 2.1 or later. Your TotalMix mix is read first and taken over: nothing changes when you switch it on. The mix WhiskerMix had is kept as the snapshot "Before TotalMix".
+1. TotalMix: Options, Settings, OSC. Pick a free Remote Controller and tick In Use.
+2. Address 127.0.0.1, port incoming 7002, port outgoing 9002, Mode: Global OSC.
+3. Details: tick Send changes, Send status and Send Level Messages.
+4. Options menu: tick Enable OSC Control.
+5. WhiskerMix: Settings, TotalMix link, Control the hardware through TotalMix. The state line should say "linked".
+
+Faders, volumes, mutes, solo, pan, phase, dim, mono, talkback, Speaker B, Loopback and the meters then go both ways. While linked, TotalMix does the mixing: WhiskerMix's own effects, room EQ and reference track are not heard. Tested here against a simulated TotalMix, not yet a real one.
+
+## One program per strip (Windows 10 2004 and later)
+Right-click a playback strip, Sound of a program, and pick a program that is playing. Its sound feeds that strip. The program also keeps playing to its own output, so give it an output nobody hears (Windows settings, Volume mixer). On Linux, PipeWire does this without a trick (see Streaming, calls and Bluetooth).
+
+## Reference track
+**REF** in the control room plays a finished song on the monitors instead of the mix, at the same loudness. The first click asks for a file (WAV, AIFF, FLAC, OGG, MP3); then each click switches between mix and song. Right-click: loudness match, trim, jump, remove. The match uses the I (integrated) loudness of your mix: click the loudness panel to measure anew, and play a loud part first.
+
 ## OSC remote control
 Turn it on in the gear menu (Enable OSC control) or Settings, Remote control; Settings also has the UDP port (7001 by default, as in TotalMix). WhiskerMix follows RME's OSC table for TotalMix FX (OscTableTotalMix_121020, from RME's download archive) and sends page 1 back (OSC feedback, on by default): the bank's fader positions with their dB text, names, pan, mute and solo, the submix name, the monitor volume and the monitor buttons. Feedback goes to the device that last sent OSC, on "OSC port out" (9001 by default, as in TotalMix); set that as the remote's incoming port. Meter levels are not sent (RME's table does not describe their scale), nor pages 2 and 3. The dB text follows what TotalMix was seen sending ("-12.1 dB", "-oo" for off); above 0 dB WhiskerMix writes "+3.0 dB", which was not seen from TotalMix. While OSC is on, any device on your network that reaches the port can control the mixer.
 
@@ -184,5 +209,7 @@ Turn it on in the gear menu (Enable OSC control) or Settings, Remote control; Se
 | /setSubmix n, /setBankStart n | Current submix, first strip of the bank (single-channel numbering from 0) |
 
 - The fader curve is not in RME's table. WhiskerMix uses TotalMix's curve as measured by the totalmix-volume-control project (MIT): 1 = +6 dB, 0.634 = -6 dB (linear in dB between), a curve below that down to -65 dB near 0; 0.817 = 0 dB. Its tests pair these values with the dB text TotalMix sends back (0.1996 = -38.2 dB). A value of 0 is off.
-- Not handled: select, names, levels, gain, phantom, loopback, stereo, width, sends, reverb and echo parameters.
+- **Meter levels** (Settings, OSC meter levels): /1/level1Left to /1/level8Right, 0 = -60 dBFS to 1 = 0 dBFS, evenly in dB, and the same with "Val" as text ("-6.5 dBFS"). RME does not describe its own 0 to 1 scale, so use the text where you can.
+- **Global OSC** (the addressing of TotalMix FX 2.1, used by newer Stream Deck and Companion modules) works on the same ports: /mix/in/0/0/faderlin, /output/0/volume, /input/2/mute, /controlroom/dim, /level/in/0 in dBFS. WhiskerMix answers in the form the remote uses.
+- Not handled: select, names, gain, phantom, loopback, stereo, width, sends, reverb and echo parameters.
 - Checked here with test packets sent to the running app (and the feedback read back); not yet with TouchOSC.

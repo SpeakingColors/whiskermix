@@ -1,5 +1,4 @@
-// WhiskerMix app skeleton (JUCE). NOT built yet: needs JUCE and PipeWire. Wires the tested core together.
-// UI layer will load the mockup visuals later; this file only proves the plumbing.
+// WhiskerMix app (JUCE): wires the mixer, the audio path, the hardware links and the window together.
 #include "BinaryData.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <thread>
@@ -15,6 +14,7 @@
 #include "MockFrame.h"
 #include "DigifaceLink.h"
 #include "WasapiLoopback.h"
+#include "AppCapture.h"
 
 class MainWindow : public juce::DocumentWindow {
 public:
@@ -43,7 +43,6 @@ public:
     const juce::String getApplicationName() override { return "WhiskerMix"; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     void initialise(const juce::String&) override {
-        juce::LookAndFeel::setDefaultLookAndFeel(&look);
         // Starts from the studio layout (hardware inputs, software playback, hardware outputs, control room).
         auto built = wm::mixer::buildFromLayout(wm::mixer::defaultLayout());   // I/O names; your own names come from the autosave or a workspace
         mixer = std::make_unique<wm::mixer::Mixer>(built.mixer);
@@ -59,10 +58,18 @@ public:
 #else
         if (pw.start(*engine, ins, buses)) audio = std::thread([this] { pw.run(); });
 #endif
-        auto* view = new wmui::AppView(*mixer, *routing, *engine);
         // Digiface hardware mixer: bus 0 = Main (control room), bus 1 = Speaker B (iLoud Micro).
         digiface = std::make_unique<wmui::DigifaceLink>(*mixer, 0, (mixer->state().buses.size() >= 2 && mixer->state().buses[1].controlRoom) ? 1 : -1);
         digiface->setRouting(routing.get());   // hardware Main mix = channel fader + send to Main
+        openWindow();
+    }
+    // Builds the window. Called at the start and again when the theme changes: the engine, the audio and the hardware link keep running.
+    void openWindow() {
+        window.reset();   // the old one first: it holds MIDI ports and sockets the new one needs
+        { const auto f = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("WhiskerMix").getChildFile("settings.json"); if (f.existsAsFile()) wm::mixer::settings().fromJson(f.loadFileAsString().toStdString()); }
+        themeNow = juce::jlimit(0, 3, int(wm::mixer::settings().getOpt("theme", 0) + 0.5f)); wmui::mock::setTheme(wmui::Theme(themeNow));
+        look = std::make_unique<wmui::SodaLook>(); juce::LookAndFeel::setDefaultLookAndFeel(look.get());
+        auto* view = new wmui::AppView(*mixer, *routing, *engine);
 #ifdef WM_JUCE_AUDIO
         // Windows/macOS test build: no USB control, but say what is really there (is an RME audio device listed?)
         view->digifaceStatus = [this] {
@@ -77,19 +84,28 @@ public:
 #endif
 #ifdef WM_JUCE_AUDIO
         // Audio interface choice (Settings > Devices): every device of every driver type, e.g. "Windows Audio: Digiface USB". Index 0 = system default, no input.
+        devs.clear();
         for (auto* t : adm.getAvailableDeviceTypes()) { t->scanForDevices(); auto outs = t->getDeviceNames(false), ins = t->getDeviceNames(true);
             juce::StringArray all; all.addArray(outs); for (auto& n : ins) all.addIfNotAlreadyThere(n);
             for (auto& n : all) devs.push_back({t->getTypeName(), n}); }
         view->deviceList = [this] { juce::StringArray l; l.add("System default"); for (auto& d : devs) l.add(d.first + ": " + d.second); return l; };
 #ifdef _WIN32
-        loop = std::make_unique<WasapiLoopback>(feed);
+        if (!loop) loop = std::make_unique<WasapiLoopback>(feed);
         view->loopList = [this] { juce::StringArray l; l.add("Windows default output"); for (auto& n : WasapiLoopback::deviceNames()) l.add(juce::String::fromUTF8(n.c_str())); return l; };
+#endif
+        view->onHardwareMixes = [this](bool on) { jaudio->hardwareMixes = on; };
+#ifdef _WIN32
+        if (!apps) apps = std::make_unique<AppCapture>(feed); view->appPrograms([this] { return apps->programs(); });
+        appTimer.onTick = [this] {   // the programs chosen in the strip menus (settings "app<channel>")
+            std::map<int, std::string> w; for (const auto& kv : wm::mixer::settings().str) if (kv.first.compare(0, 3, "app") == 0) { const int ch = std::atoi(kv.first.c_str() + 3); if (ch >= 0 && ch < 63) w[ch] = kv.second; }
+            if (loop) loop->setMuted(w.count(0) || w.count(1)); apps->setWanted(w); jaudio->passThrough = apps->feeding(); if (auto* d = adm.getCurrentAudioDevice()) apps->setTargetRate(d->getCurrentSampleRate()); };
+        appTimer.startTimer(500);
 #endif
         view->loopStatus = [this]() -> juce::String {
 #ifdef _WIN32
             return loop ? juce::String(loop->status()) : juce::String("loopback off");
 #else
-            return "Windows only (macOS: virtual device planned)";
+            return "Windows only (macOS: TotalMix link)";
 #endif
         };
         view->audioStatus = [this] {
@@ -139,6 +155,8 @@ public:
         if (view->applyAudio) view->applyAudio();
 #endif
         window = std::make_unique<MainWindow>(view);
+        view->onTheme = [this](int t) { if (t != themeNow) juce::MessageManager::callAsync([this] { openWindow(); if (page) page(5); }); };
+        page = view->openPage;
         view->onAlwaysOnTop = [this](bool v) { if (window) window->setAlwaysOnTop(v); };
         if (wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) window->setAlwaysOnTop(true);
         if (wm::mixer::settings().getOpt("noSaver", 0) > 0.5f) juce::Desktop::getInstance().setScreenSaverEnabled(false);
@@ -146,18 +164,26 @@ public:
     void shutdown() override {
 #ifdef WM_JUCE_AUDIO
         adm.removeAudioCallback(jaudio.get());
+#ifdef _WIN32
+        appTimer.stopTimer();
+#endif
 #else
         pw.quit(); if (audio.joinable()) audio.join();
 #endif
-        digiface.reset(); window.reset(); juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
+        digiface.reset(); window.reset();
+#ifdef _WIN32
+        apps.reset(); loop.reset();
+#endif
+        juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
 private:
-    wmui::SodaLook look;
+    std::unique_ptr<wmui::SodaLook> look; int themeNow = 0; std::function<void(int)> page;   // shows a page of the window that is open now
     std::unique_ptr<wm::mixer::Mixer> mixer;
     std::unique_ptr<wm::mixer::RoutingMatrix> routing;
     std::unique_ptr<wm::engine::AudioEngine> engine;
     wm::engine::VirtualFeed feed;
 #ifdef _WIN32
-    std::unique_ptr<WasapiLoopback> loop;
+    std::unique_ptr<WasapiLoopback> loop; std::unique_ptr<AppCapture> apps;
+    struct Ticker : juce::Timer { std::function<void()> onTick; void timerCallback() override { if (onTick) onTick(); } } appTimer;
 #endif
        // computer audio delivered by a virtual device or loopback (Windows/macOS test builds)
 #ifdef WM_JUCE_AUDIO

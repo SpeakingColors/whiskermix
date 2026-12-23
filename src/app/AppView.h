@@ -27,6 +27,9 @@
 #include "../mixer/RemoteMidi.h"
 #include "../mixer/Mackie.h"
 #include "DigifaceAlsa.h"
+#include "WebRemoteServer.h"
+#include "RefLoader.h"
+#include "../mixer/GlobalOsc.h"
 #include "../mixer/StateJson.h"
 
 namespace wmui {
@@ -70,7 +73,7 @@ public:
         settingsView.loopStatus = [this] { return loopStatus ? loopStatus() : juce::String(); };
         settingsView.loopList = [this] { return loopList ? loopList() : juce::StringArray{"Windows default output"}; };
         settingsView.deviceList = [this] { return deviceList ? deviceList() : juce::StringArray{"Digiface USB"}; };
-        settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); };
+        settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); if (onTheme) { autosave(); onTheme(int(wm::mixer::settings().getOpt("theme", 0) + 0.5f)); } };
         settingsView.clockStatus = [this] { return clockNote; };
         mixerView.onOpenFx = [this] { fxSub = 0; if (openPage) openPage(4); else tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
@@ -88,7 +91,7 @@ public:
         mixerView.onTestNoise = [this](bool on) { eng.setTestNoise(on); };
         mixerView.testNoiseOn = [this] { return eng.testNoiseOn(); };
         mixerView.onUndo = [this] { doUndo(); }; mixerView.onRedo = [this] { doRedo(); }; mixerView.onOpenRouting = [this] { if (openPage) openPage(1); else tabs.setCurrentTabIndex(2); }; mixerView.onOpenReverb = [this] { fxSub = 1; if (openPage) openPage(4); else tabs.setCurrentTabIndex(3); };
-        mixerView.deviceStatus = [this] { return digifaceStatus ? digifaceStatus() : std::string("Digiface USB"); };
+        mixerView.deviceStatus = [this] { return linkOn() ? "TotalMix: " + linkText().toStdString() : digifaceStatus ? digifaceStatus() : std::string("Digiface USB"); };
         addAndMakeVisible(tabs);
         auto btn = [this](juce::TextButton& b, const char* t, std::function<void()> f) { b.setButtonText(t); b.onClick = std::move(f); addAndMakeVisible(b); };
         btn(undoB, "Undo", [this] { if (undo.canUndo()) apply(undo.undo(current())); });
@@ -115,7 +118,13 @@ public:
         fxPage.eqOn.onClick = [this] { fxShown().eqOn = fxPage.eqOn.getToggleState(); if (auto* b = roomBus()) b->roomEqOn = b->room.eqOn; fxPage.repaint(); };
         fxPage.compOn.onClick = [this] { fx().compOn = fxPage.compOn.getToggleState(); fxPage.repaint(); };
         mixerView.onSelect = [this](int) { syncFx(); fxPage.repaint(); };
-        mixerView.hwMeter = [this](bool b, int i, float* p, float* r) { return hwMeter && hwMeter(b, i, p, r); };
+        mixerView.hwMeter = [this](bool b, int i, float* p, float* r) { return linkOn() ? linkMeter(b, i, p, r) : hwMeter && hwMeter(b, i, p, r); };
+        mixerView.tmLinked = [this] { return linkOn(); };
+        mixerView.onRef = [this](bool menu) { refClick(menu); };
+        settingsView.tmStatus = [this] { return linkText(); };
+        settingsView.webStatus = [this] {
+            if (!web.isOpen()) return juce::String(wm::mixer::settings().getOpt("webOn", 0) > 0.5f ? "the port is taken, pick another one" : "off");
+            return "http://" + juce::IPAddress::getLocalAddress().toString() + ":" + juce::String(webPort()) + "   code " + juce::String(webCode()); };
         last = sig();
         applyPrefs(); loadSnaps(); syncFx();
         juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AppView>(this)] { if (safe != nullptr) { safe->midi.rescan(); safe->loadAutosave(); } });
@@ -249,15 +258,18 @@ public:
     std::function<void(const std::string&)> onChannelAdded, onBusAdded;
     std::function<std::vector<MockRoutingView::Dev>()> audioDevices;   // Routing page device list (set by the app when the build can list devices)
     std::function<bool(bool, int, float*, float*)> hwMeter;   // the Digiface's own meters (set by the app)
+    void appPrograms(std::function<std::vector<std::string>()> f) { mixerView.appList = std::move(f); }   // Windows: programs whose sound can go to a strip
     std::function<juce::String()> audioStatus;      // what the audio device really opened
     std::function<void()> applyAudio;               // open the chosen audio interface / rate / buffer
     std::function<juce::StringArray()> deviceList;  // audio interfaces found
     std::function<juce::StringArray()> loopList;    // outputs that can be captured as computer audio
     std::function<juce::String()> loopStatus;
     std::function<std::string()> digifaceStatus;   // shown at the right of the toolbar
+    std::function<void(int)> onTheme;               // Settings, Theme: the app builds the window again
+    std::function<void(bool)> onHardwareMixes;      // true while TotalMix does the mixing (Windows, macOS): WhiskerMix's own mix is silent
     std::function<void()> onWorkspaceLoaded;        // the hardware mixer resends everything
     void paint(juce::Graphics& g) override {
-        if (chromeless) { g.fillAll(juce::Colour(0xff2a2c31)); return; }
+        if (chromeless) { g.fillAll(mock::tc(0xff2a2c31)); return; }
         g.fillAll(col::bg);
         // cat head logo + title
         auto lg = juce::Rectangle<float>(10, 4, 30, 28);
@@ -426,6 +438,13 @@ private:
             bool changed = false;
             for (const auto& m : oscIn.poll()) {
                 if (!want) break;
+                const auto g = wm::mixer::applyGlobalOsc(mx.state(), rt, m);   // "Global OSC" remotes (TotalMix FX 2.1 addressing): one address per fader
+                if (g.known) {
+                    changed = changed || g.changed; if (!oscGlobal || g.wantsAll) { oscGlobal = true; oscGlobalSent.clear(); }
+                    if (g.snapshot >= 0 && g.snapshot < 5) quickSlot(g.snapshot, false);
+                    continue;
+                }
+                if (oscGlobal) { oscGlobal = false; oscFbCache.clear(); }   // the remote speaks the classic table after all
                 const auto r = wm::mixer::handleRemoteOsc(mx.state(), rt, oscCtx, mixerView.submixBus(), m, &mixerView.masterMemory());
                 changed = changed || r.changed;
                 if (r.submixBus >= 0) mixerView.remoteSelectSubmix(r.submixBus);
@@ -438,11 +457,22 @@ private:
                 const juce::String ip = oscIn.remoteIp(); const int sub = mixerView.submixBus();
                 if (ip != oscFbIp || oscCtx.row != oscFbRow || oscCtx.bankStart != oscFbBank || sub != oscFbSub || ticks % 150 == 0) { oscFbCache.clear(); oscFbIp = ip; oscFbRow = oscCtx.row; oscFbBank = oscCtx.bankStart; oscFbSub = sub; }
                 if (ip.isNotEmpty()) {
-                    const auto msgs = oscFbCache.changed(wm::mixer::oscFeedback(mx.state(), rt, oscCtx, sub));
+                    std::vector<wm::mixer::OscOut> msgs;
+                    if (oscGlobal) {
+                        if (oscGlobalSent.empty() || ticks % 150 == 0) msgs = wm::mixer::globalOscNames(mx.state());
+                        for (auto& x : wm::mixer::globalOscChanges(wm::mixer::globalOscParams(mx.state(), rt), oscGlobalSent)) msgs.push_back(std::move(x));
+                        if (s.getOpt("oscLevels", 0) > 0.5f) addGlobalLevels(msgs);
+                        if (ticks % 30 == 0) { wm::mixer::OscOut o; o.address = "/status/connection"; o.f = 1; msgs.push_back(o); }
+                    } else {
+                        auto all = wm::mixer::oscFeedback(mx.state(), rt, oscCtx, sub);
+                        if (s.getOpt("oscLevels", 0) > 0.5f) for (auto& x : wm::mixer::oscLevels(mx.state(), oscCtx, [this](bool b, int i, int side) { return levelOf(b, i, side); })) all.push_back(std::move(x));
+                        msgs = oscFbCache.changed(all);
+                    }
                     if (!msgs.empty()) oscIn.send(juce::jlimit(1024, 65535, int(s.getOpt("oscPortOut", 9001) + 0.5f)), wm::mixer::encodeOscBundles(msgs));
                 }
             }
         }
+        tickLink(); tickWeb(); mixerView.setRefState(eng.refTrack.on.load());
         if (++ticks >= 1800) { ticks = 0; if (wm::mixer::settings().autosave) autosave(); }
         if (ticks % 15 == 0) settingsView.repaint();
         if (ticks % 15 == 0 && fxPage.isShowing()) {   // what the effects cost
@@ -543,11 +573,97 @@ private:
     }
     static constexpr int kRemotes = 4;
     static std::string remoteIn(int k) { auto& s = wm::mixer::settings(); return k == 0 ? s.rcMidiIn : s.getStr("rcIn" + std::to_string(k + 1)); }
-    float levelOf(bool bus, int i) {
-        float pk[2], rm[2]; float v = bus ? juce::jmax(eng.outputPeakDb(i * 2), eng.outputPeakDb(i * 2 + 1)) : juce::jmax(eng.inputPeakDb(i, 0), eng.inputPeakDb(i, 1));
-        if (mixerView.hwMeter && mixerView.hwMeter(bus, i, pk, rm)) v = juce::jmax(v, pk[0], pk[1]);
+    float levelOf(bool bus, int i, int side) {
+        float pk[2], rm[2]; float v = bus ? eng.outputPeakDb(i * 2 + side) : eng.inputPeakDb(i, side);
+        if (mixerView.hwMeter && mixerView.hwMeter(bus, i, pk, rm)) v = juce::jmax(v, pk[side]);
         return v;
     }
+    float levelOf(bool bus, int i) { return juce::jmax(levelOf(bus, i, 0), levelOf(bus, i, 1)); }
+    // ---- WhiskerMix as a remote of TotalMix (Windows, macOS; see mixer/GlobalOsc.h)
+    bool linkOn() const { return peer.state() != wm::mixer::TotalMixPeer::State_::Off; }
+    juce::String linkText() const {
+        using S = wm::mixer::TotalMixPeer::State_;
+        switch (peer.state()) {
+            case S::Off: return linkErr.isEmpty() ? juce::String("off") : linkErr;
+            case S::Waiting: return "waiting for TotalMix";
+            case S::Reading: return "reading the mix";
+            case S::Lost: return "no answer, TotalMix closed?";
+            default: return "linked" + (peer.device().empty() ? juce::String() : " (" + juce::String(peer.device()) + ")") + (peer.hasLevels() ? juce::String() : juce::String(", no levels (Send Level Messages)"));
+        }
+    }
+    bool linkMeter(bool bus, int i, float* pk, float* rms) const {
+        const auto& st = mx.state(); int hw = -1, group = 2; bool two = false; const auto now = juce::Time::getMillisecondCounter();
+        if (bus) { if (i >= int(st.buses.size())) return false; hw = st.buses[size_t(i)].hwFirst; two = st.buses[size_t(i)].stereo; }
+        else { if (i >= int(st.channels.size())) return false; const auto& c = st.channels[size_t(i)]; hw = c.hwFirst; two = c.stereoLinked; group = c.playback ? 1 : 0; }
+        if (hw < 0) return false;
+        bool any = false;
+        for (int k = 0; k < 2; ++k) { float db = -120.0f; any = peer.level(group, hw + (two ? k : 0), now, db) || any; pk[k] = db; rms[k] = db; }   // TotalMix sends peaks only
+        return any;
+    }
+    void tickLink() {
+#ifdef WM_JUCE_AUDIO
+        auto& s = wm::mixer::settings(); const bool want = s.getOpt("tmLink", 0) > 0.5f; const auto now = juce::Time::getMillisecondCounter();
+        const int in = juce::jlimit(1024, 65535, int(s.getOpt("tmIn", 9002) + 0.5f)), out = juce::jlimit(1024, 65535, int(s.getOpt("tmOut", 7002) + 0.5f));
+        if (!want) { if (linkOn()) { peer.stop(); tmSock.close(); if (onHardwareMixes) onHardwareMixes(false); } linkErr = {}; return; }
+        if (!linkOn() || tmSock.port() != in) {
+            if (linkOn()) peer.stop();
+            if (ticks % 30 != 0) return;
+            if (!tmSock.open(in, true)) { linkErr = "port " + juce::String(in) + " is taken"; return; }
+            linkErr = {}; writeSnap("Before TotalMix"); refreshSnaps(""); undo.push(current()); peer.start(now); if (onHardwareMixes) onHardwareMixes(true);
+        }
+        bool changed = false;
+        for (const auto& m : tmSock.poll()) changed = peer.onMessage(mx.state(), rt, m, now) || changed;
+        const auto msgs = peer.tick(mx.state(), rt, now, changed);
+        if (!msgs.empty()) { std::vector<std::vector<uint8_t>> packets; for (const auto& m : msgs) packets.push_back(wm::mixer::encodeOscMessage(m)); tmSock.sendTo("127.0.0.1", out, packets); }
+        if (changed) { eng.sync(); mixerView.refreshValues(); routing.repaint(); }
+#endif
+    }
+    void addGlobalLevels(std::vector<wm::mixer::OscOut>& msgs) {
+        auto add = [&](const char* g, int hw, float db) { wm::mixer::OscOut o; o.address = std::string("/level/") + g + "/" + std::to_string(hw); o.f = std::round(db * 10.0f) / 10.0f; msgs.push_back(o); };
+        for (int c = 0; c < int(mx.state().channels.size()); ++c) { const auto& ch = mx.state().channels[size_t(c)]; if (ch.hwFirst >= 0) for (int k = 0; k < (ch.stereoLinked ? 2 : 1); ++k) add(ch.playback ? "pb" : "in", ch.hwFirst + k, levelOf(false, c, k)); }
+        for (int b = 0; b < int(mx.state().buses.size()); ++b) { const auto& bu = mx.state().buses[size_t(b)]; if (bu.hwFirst >= 0) for (int k = 0; k < (bu.stereo ? 2 : 1); ++k) add("out", bu.hwFirst + k, levelOf(true, b, k)); }
+    }
+    wm::mixer::TotalMixPeer peer; RemoteOscIn tmSock; juce::String linkErr;
+    bool oscGlobal = false; wm::mixer::OscMap oscGlobalSent;
+    // ---- phone remote
+    static int webPort() { return juce::jlimit(1024, 65535, int(wm::mixer::settings().getOpt("webPort", 8087) + 0.5f)); }
+    std::string webCode() {
+        auto& s = wm::mixer::settings(); auto c = s.getStr("webCode");
+        if (c.size() != 6) { juce::Random r; r.setSeedRandomly(); c = juce::String(r.nextInt(900000) + 100000).toStdString(); s.setStr("webCode", c); savePrefs(); }
+        return c;
+    }
+    void tickWeb() {
+        const bool want = wm::mixer::settings().getOpt("webOn", 0) > 0.5f;
+        if (ticks % 30 == 0) { if (want) web.open(webPort(), webCode()); else if (web.isOpen()) web.close(); }
+        if (!web.isOpen()) return;
+        bool changed = false;
+        for (const auto& l : web.poll()) { const auto r = wm::mixer::webCommand(mx.state(), rt, l); changed = changed || r.changed; if (!r.snapshot.empty()) for (auto& n : mx.snapshotNames()) if (n == r.snapshot) { recallSnap(n); break; } }
+        if (changed) { eng.sync(); mixerView.refreshValues(); }
+        if (web.wanted() && ticks % 4 == 0) web.setState(wm::mixer::webState(mx.state(), rt, mx.snapshotNames(), mixerView.deviceStatus ? mixerView.deviceStatus() : std::string(), [this](bool b, int i) { return levelOf(b, i); }));
+    }
+    WebRemoteServer web;
+    // ---- reference track
+    void refClick(bool menu) {
+        if (!menu && eng.refTrack.loaded()) { eng.refTrack.on = !eng.refTrack.on.load(); return; }
+        if (!menu) { loadRef(); return; }
+        auto& rf = eng.refTrack; juce::PopupMenu m, lv; const bool has = rf.loaded();
+        if (has) m.addSectionHeader(refName + ", " + juce::String(rf.lufs(), 1) + " LUFS, plays at " + juce::String(rf.gainDb(eng.loudness().integrated.load()), 1) + " dB");
+        m.addItem(1, has ? "Load another song..." : "Load a song (WAV, AIFF, FLAC, OGG, MP3)..."); m.addItem(2, "Match the loudness of the mix", has, rf.match.load());
+        for (int d = 6; d >= -12; d -= 1) lv.addItem(100 - d, (d > 0 ? "+" : "") + juce::String(d) + " dB", true, std::lround(rf.trimDb.load()) == d); m.addSubMenu("Trim", lv, has);
+        juce::PopupMenu sk; for (int k = 0; k < 10; ++k) sk.addItem(200 + k, juce::String(k * 10) + " %"); m.addSubMenu("Jump to", sk, has); m.addItem(3, "Remove the song", has);
+        if (linkOn()) m.addItem(9, "Not heard while TotalMix does the mixing", false);
+        m.showMenuAsync(juce::PopupMenu::Options(), [this, safe = juce::Component::SafePointer<AppView>(this)](int r) {
+            if (!safe || r <= 0) return; auto& t = eng.refTrack;
+            if (r == 1) loadRef(); else if (r == 2) t.match = !t.match.load(); else if (r == 3) { t.unload(); refName = {}; } else if (r >= 200) t.seek(float(r - 200) * 0.1f); else if (r >= 90) t.trimDb = float(100 - r); });
+    }
+    void loadRef() {
+        chooser = std::make_unique<juce::FileChooser>("Load a reference song", juce::File::getSpecialLocation(juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) {
+            const auto f = c.getResult(); if (!f.existsAsFile()) return;
+            const auto err = wmref::load(f, eng.refTrack, double(eng.sampleRate()));
+            if (err.isNotEmpty()) juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Reference track", err); else { refName = f.getFileNameWithoutExtension(); eng.refTrack.on = true; } });
+    }
+    juce::String refName;
     wm::mixer::MackieSurface surf[kRemotes];
     RemoteMidiIn remote[kRemotes];   // MIDI remote control input (TotalMix 22.5 notes and CCs)
     RemoteOscIn oscIn;     // OSC remote control (RME's TotalMix OSC table), with feedback to the last remote

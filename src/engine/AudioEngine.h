@@ -20,6 +20,7 @@
 #include "Reverb.h"
 #include "Chain.h"
 #include "TripleBuffer.h"
+#include "RefPlayer.h"
 #include "VirtualFeed.h"
 
 namespace wm::engine {
@@ -37,13 +38,14 @@ public:
         setSampleRate(sampleRate);
         prepare(4096);
     }
+    float sampleRate() const { return sr_; }
     void setSampleRate(float sr) { sr_ = sr; coef_ = 1.0f - std::exp(-1.0f / (0.005f * sr)); }
 
     // UI thread. Call while audio is stopped (device start), and whenever channels or buses are added.
     void prepare(int maxFrames) {
         maxFrames_ = maxFrames;
         for (int i = 0; i < 3; ++i) { snaps_.all(i).state = mx_.state(); snaps_.all(i).routing = rt_; }
-        cur_.assign(kMaxChannels * kMaxBuses * 2, 0.0f);
+        cur_.assign(kMaxChannels * kMaxBuses * 2, 0.0f); curX_.assign(kMaxChannels * kMaxBuses * 2, 0.0f);
         curSend_.assign(kMaxChannels * 2, 0.0f); wl_.assign(size_t(maxFrames), 0.0f); wr_.assign(size_t(maxFrames), 0.0f); srcp_.assign(kMaxChannels, nullptr);
         fx_.assign(kMaxChannels, ChannelFx{}); chain_.assign(kMaxChannels, ChannelChain{}); for (auto& c : chain_) c.prepare(sr_);
         fxIn_.reset(new std::atomic<float>[kMaxChannels * kFxKinds]); fxOut_.reset(new std::atomic<float>[kMaxChannels * kFxKinds]);
@@ -130,7 +132,7 @@ public:
         if (nc != nc_ || nb != nb_) {   // channels or buses added or removed live: reset the DSP state of the ones that appeared
             for (size_t c = nc_; c < nc; ++c) { fx_[c] = ChannelFx{}; mIn_[c * 2] = LevelMeter{}; mIn_[c * 2 + 1] = LevelMeter{}; }
             for (size_t c = 0; c < kMaxChannels; ++c) for (size_t b = 0; b < kMaxBuses; ++b)
-                if (c >= nc_ || b >= nb_) { cur_[(c * kMaxBuses + b) * 2] = 0; cur_[(c * kMaxBuses + b) * 2 + 1] = 0; }
+                if (c >= nc_ || b >= nb_) { cur_[(c * kMaxBuses + b) * 2] = 0; cur_[(c * kMaxBuses + b) * 2 + 1] = 0; curX_[(c * kMaxBuses + b) * 2] = 0; curX_[(c * kMaxBuses + b) * 2 + 1] = 0; }
             nc_ = nc; nb_ = nb;
         }
         NoDenormals nd;
@@ -145,10 +147,11 @@ public:
         // Pass 1: peaks and channel EQ/compressor.
         for (size_t c = 0; c < nc; ++c) {
             const auto& ch = st.channels[c];
+            const bool post = postFxMeters_.load(std::memory_order_relaxed);   // meters after the channel's EQ, dynamics and effects (TotalMix "Post FX")
             // meters: left (or mono) side, and the right side of a stereo strip (its own right input, or the next strip)
-            mIn_[c * 2].block(in[c], n, ra, ovrN, tapIn_[c * 2]);
+            if (!post) mIn_[c * 2].block(in[c], n, ra, ovrN, tapIn_[c * 2]);
             const float* rsrc = (inR && ch.stereoLinked && inR[c]) ? inR[c] : (ch.stereoLinked && c + 1 < nc) ? in[c + 1] : nullptr;
-            if (rsrc) mIn_[c * 2 + 1].block(rsrc, n, ra, ovrN, tapIn_[c * 2 + 1]); else mIn_[c * 2 + 1].silent(tapIn_[c * 2 + 1]);
+            if (post) {} else if (rsrc) mIn_[c * 2 + 1].block(rsrc, n, ra, ovrN, tapIn_[c * 2 + 1]); else mIn_[c * 2 + 1].silent(tapIn_[c * 2 + 1]);
             srcp_[c] = in[c];
             bool chainOn = false; for (int k = 0; k < kFxKinds; ++k) chainOn = chainOn || ch.chain.s[k].on;
             if (ch.fx.eqOn || ch.fx.compOn || chainOn) {
@@ -197,6 +200,12 @@ public:
             } else chain_[c].processMidSide(ms, nullptr, nullptr, 0);
             ++c;
         }
+        if (postFxMeters_.load(std::memory_order_relaxed)) for (size_t c = 0; c < nc; ++c) {
+            const auto& ch = st.channels[c];
+            mIn_[c * 2].block(srcp_[c], n, ra, ovrN, tapIn_[c * 2]);
+            const float* q = srcpR_[c] ? srcpR_[c] : (ch.stereoLinked && c + 1 < nc) ? srcp_[c + 1] : nullptr;
+            if (q) mIn_[c * 2 + 1].block(q, n, ra, ovrN, tapIn_[c * 2 + 1]); else mIn_[c * 2 + 1].silent(tapIn_[c * 2 + 1]);
+        }
         // Pass 2: routing. A channel with "stereoLinked" is the left of a pair with the next channel (the right one
         // follows the left one's fader, mute, solo, pan (balance), width and M/S settings).
         int src[kMaxBuses]; for (size_t b = 0; b < nb; ++b) src[b] = wm::mixer::mixSource(st, int(b));   // monitors B, C, ... play the Main mix
@@ -240,7 +249,15 @@ public:
                 const float inv = rtd && rt.inverted(int(c), q) ? -1.0f : 1.0f;
                 const float fl = st.buses[size_t(q)].noTrim ? (ch.mute ? 0.0f : 1.0f) : lin;     // No Trim: the channel fader does not change this mix
                 float tl = fl * send * pl * sgnL * inv, tr = fl * send * pr * sgnR * inv;
-                if (daw) { const int sd = wm::mixer::dawRoute(st, int(c), q); tl = (sd & 1) ? 1.0f : 0.0f; tr = (sd & 2) ? 1.0f : 0.0f; }   // straight through, 0 dB
+                float xlr = 0.0f, xrl = 0.0f;   // matrix mono mode: channel left to output right, channel right to output left
+                if (rtd && !rt.plain(int(c), q)) {
+                    using RM = wm::mixer::RoutingMatrix;
+                    if (pair && rt.cross(int(c), q, RM::LR)) xlr = fl * send * pr * sgnL * inv;
+                    if (pair && rt.cross(int(c), q, RM::RL)) xrl = fl * send * pl * sgnR * inv;
+                    if (!rt.cross(int(c), q, RM::LL)) tl = 0.0f;
+                    if (!rt.cross(int(c), q, RM::RR)) tr = 0.0f;
+                }
+                if (daw) { xlr = xrl = 0.0f; const int sd = wm::mixer::dawRoute(st, int(c), q); tl = (sd & 1) ? 1.0f : 0.0f; tr = (sd & 2) ? 1.0f : 0.0f; }   // straight through, 0 dB
                 float& gl = cur_[(c * kMaxBuses + b) * 2];
                 float& gr = cur_[(c * kMaxBuses + b) * 2 + 1];
                 float *ol = out[b * 2], *orr = out[b * 2 + 1];
@@ -250,6 +267,9 @@ public:
                     ol[i] += sl[i] * gl;
                     orr[i] += (srr ? srr[i] : sl[i]) * gr;
                 }
+                float& glr = curX_[(c * kMaxBuses + b) * 2]; float& grl = curX_[(c * kMaxBuses + b) * 2 + 1];
+                if (xlr != 0.0f || xrl != 0.0f || std::fabs(glr) > 1e-7f || std::fabs(grl) > 1e-7f)
+                    for (int i = 0; i < n; ++i) { glr += (xlr - glr) * coef_; grl += (xrl - grl) * coef_; orr[i] += sl[i] * glr; ol[i] += (srr ? srr[i] : 0.0f) * grl; }
             }
             if (fxBus >= 0 && !st.fn.muteFx && !daw) {   // FX send (silent while Mute FX is on): goes to the FX return bus (flagged, else the last one), -60 dB = off
                 float fs = (ch.fxSendDb > -59.0f && !(soloedOut && wm::mixer::soloAppliesTo(st, fxBus))) ? dbToLin(ch.fxSendDb) : 0.0f;
@@ -303,6 +323,7 @@ public:
                 for (int i = 0; i < n; i += 4) { const unsigned w = scopeW_.load(std::memory_order_relaxed); scopeL_[w % kScope].store(out[b * 2][i], std::memory_order_relaxed); scopeR_[w % kScope].store(out[b * 2 + 1][i], std::memory_order_relaxed); scopeW_.store(w + 1, std::memory_order_release); }
             }
             if (int(b) == crActive) loud_.process(out[b * 2], out[b * 2 + 1], n);   // loudness of what the monitors play, before mono and the monitor volume
+            if (int(b) == crActive) refTrack.process(out[b * 2], out[b * 2 + 1], n, loud_.integrated.load(std::memory_order_relaxed), sr_);   // reference track instead of the mix (the meters keep measuring the mix)
             if (bus.mono || !bus.stereo) { float   // a mono output plays left and right together
                  *L = out[b * 2], *R = out[b * 2 + 1]; for (int i = 0; i < n; ++i) { float m = 0.5f * (L[i] + R[i]); L[i] = R[i] = m; } }
             if (bus.check > 0) {   // monitor checks: left only, right only, side only, swap
@@ -374,10 +395,16 @@ public:
     int takeOutputOvers(int o) { return tapOut_[size_t(o)].overs.exchange(0, std::memory_order_relaxed); }
     // Loudness (LUFS), true peak and correlation of the playing monitor, before its volume. UI thread: read the atomics, set resetRequest.
     LoudnessMeter& loudness() { return loud_; }
+    RefPlayer refTrack;   // reference track for A/B listening on the playing monitor
     // Preferences, "Full scale samples for OVR": consecutive samples at or above 0 dBFS that make an over (1 to 10).
     void setOverSamples(int k) { ovrSamples_.store(k < 1 ? 1 : k > 10 ? 10 : k, std::memory_order_relaxed); }
 
+    // Channel meters before (false) or after (true) the channel's own EQ, dynamics and effects.
+    void setPostFxMeters(bool on) { postFxMeters_.store(on, std::memory_order_relaxed); }
+    bool postFxMeters() const { return postFxMeters_.load(std::memory_order_relaxed); }
+
 private:
+    std::atomic<bool> postFxMeters_{false};
     static float toDb(float v) { return v < 1e-6f ? -120.0f : 20.0f * std::log10(v); }
     mixer::Mixer& mx_;
     mixer::RoutingMatrix& rt_;
@@ -385,7 +412,7 @@ private:
     float coef_ = 0.01f, sr_ = 48000.0f;
     int maxFrames_ = 4096;
     size_t nc_ = 0, nb_ = 0;   // counts the DSP state is currently valid for (audio thread only)
-    std::vector<float> cur_, curSend_, wl_, wr_;
+    std::vector<float> cur_, curX_, curSend_, wl_, wr_;
     std::vector<const float*> srcp_, mapPtrs_;
     std::vector<float> zero_; std::vector<std::vector<float>> feedBuf_;
     std::vector<ChannelFx> fx_, fxR_;

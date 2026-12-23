@@ -63,6 +63,7 @@ struct Bus {
     int followOf = -1;          // 5.1 output: this bus is the FC/LFE or SL/SR pair of the 5.1 monitor whose front pair is bus N; it takes that bus's volume, mute, dim and monitor switching and carries its own signal
     bool talkTo = false;        // Talkback also reaches this output (TotalMix output settings, 19.3); the Phones outputs always get it
     bool noTrim = false;        // No Trim (19.3): the channel faders (Trim) do not change the mix of this output, only its own sends do
+    bool loopback = false;      // TotalMix Loopback (19.3): this output can be recorded as an input. Done by TotalMix when WhiskerMix is linked to it
     int colour = 0; std::string emoji; bool hidden = false, narrow = false;   // how the strip looks in the mixer
     bool roomEqOn = false; wm::engine::FxParams room;   // room EQ of this output (low cut, two shelves, one bell), left and right alike
     int subBus = -1;            // monitor output: the bus that plays the subwoofer (-1 = no sub); lows below subHz go there, the rest stays here

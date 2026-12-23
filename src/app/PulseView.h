@@ -110,7 +110,7 @@ public:
 
         // presets
         for (int i = 0; i < 6; ++i) {
-            btn(loadB[size_t(i)], "Load", [this, i] { session.loadPresetSlot(i + 1); statusLab.setText("Loading preset " + juce::String(i + 1) + "...", juce::dontSendNotification); }, "Recall this preset stored in the Pulse");
+            btn(loadB[size_t(i)], "Load", [this, i] { loadMenu(i + 1); }, "Recall this preset stored in the Pulse: everything, or only the gains, the levels or the routing");
             btn(saveB[size_t(i)], "Save", [this, i] { confirmSave(i + 1); }, "Store the Pulse's current settings in this slot (overwrites it)");
         }
 
@@ -122,8 +122,8 @@ public:
         addAndMakeVisible(bright);
         keyClick.setButtonText("Key click"); keyClick.onClick = [this] { if (!guard) session.sendKeyClick(keyClick.getToggleState()); }; addAndMakeVisible(keyClick);
         keyClick.setToggleState(true, juce::dontSendNotification);
-        metersTgl.setButtonText("Signal lights (experimental)"); addAndMakeVisible(metersTgl);
-        metersTgl.setTooltip("Shows a light per channel when the unit reports signal. Only near-silent captures exist, so the scale and channel order are unverified.");
+        metersTgl.setButtonText("Level meters"); addAndMakeVisible(metersTgl);
+        metersTgl.setTooltip("The unit's own levels beside each fader, top 0, bottom -60 dBFS. How many dB each step in between is worth is not known yet, so read them as a guide");
         metersTgl.onClick = [this] { repaint(lvlR); };
         btn(backupB, "To file...", [this] { backupToFile(); }, "Save gains, levels, routing, clock, rate and headphone settings to a file");
         btn(restoreB, "From file...", [this] { restoreFromFile(); }, "Load a backup file and send it to the Pulse");
@@ -133,13 +133,19 @@ public:
             wm::pulse16::Pulse16State b; if (!wm::pulse16::fromText(backupText.getText().toStdString(), b)) { statusLab.setText("Not a valid Pulse 16 backup text", juce::dontSendNotification); return; }
             juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::WarningIcon).withTitle("Restore backup").withMessage("This sends the pasted gains, levels, routing, clock, sample rate and headphone settings to the Pulse.").withButton("Restore").withButton("Cancel").withAssociatedComponent(this),
                 [this, b](int r) { if (r == 1) { int n = session.applyState(b); statusLab.setText("Restored (" + juce::String(n) + " settings sent)", juce::dontSendNotification); refreshFromState(); } }); }, "Send the pasted backup text to the unit");
+        // options the unit reports in its settings block; each change is read back from the unit
+        for (size_t k = 0; k < wm::pulse16::optionList().size(); ++k) {
+            const auto& o = wm::pulse16::optionList()[k]; auto* c = optBox.add(new juce::ComboBox()); for (size_t v = 0; v < o.values.size(); ++v) c->addItem(o.values[v], int(v) + 1);
+            c->setTooltip(juce::String(o.name) + (o.seenOnWire ? "" : ". Reading it works; changing it follows the unit's own numbering but has never been tried, so WhiskerMix reads it back and says whether it took. If the sample rate moves instead, it is put back"));
+            c->onChange = [this, id = o.id, c] { if (!guard && c->getSelectedId() > 0) session.setOption(id, c->getSelectedId() - 1); }; addAndMakeVisible(c);
+        }
         backupText.setMultiLine(true); backupText.setTooltip("Backup text: press Backup now, or paste a saved backup and press Restore"); addAndMakeVisible(backupText);
         btn(logToggle, juce::CharPointer_UTF8("\xE2\x96\xB8 SysEx log"), [this] { logOpen = !logOpen; logToggle.setButtonText(juce::String(juce::CharPointer_UTF8(logOpen ? "\xE2\x96\xBE SysEx log" : "\xE2\x96\xB8 SysEx log"))); setSize(getWidth(), neededHeight()); resized(); }, "Show the SysEx messages sent to and from the unit");
         btn(logClear, "Clear", [this] { logLines.clear(); repaint(); }, "Empty the log"); btn(logCopy, "Copy", [this] { juce::SystemClipboard::copyTextToClipboard(logLines.joinIntoString("\n")); }, "Copy the log text");
         pollsTgl.setButtonText("show meter polls"); pollsTgl.setTooltip("The unit is asked for meter data several times a second; hidden unless this is on"); addAndMakeVisible(pollsTgl);
 
         unitNote.setColour(juce::Label::textColourId, col::dim); unitNote.setFont(11.5f);
-        unitNote.setText("The Pulse does not report brightness or key click, so these only show what you set here.", juce::dontSendNotification);
+        unitNote.setText("", juce::dontSendNotification);
         addAndMakeVisible(unitNote);
         setControlsEnabled(false);
         refreshPorts();
@@ -162,24 +168,24 @@ public:
 
     void paint(juce::Graphics& g) override {
         g.fillAll(col::bg);
-        const juce::Colour mute(0xffa8a59d), ink(0xffeceae4);
+        const juce::Colour mute = mock::tc(0xffa8a59d), ink = mock::tc(0xffeceae4);
         // header band
-        g.setColour(juce::Colour(0xff34373e)); g.fillRoundedRectangle(conn.toFloat(), 8.0f); g.setColour(col::line); g.drawRoundedRectangle(conn.toFloat().reduced(0.5f), 8.0f, 1.0f);
+        g.setColour(mock::tc(0xff34373e)); g.fillRoundedRectangle(conn.toFloat(), 8.0f); g.setColour(col::line); g.drawRoundedRectangle(conn.toFloat().reduced(0.5f), 8.0f, 1.0f);
         { juce::Font f(20.0f, juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.setColour(ink); g.drawText("PULSE 16", conn.getX() + 12, conn.getY() + 5, 130, 30, juce::Justification::centredLeft); }
         g.setFont(juce::Font(10.0f)); g.setColour(mute); g.drawText("Ferrofish Pulse 16 over MIDI SysEx", conn.getX() + 140, conn.getY() + 10, 220, 20, juce::Justification::centredLeft);
         bool on = session.status() == wm::pulse16::Status::Connected;
         auto pill = [&](juce::Rectangle<int> r, const juce::String& t, bool dot, juce::Colour dc, bool mono) {
-            g.setColour(juce::Colour(0xff1f2125)); g.fillRoundedRectangle(r.toFloat(), 11.0f); g.setColour(col::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 11.0f, 1.0f);
+            g.setColour(mock::tc(0xff1f2125)); g.fillRoundedRectangle(r.toFloat(), 11.0f); g.setColour(col::line); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 11.0f, 1.0f);
             if (dot) { g.setColour(dc); g.fillEllipse(float(r.getX() + 9), float(r.getCentreY() - 3), 6.0f, 6.0f); }
             g.setColour(ink); g.setFont(mono ? juce::Font(juce::Font::getDefaultMonospacedFontName(), 10.0f, juce::Font::plain) : juce::Font(10.0f)); g.drawText(t, r.withTrimmedLeft(dot ? 18 : 10), juce::Justification::centredLeft, false); };
-        pill({conn.getX() + 368, conn.getY() + 9, 120, 22}, on ? "Connected" : session.status() == wm::pulse16::Status::Lost ? "Connection lost" : "Not connected", true, on ? col::teal : juce::Colour(0xff6a6f7a), false);
+        pill({conn.getX() + 368, conn.getY() + 9, 120, 22}, on ? "Connected" : session.status() == wm::pulse16::Status::Lost ? "Connection lost" : "Not connected", true, on ? col::teal : mock::tc(0xff6a6f7a), false);
         pill({conn.getX() + 498, conn.getY() + 9, 150, 22}, "unit ID: " + (on ? juce::String(wm::pulse16::idText(session.unitId())) : juce::String("not read yet")), false, col::teal, true);
         g.setColour(mute); g.setFont(juce::Font(11.0f)); g.drawText("MIDI in", conn.getX() + 12, conn.getY() + 44, 48, 28, juce::Justification::centredLeft); g.drawText("MIDI out", conn.getX() + 254, conn.getY() + 44, 56, 28, juce::Justification::centredLeft);
         g.setFont(juce::Font(10.5f)); g.drawText(infoText, infoR, juce::Justification::topLeft, true);
         drawCard(g, clockR, "Clock and sample rate"); drawCard(g, hpR, "Headphones");
         g.setColour(mute); g.setFont(juce::Font(9.0f)); g.drawText("CLOCK SOURCE", clockR.getX() + 12, clockR.getY() + 26, 100, 12, juce::Justification::centredLeft, false); g.drawText("MASTER SAMPLE RATE", clockR.getX() + 216, clockR.getY() + 26, 140, 12, juce::Justification::centredLeft, false);
         g.drawText("SOURCE", hpR.getX() + 12, hpR.getY() + 26, 80, 12, juce::Justification::centredLeft, false); g.drawText("CHANNEL", hpR.getX() + 150, hpR.getY() + 26, 80, 12, juce::Justification::centredLeft, false); g.drawText("VOLUME", hpR.getX() + 12, hpR.getY() + 62, 80, 12, juce::Justification::centredLeft, false);
-        g.setColour(juce::Colour(0xff1f2125)); g.setFont(juce::Font(10.0f)); g.setColour(mute); g.drawText(clockHintTxt, clockR.getX() + 12, clockR.getY() + 76, clockR.getWidth() - 24, 28, juce::Justification::topLeft, true);
+        g.setColour(mock::tc(0xff1f2125)); g.setFont(juce::Font(10.0f)); g.setColour(mute); g.drawFittedText(clockHintTxt, clockR.getX() + 12, clockR.getY() + 76, clockR.getWidth() - 24, 28, juce::Justification::topLeft, 2, 1.0f);
         drawCard(g, lvlR, "");
         {   // levels: headings, divider and channel numbers
             int sw = (lvlR.getWidth() - 16) / 32, x0 = lvlR.getX() + 8, mid = x0 + 16 * sw;
@@ -188,13 +194,15 @@ public:
             g.setColour(col::orange); g.drawText("OUTPUT LEVEL 1-16", mid + 8, lvlR.getY() + 8, 16 * sw, 16, juce::Justification::centredLeft);
             g.setColour(mute); g.setFont(juce::Font(9.0f)); g.drawText("dBu = 20 - gain", x0 + 110, lvlR.getY() + 9, 90, 14, juce::Justification::centredLeft, false);
             g.drawText("output dBu = 20 + level, double-click resets", mid, lvlR.getY() + 9, 16 * sw - 6, 14, juce::Justification::centredRight, false);
-            g.setColour(juce::Colour(0xff4a4e57)); g.fillRect(float(mid) - 1.0f, float(lvlR.getY() + 30), 1.0f, float(lvlR.getHeight() - 60));
-            if (metersTgl.getToggleState() && session.state().metersKnown) {   // experimental signal lights, order unverified
+            g.setColour(mock::tc(0xff4a4e57)); g.fillRect(float(mid) - 1.0f, float(lvlR.getY() + 30), 1.0f, float(lvlR.getHeight() - 60));
+            if (metersTgl.getToggleState() && session.state().metersKnown) {   // the unit's own meters
+                const float top = float(lvlR.getY() + 44), h = float(lvlR.getHeight() - 86);
                 for (int i = 0; i < 32; ++i) {
-                    bool lit = wm::pulse16::signalPresent(session.state().meters[i]);
-                    g.setColour(lit ? (i < 16 ? col::teal : col::orange) : juce::Colour(0xff3a3a42));
-                    g.fillEllipse(float(x0 + i * sw + sw / 2 - 3), float(lvlR.getY() + 28), 6.0f, 6.0f);
+                    const float x = float(x0 + i * sw + 1), f = wm::pulse16::meterFraction(session.state().meters[i]);
+                    g.setColour(mock::tc(0xff1f2125)); g.fillRect(x, top, 3.0f, h);
+                    g.setColour(f > 0.98f ? mock::tc(0xffff4060) : i < 16 ? col::teal : col::orange); g.fillRect(x, top + h * (1.0f - f), 3.0f, h * f);
                 }
+                g.setColour(mute); g.setFont(juce::Font(8.0f)); for (int k : {0, 16}) { g.drawText("0", x0 + k * sw + 1, int(top) - 10, 14, 9, juce::Justification::centredLeft, false); g.drawText("-60", x0 + k * sw + 1, int(top + h), 18, 9, juce::Justification::centredLeft, false); }
             }
             g.setColour(mute); g.setFont(juce::Font(9.0f));
             for (int i = 0; i < 32; ++i) g.drawText(juce::String(i % 16 + 1), x0 + i * sw, lvlR.getBottom() - 16, sw, 12, juce::Justification::centred);
@@ -213,22 +221,24 @@ public:
             for (int c = 0; c < 14; ++c) {
                 auto cell = juce::Rectangle<int>(routeR.getX() + lw + c * cw, y, cw, rh).reduced(2);
                 bool lit = session.haveState() && session.state().routeCol[r] == c;
-                g.setColour(lit ? col::teal : juce::Colour(0xff1f2125)); g.fillRoundedRectangle(cell.toFloat(), 3);
+                g.setColour(lit ? col::teal : mock::tc(0xff1f2125)); g.fillRoundedRectangle(cell.toFloat(), 3);
             }
         }
         g.setColour(mute); g.setFont(juce::Font(9.5f)); g.drawText("Click a square: that output block takes that input block. Rows 14 to 21 exist in the unit's state (probably Dante) and are not shown.", routeR.getX() + 12, routeR.getBottom() - 30, routeR.getWidth() - 24, 26, juce::Justification::topLeft, true);
         drawCard(g, presetR, "Presets - stored in the Pulse"); drawCard(g, unitR, "Unit settings"); drawCard(g, backR, "Backup and restore");
         { int bw = (presetR.getWidth() - 22) / 6; for (int i = 0; i < 6; ++i) { auto c = juce::Rectangle<int>(presetR.getX() + 11 + i * bw, presetR.getY() + 28, bw - 6, 64);
-            g.setColour(juce::Colour(0xff2b2e34)); g.fillRoundedRectangle(c.toFloat(), 6.0f); g.setColour(col::line); g.drawRoundedRectangle(c.toFloat().reduced(0.5f), 6.0f, 1.0f);
+            g.setColour(mock::tc(0xff2b2e34)); g.fillRoundedRectangle(c.toFloat(), 6.0f); g.setColour(col::line); g.drawRoundedRectangle(c.toFloat().reduced(0.5f), 6.0f, 1.0f);
+            if (session.state().settingsKnown && session.state().activePreset == i + 1) { g.setColour(col::teal); g.drawRoundedRectangle(c.toFloat().reduced(0.5f), 6.0f, 1.5f); }
             g.setColour(ink); g.setFont(juce::Font(16.0f, juce::Font::bold)); g.drawText(juce::String(i + 1), c.getX(), c.getY() + 3, c.getWidth(), 22, juce::Justification::centred, false); } }
-        g.setColour(mute); g.setFont(juce::Font(9.5f)); g.drawText("Save overwrites the slot and asks you to confirm. Load makes the unit resend its state. Headphone volume is not part of a preset.", presetR.getX() + 11, presetR.getY() + 96, presetR.getWidth() - 22, 24, juce::Justification::topLeft, true);
+        g.setColour(mute); g.setFont(juce::Font(9.5f)); g.drawFittedText("Save overwrites the slot and asks you to confirm. Load offers everything or one part. Headphone volume is not part of a preset.", presetR.getX() + 11, presetR.getY() + 96, presetR.getWidth() - 22, 24, juce::Justification::topLeft, 2, 1.0f);
         g.drawText("DISPLAY BRIGHTNESS", unitR.getX() + 11, unitR.getY() + 24, 140, 12, juce::Justification::centredLeft, false);
-        g.drawText("The unit does not report brightness or key click, so these only show what you set here.", unitR.getX() + 11, unitR.getBottom() - 32, unitR.getWidth() - 22, 26, juce::Justification::topLeft, true);
-        g.drawText("Backup writes gains, levels, routing, clock, rate and headphone settings as text. Paste a saved backup and press Restore to send it to the unit.", backR.getX() + 11, backR.getY() + 24, backR.getWidth() - 22, 24, juce::Justification::topLeft, true);
+        g.drawText(optNote, unitR.getX() + 11, unitR.getBottom() - 20, unitR.getWidth() - 22, 14, juce::Justification::centredLeft, true);
+        g.drawFittedText("Backup writes gains, levels, routing, clock, rate and headphone settings as text. Paste a saved backup and press Restore to send it to the unit.", backR.getX() + 11, backR.getY() + 24, backR.getWidth() - 22, 24, juce::Justification::topLeft, 2, 1.0f);
+        for (int k = 0; k < optBox.size(); ++k) { auto o = optRect(k); g.drawText(wm::pulse16::optionList()[size_t(k)].name, o.withHeight(12), juce::Justification::centredLeft, false); }
         // SysEx log bar
-        g.setColour(juce::Colour(0xff34373e)); g.fillRoundedRectangle(logR.toFloat(), 8.0f); g.setColour(col::line); g.drawRoundedRectangle(logR.toFloat().reduced(0.5f), 8.0f, 1.0f);
+        g.setColour(mock::tc(0xff34373e)); g.fillRoundedRectangle(logR.toFloat(), 8.0f); g.setColour(col::line); g.drawRoundedRectangle(logR.toFloat().reduced(0.5f), 8.0f, 1.0f);
         if (logOpen) {
-            auto lr = logR.withTrimmedTop(46).reduced(10, 4); g.setColour(juce::Colour(0xff1f2125)); g.fillRoundedRectangle(lr.toFloat(), 4.0f);
+            auto lr = logR.withTrimmedTop(46).reduced(10, 4); g.setColour(mock::tc(0xff1f2125)); g.fillRoundedRectangle(lr.toFloat(), 4.0f);
             g.setFont(juce::Font(juce::Font::getDefaultMonospacedFontName(), 9.5f, juce::Font::plain)); int n = lr.getHeight() / 13;
             for (int i = 0; i < n && i < logLines.size(); ++i) { const auto& ln = logLines[logLines.size() - 1 - i]; g.setColour(ln.contains(" OUT ") ? col::orange : col::mint); g.drawText(ln, lr.getX() + 6, lr.getY() + 2 + i * 13, lr.getWidth() - 12, 13, juce::Justification::centredLeft, true); }
         }
@@ -239,8 +249,8 @@ public:
         conn = {0, y, W, 82}; y += 90; infoR = {2, y, W - 4, 28}; y += 34;
         clockR = {0, y, int(W * 0.55f) - 4, 112}; hpR = {clockR.getRight() + 8, y, W - clockR.getRight() - 8, 112}; y += 120;
         lvlR = {0, y, W, 214}; y += 222;
-        routeR = {0, y, 530, 28 + kHeadH + 14 * kRowH + 36}; int rx = routeR.getRight() + 8, rw = W - rx;
-        presetR = {rx, y, rw, 126}; unitR = {rx, y + 134, rw, 112}; backR = {rx, y + 254, rw, juce::jmax(150, routeR.getHeight() - 254)};
+        routeR = {0, y, 530, 28 + kHeadH + 14 * kRowH + 60}; int rx = routeR.getRight() + 8, rw = W - rx;
+        presetR = {rx, y, rw, 126}; unitR = {rx, y + 134, rw, 184}; backR = {rx, y + 326, rw, juce::jmax(112, routeR.getHeight() - 326)};
         y += routeR.getHeight() + 8; logR = {0, y, W, logOpen ? 190 : 44};
 
         { auto c = juce::Rectangle<int>(conn.getRight() - 12 - 90 - 8 - 70, conn.getY() + 8, 160, 24); connectB.setBounds(c.removeFromLeft(70)); c.removeFromLeft(8); unplugB.setBounds(c); }
@@ -260,7 +270,7 @@ public:
 
         { int bw = (presetR.getWidth() - 22) / 6; for (int i = 0; i < 6; ++i) { auto c = juce::Rectangle<int>(presetR.getX() + 11 + i * bw, presetR.getY() + 28, bw - 6, 64); auto row = c.removeFromBottom(38).reduced(4, 0);
             loadB[size_t(i)].setBounds(row.removeFromTop(18)); saveB[size_t(i)].setBounds(row.withTrimmedTop(2)); } }
-        brLab.setBounds({}); bright.setBounds(unitR.getX() + 11, unitR.getY() + 36, unitR.getWidth() - 22, 20); keyClick.setBounds(unitR.getX() + 11, unitR.getY() + 58, 100, 20); metersTgl.setBounds(unitR.getX() + 120, unitR.getY() + 58, unitR.getWidth() - 130, 20); unitNote.setBounds({});
+        brLab.setBounds({}); bright.setBounds(unitR.getX() + 11, unitR.getY() + 36, unitR.getWidth() - 22, 20); keyClick.setBounds(unitR.getX() + 11, unitR.getY() + 58, 100, 20); metersTgl.setBounds(unitR.getX() + 120, unitR.getY() + 58, unitR.getWidth() - 130, 20); unitNote.setBounds({}); for (int k = 0; k < optBox.size(); ++k) optBox[k]->setBounds(optRect(k).withTrimmedTop(12));
         auto bk = backR.reduced(11, 0).withTrimmedTop(52); auto brow = bk.removeFromBottom(26); bk.removeFromBottom(6); backupText.setBounds(bk);
         int bx = brow.getX(); for (auto* b : {&backupNowB, &copyBackB, &backupB, &restoreB, &restoreTxtB}) { int w = b == &backupNowB ? 78 : b == &copyBackB ? 50 : b == &restoreTxtB ? 62 : 76; b->setBounds(bx, brow.getY(), w, 26); bx += w + 6; }
         logToggle.setBounds(logR.getX() + 10, logR.getY() + 9, 96, 26); pollsTgl.setBounds(logR.getRight() - 360, logR.getY() + 9, 150, 26); logClear.setBounds(logR.getRight() - 190, logR.getY() + 9, 60, 26); logCopy.setBounds(logR.getRight() - 124, logR.getY() + 9, 60, 26);
@@ -272,9 +282,11 @@ public:
         if (p.x < routeR.getX() + lw || p.y < routeR.getY() + 28 + hh || c < 0 || c > 13 || r < 0 || r > 13) return;
         session.setRoute(r, c); repaint(routeR);
     }
-    int neededHeight() const { return 90 + 34 + 120 + 222 + (28 + kHeadH + 14 * kRowH + 36) + 8 + (logOpen ? 190 : 44) + 12; }
+    int neededHeight() const { return 90 + 34 + 120 + 222 + (28 + kHeadH + 14 * kRowH + 60) + 8 + (logOpen ? 190 : 44) + 12; }
 
 private:
+    juce::Rectangle<int> optRect(int k) const { const int w = (unitR.getWidth() - 22 - 12) / 3; return {unitR.getX() + 11 + (k % 3) * (w + 6), unitR.getY() + 82 + (k / 3) * 40, w, 36}; }
+    bool partLoad = false; juce::OwnedArray<juce::ComboBox> optBox; juce::String optNote = "Read from the unit on connect.";
     static constexpr int kLabW = 110, kHeadH = 84, kRowH = 19;
     int cellW() const { return juce::jmax(20, (routeR.getWidth() - kLabW - 12) / 14); }
     void syncClockButtons() { for (int i = 0; i < 3; ++i) ckB[i].setToggleState(clockBox.getSelectedId() == i + 1, juce::dontSendNotification); clockHintTxt = "Pulse on Master: set the audio interface to follow its ADAT input. Never set both to follow each other. With nothing feeding ADAT or BNC the Pulse shows no lock."; repaint(); }
@@ -342,12 +354,20 @@ private:
         int pair = hpCh.getSelectedId() - 1; if (pair < 0) return;
         if (hpMono.getToggleState()) session.sendHeadphoneMono(pair * 2 + 1); else session.sendHeadphoneStereo(pair * 2 + 1);
     }
+    void loadMenu(int n) {
+        juce::PopupMenu m; m.addItem(7, "Load everything"); m.addSeparator(); m.addItem(1, "Only the input gains"); m.addItem(2, "Only the output levels"); m.addItem(4, "Only the routing");
+        m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&loadB[size_t(n - 1)]), [this, n, safe = juce::Component::SafePointer<PulseView>(this)](int r) {
+            if (!safe || r <= 0) return;
+            partLoad = r != 7; if (r == 7) session.loadPresetSlot(n); else session.loadPresetPart(n, r);
+            statusLab.setText("Loading preset " + juce::String(n) + "...", juce::dontSendNotification); });
+    }
+    static juce::String hz(int v) { return v >= 1 && v <= 9 ? juce::String(rateNames[v - 1]) : juce::String("no signal"); }
     void confirmSave(int n) {
         juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::WarningIcon).withTitle("Save preset " + juce::String(n))
             .withMessage("This overwrites preset " + juce::String(n) + " stored in the Pulse with its current settings.").withButton("Save").withButton("Cancel").withAssociatedComponent(this),
             [this, n](int result) { if (result == 1) session.savePresetSlot(n); });
     }
-    juce::String connectedText() const { return "Connected · unit ID " + juce::String(wm::pulse16::idText(session.unitId())); }
+    juce::String connectedText() const { return "Connected, unit ID " + juce::String(wm::pulse16::idText(session.unitId())); }
     void backupToFile() {
         chooser = std::make_unique<juce::FileChooser>("Save Pulse 16 backup", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("pulse16-backup.txt"), "*.txt");
         chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& fc) {
@@ -370,6 +390,7 @@ private:
         controlsOn = on;
         for (juce::Component* c : std::initializer_list<juce::Component*>{&clockBox, &rateBox, &resendRateB, &hpVol, &hpSrc, &hpCh, &hpMono, &bright, &keyClick, &metersTgl, &backupB}) c->setEnabled(on);
         restoreB.setEnabled(on);
+        for (auto* c : optBox) c->setEnabled(on);
         for (auto& s : inGain) s.setEnabled(on);
         allPlus20.setEnabled(on);
         for (auto& s : outLvl) s.setEnabled(on);
@@ -378,6 +399,21 @@ private:
     }
     void refreshFromState() {
         const auto& st = session.state(); guard = true; syncClockButtons();
+        if (st.settingsKnown) {
+            for (int k = 0; k < optBox.size(); ++k) optBox[k]->setSelectedId(st.opt[wm::pulse16::optionList()[size_t(k)].id] + 1, juce::dontSendNotification);
+            if (st.opt[wm::pulse16::kOptBrightness] >= 0) bright.setValue(15 - st.opt[wm::pulse16::kOptBrightness], juce::dontSendNotification);
+            if (st.opt[wm::pulse16::kOptKeyClick] >= 0) keyClick.setToggleState(st.opt[wm::pulse16::kOptKeyClick] != 0, juce::dontSendNotification);
+        }
+        if (st.statusKnown) {
+            static const char* src[9] = {"BNC", "MADI 1", "MADI 2", "ADAT 1", "ADAT 2", "ADAT 3", "ADAT 4", "Dante", "own clock"};
+            infoText = "Firmware " + juce::String(st.fwMain) + "." + juce::String(st.fwSub).paddedLeft('0', 2) + ".  " + (st.locked ? "Locked" : "NOT LOCKED") + ", running at " + (st.running ? hz(st.running) : juce::String("(settling)")) + ".  Measured by the unit:";
+            for (int i : {0, 3, 4, 5, 6, 8}) infoText << (i ? ",  " : "  ") << src[i] << " " << hz(st.measured[i]);
+        }
+        if (partLoad && session.haveState() && session.partResult() > 0) { partLoad = false; statusLab.setText(session.partResult() == 1 ? "Loaded that part of the preset" : "The preset changed more than that; the rest was put back", juce::dontSendNotification); }
+        if (session.optionResultId() >= 0) {
+            juce::String n; for (auto& o : wm::pulse16::optionList()) if (o.id == session.optionResultId()) n = o.name;
+            const int res = session.optionResult(); optNote = n + (res == 1 ? ": changed, the unit confirms it." : res == 2 ? ": the unit kept its old value." : res == 3 ? ": moved the sample rate instead; the rate was put back." : ": waiting for the unit...");
+        }
         if (st.clockKnown) clockBox.setSelectedId(int(st.clock) + 1, juce::dontSendNotification);
         if (st.rateKnown) rateBox.setSelectedId(int(st.rate) + 1, juce::dontSendNotification);
         if (st.settingsKnown) {

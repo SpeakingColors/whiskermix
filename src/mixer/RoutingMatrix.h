@@ -26,7 +26,13 @@ public:
     void setMuted(int i, int o, bool v) { auto& f = f_.at(idx(i, o)); f = uint8_t(v ? f | 1 : f & ~1); }
     void setInverted(int i, int o, bool v) { auto& f = f_.at(idx(i, o)); f = uint8_t(v ? f | 2 : f & ~2); }
     int flags(int i, int o) const { return f_.at(idx(i, o)); }
-    void setFlags(int i, int o, int v) { f_.at(idx(i, o)) = uint8_t(v & 3); }
+    void setFlags(int i, int o, int v) { f_.at(idx(i, o)) = uint8_t(v & 63); }
+    // Matrix mono mode: the four crosspoints of one route (left and right of the channel to left and right of the output). Normal is left to left
+    // and right to right. A mono channel has only the first and the last: does it reach the left side, does it reach the right side.
+    enum Cross { LL = 0, RR = 1, LR = 2, RL = 3 };   // LR = channel left to output right
+    bool cross(int i, int o, Cross k) const { const bool bit = (f_.at(idx(i, o)) >> (2 + int(k))) & 1; return k <= RR ? !bit : bit; }
+    void setCross(int i, int o, Cross k, bool on) { auto& f = f_.at(idx(i, o)); const int m = 1 << (2 + int(k)); const bool bit = k <= RR ? !on : on; f = uint8_t(bit ? f | m : f & ~m); }
+    bool plain(int i, int o) const { return f_.at(idx(i, o)) < 4; }   // no crosspoint was changed
     // Add a row or column (the window grows as channels are added).
     void addInput() { g_.insert(g_.end(), size_t(out_), kNoRoute); f_.insert(f_.end(), size_t(out_), uint8_t(0)); ++in_; }
     void addOutput() { resize(in_, out_ + 1); }
@@ -53,7 +59,7 @@ private:
     size_t idx(int i, int o) const { return size_t(i) * size_t(out_) + size_t(o); }
     int in_, out_;
     std::vector<float> g_;
-    std::vector<uint8_t> f_;   // bit 0 = muted, bit 1 = phase inverted
+    std::vector<uint8_t> f_;   // bit 0 = muted, 1 = phase inverted, 2 and 3 = left to left and right to right switched off, 4 and 5 = left to right and right to left switched on
 };
 
 }  // namespace wm::mixer

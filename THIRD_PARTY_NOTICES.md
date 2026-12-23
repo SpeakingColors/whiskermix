@@ -31,3 +31,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## companion-module-rme-totalmix
+
+https://github.com/bitfocus/companion-module-rme-totalmix (MIT, Copyright (c) 2026 Daniel Jocher). WhiskerMix uses its Global OSC address names and value ranges as documentation (`src/mixer/GlobalOsc.h`); no code was copied.
+
+## Not covered by the licence
+
+The Studio 87 cat head logo is Studio 87's own artwork and trademark. It is shown in this program but is not free to reuse; replace it in your own versions.

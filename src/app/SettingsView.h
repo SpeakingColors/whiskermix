@@ -84,11 +84,11 @@ public:
         { head("Icon", cX[2]); head("Colour", cX[3]); head("Stereo", cX[4]); head("Hide in mixer", cX[5]); head("In use", cX[6]); }
         for (size_t i = 0; i < rows.size() && i < idx.size(); ++i) {
             int y = headH + int(i) * rowH, c = idx[i];
-            if (i % 2 == 0) { g.setColour(juce::Colour(0xff3a3d45)); g.fillRect(0, y, getWidth(), rowH); }
+            if (i % 2 == 0) { g.setColour(mock::tc(0xff3a3d45)); g.fillRect(0, y, getWidth(), rowH); }
             g.setColour(ink); g.setFont(juce::Font(10.5f)); g.drawText(label(c), cX[0], y, 70, rowH, juce::Justification::centredLeft, false);
-            if (mode == 2) { g.setColour(outputUsed(c) ? aqua : juce::Colour(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6); g.setColour(stripColour(mx.state().buses[size_t(c)].colour)); g.fillEllipse(float(cX[3]) - 14, float(y + rowH / 2 - 5), 10, 10); continue; }
+            if (mode == 2) { g.setColour(outputUsed(c) ? aqua : mock::tc(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6); g.setColour(stripColour(mx.state().buses[size_t(c)].colour)); g.fillEllipse(float(cX[3]) - 14, float(y + rowH / 2 - 5), 10, 10); continue; }
             bool used = false; for (int b = 0; b < rt.outputs(); ++b) used = used || (c < rt.inputs() && rt.routed(c, b));
-            g.setColour(used ? aqua : juce::Colour(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6);
+            g.setColour(used ? aqua : mock::tc(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6);
             g.setColour(stripColour(mx.state().channels[size_t(c)].colour)); g.fillEllipse(float(cX[3]) - 14, float(y + rowH / 2 - 5), 10, 10);
         }
     }
@@ -123,6 +123,7 @@ public:
     std::function<void()> onSettingsChanged;   // preferences changed
     std::function<juce::String()> audioStatus;       // what the audio device really opened (set by the app)
     std::function<juce::String()> loopStatus, hwStatus;   // hwStatus: what the Digiface link says
+    std::function<juce::String()> tmStatus, webStatus;   // the link to TotalMix; address and code of the phone remote
     std::function<juce::String()> clockStatus;   // result of the last clock change (Devices card)
     std::function<juce::StringArray()> loopList;     // outputs whose sound can be captured as computer audio (Windows)
     std::function<juce::StringArray()> deviceList;   // audio interfaces the build can open (set by the app)
@@ -171,7 +172,7 @@ private:
             if (s.kind == OptSpec::Toggle) { tog.setTooltip(s.tip); tog.onClick = [this] { put(tog.getToggleState() ? 1.0f : 0.0f); }; addAndMakeVisible(tog); }
             if (s.kind == OptSpec::Slider) {
                 sld.setSliderStyle(juce::Slider::LinearHorizontal); sld.setTextBoxStyle(juce::Slider::TextBoxRight, false, 58, 18); sld.setRange(double(s.lo), double(s.hi), double(s.step));
-                sld.setTextValueSuffix(s.suffix); sld.setColour(juce::Slider::thumbColourId, col::teal); sld.setDoubleClickReturnValue(true, double(s.def)); sld.setTooltip(s.tip);
+                sld.setTextValueSuffix(s.suffix); sld.setColour(juce::Slider::thumbColourId, col::teal); sld.setDoubleClickReturnValue(true, double(s.def)); sld.setTooltip(s.tip); sld.setScrollWheelEnabled(false);   // the wheel scrolls the page and never changes a value by accident
                 sld.onValueChange = [this] { put(float(sld.getValue())); }; addAndMakeVisible(sld);
             }
             if (s.kind == OptSpec::Seg) for (int i = 0; i < s.opts.size(); ++i) { auto* b = segs.add(new MockButton(s.opts[i])); b->radius = 3.0f; b->bold = true; b->fontSize = 10.0f; b->onClick = [this, i] { put(float(i)); sync(); }; addAndMakeVisible(b); }
@@ -186,9 +187,9 @@ private:
             if (drop.getNumItems() > 0) drop.setSelectedId(juce::jlimit(0, drop.getNumItems() - 1, int(v + 0.5f)) + 1, juce::dontSendNotification);
         }
         void paint(juce::Graphics& g) override {
-            g.setColour(juce::Colour(0xffeceae4)); g.setFont(juce::Font(11.0f)); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
-            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : s.hint;
-            if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? juce::Colour(0xffffd100) : juce::Colour(0xffb9b6ae)); g.setFont(juce::Font(10.0f)); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
+            g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(11.0f)); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
+            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
+            if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(juce::Font(10.0f)); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
         }
         void resized() override {
             auto r = getLocalBounds();
@@ -226,7 +227,7 @@ private:
                 for (int j = 0; j < cnt; ++j) o->cards[size_t(i + j)].r.setBottom(bot);
                 y = bot + gap;
             }
-            y1 = ys[0]; y2 = k > 1 ? ys[1] : y1; y3 = y;
+            y1 = ys[0]; y2 = k > 1 ? ys[1] : y1; y3 = k > 2 ? ys[2] : y;   // the Remote button jumps to the row with the remote control cards
             auto& rc = o->cards.back(); rc.r = {0, y, w, 30 + int(rc.rows.size()) * rowH + pad}; int yy = y + 30;
             for (auto& r : rc.rows) { r->setBounds(pad, yy, w - 2 * pad, rowH); yy += rowH; }
             totalH = rc.r.getBottom() + 8;
@@ -278,6 +279,7 @@ private:
             T("Highlight submix frame", "hiSubmix", true, "Orange frame around the output whose mix the faders show (SUBMIX mode)")});
         addCard("Operation", {real(T("Disable double-click fader actions", "noDbl", false, "Double-click on a fader or knob does not reset it"), [&st] { return st.doubleClickReset ? 0.0f : 1.0f; }, [&st](float v) { st.doubleClickReset = v < 0.5f; }),
             T("Lock the mixer", "lockUi", false, "Faders, knobs and buttons of the strips cannot be moved by accident. The control room, snapshots and remotes still work"),
+            S("Theme", "theme", 0, {"Dark", "Darker", "Light", "High contrast"}, "The colours of the window. The window is built again when you change it; sound and hardware keep running, the Pulse and TotalMix links reconnect"),
             T("Disable mouse wheel operation", "noWheel", false, "The mouse wheel does not move faders and knobs (scrolling the page still works)"),
             real(T("Save changes regularly (within 1 min)", "auto", true, "Writes autosave.wmix in the app data folder"), [&st] { return st.autosave ? 1.0f : 0.0f; }, [&st](float v) { st.autosave = v > 0.5f; }),
             real(T("Info bubbles on hover", "tips", true, "Show a short explanation when the mouse rests on a control"), [&st] { return st.tooltips ? 1.0f : 0.0f; }, [&st](float v) { st.tooltips = v > 0.5f; })});
@@ -294,8 +296,16 @@ private:
         OptSpec ld = T("Mackie display: names and values", "rcLcd", true, "Channel names and fader values on the unit's display. Off: only which strip the eight faders start at");
         OptSpec fk = T("F-keys A / B / C speakers", "rcFkeys", true, "F10, F11 and F12 select monitor A, B and C while the WhiskerMix window has the focus (on the MX Keys: Fn + F10 ...)"); fk.hint = "F10 F11 F12";
         addCard("Remote control", {midi, mk, ld, osc, L("OSC port in", "oscPort", 7001, 1024, 65535, 1, "", "UDP port WhiskerMix listens on. Set the remote's outgoing port to this (TotalMix typical: 7001 or 8000)"),
+            OptSpec{OptSpec::Note, "Open on the phone", "webStatus"}, T("Phone remote", "webOn", false, "A web page for any phone or tablet on your network: faders of every mix, mute, solo, monitors, dim, mono, talkback, snapshots. The page asks for the code shown here. Off = nothing listens"),
+            L("Phone remote port", "webPort", 8087, 1024, 65535, 1, "", "TCP port of the phone page"),
+            T("OSC meter levels", "oscLevels", false, "Sends the levels too, ten times a second. Off saves network traffic. Both OSC forms work: RME's classic table (/1/level1Left) and Global OSC (/level/in/0, in dBFS)"),
             T("OSC feedback", "oscFb", true, "Sends fader positions, dB values, names, mute, solo and the monitor buttons back to the device that last sent OSC, so the remote follows the mixer. Meter levels are not sent"),
             L("OSC port out", "oscPortOut", 9001, 1024, 65535, 1, "", "UDP port on the remote that feedback goes to. Set the remote's incoming port to this (TotalMix typical: 9001 or 9000)"), fk});
+#ifdef WM_JUCE_AUDIO
+        addCard("TotalMix link", {T("Control the hardware through TotalMix", "tmLink", false, "RME's driver holds the Digiface on Windows and macOS, so WhiskerMix works it through TotalMix FX (2.1 or later): faders, volumes, mutes, control room and meters both ways. Your TotalMix mix is read first and taken over, nothing changes when you switch it on. In TotalMix: Options, Settings, OSC, a free Remote Controller: In Use, address 127.0.0.1, the two ports below, Mode Global OSC; Details: Send changes, Send status, Send Level Messages. Then Options, Enable OSC Control"),
+            OptSpec{OptSpec::Note, "State", "tmStatus"},
+            L("TotalMix port incoming", "tmOut", 7002, 1024, 65535, 1, "", "The port TotalMix listens on (its Port incoming)"), L("TotalMix port outgoing", "tmIn", 9002, 1024, 65535, 1, "", "The port TotalMix sends to (its Port outgoing)")});
+#endif
         // after totalmix-volume-control (github.com/fgimian/totalmix-volume-control): same step limits (up to 6 dB in 0.5 steps, fine up to 3 dB in 0.25 steps)
         addCard("Volume keys", {S("Keyboard volume keys control", "rcVolKeys", 0, {"Main", "Linux output"}, "Main: the volume and mute keys move the playing monitor (WhiskerMix's key listener). Linux output: WhiskerMix leaves them to the desktop. Ctrl or Alt + a volume key is always left to the desktop"),
             L("Volume key step", "volStep", 2, 0.5f, 6, 0.5f, " dB", "How much one press of Volume up / down changes the playing monitor (also wm-monitor vol+ and vol- without a number)"),

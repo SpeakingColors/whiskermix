@@ -2,6 +2,7 @@
 // pill tabs, glowing knobs and faders with a dB scale. Pure JUCE, no extra dependencies (keeps offline builds working).
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "Theme.h"
 
 namespace wmui {
 
@@ -15,13 +16,14 @@ inline const char* stripColourName(int i) {
 }
 
 struct SodaLook : juce::LookAndFeel_V4 {
-    juce::Colour bg{0xff1f2125}, panel{0xff34373e}, raised{0xff3d4048}, text{0xffeceae4}, dim{0xffa8a59d}, teal{0xff01fcdc}, orange{0xffff9000}, line{0xff4a4e57};
+    juce::Colour bg{mock::tc(0xff1f2125)}, panel{mock::tc(0xff34373e)}, raised{mock::tc(0xff3d4048)}, text{mock::tc(0xffeceae4)}, dim{mock::tc(0xffa8a59d)}, teal{mock::tc(0xff01fcdc)}, orange{mock::tc(0xffff9000)}, line{mock::tc(0xff4a4e57)};
+    const juce::Colour onAccent{0xff1e1f23};   // text and ticks on the neon colours, the same in every theme
     SodaLook() {
         setColour(juce::ResizableWindow::backgroundColourId, bg);
         setColour(juce::TextButton::buttonColourId, raised);
         setColour(juce::TextButton::buttonOnColourId, teal);
         setColour(juce::TextButton::textColourOffId, text);
-        setColour(juce::TextButton::textColourOnId, bg);
+        setColour(juce::TextButton::textColourOnId, onAccent);
         setColour(juce::Label::textColourId, text);
         setColour(juce::ToggleButton::textColourId, text);
         setColour(juce::ToggleButton::tickColourId, teal);
@@ -32,7 +34,7 @@ struct SodaLook : juce::LookAndFeel_V4 {
         setColour(juce::PopupMenu::backgroundColourId, panel);
         setColour(juce::PopupMenu::textColourId, text);
         setColour(juce::PopupMenu::highlightedBackgroundColourId, teal);
-        setColour(juce::PopupMenu::highlightedTextColourId, bg);
+        setColour(juce::PopupMenu::highlightedTextColourId, onAccent);
         setColour(juce::TextEditor::backgroundColourId, bg);
         setColour(juce::TextEditor::textColourId, text);
         setColour(juce::TextEditor::outlineColourId, raised);
@@ -41,7 +43,7 @@ struct SodaLook : juce::LookAndFeel_V4 {
         setColour(juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
         setColour(juce::Slider::textBoxBackgroundColourId, juce::Colours::transparentBlack);
         setColour(juce::TooltipWindow::backgroundColourId, juce::Colour(0xff10304a));
-        setColour(juce::TooltipWindow::textColourId, text);
+        setColour(juce::TooltipWindow::textColourId, juce::Colour(0xffeceae4));
         setColour(juce::TooltipWindow::outlineColourId, teal);
         setColour(juce::ScrollBar::thumbColourId, raised);
     }
@@ -67,7 +69,7 @@ struct SodaLook : juce::LookAndFeel_V4 {
         if (on) {
             juce::Path t; t.startNewSubPath(box.getX() + s * 0.25f, box.getCentreY()); t.lineTo(box.getX() + s * 0.44f, box.getBottom() - s * 0.27f);
             t.lineTo(box.getRight() - s * 0.22f, box.getY() + s * 0.27f);
-            g.setColour(bg); g.strokePath(t, juce::PathStrokeType(2.2f));
+            g.setColour(onAccent); g.strokePath(t, juce::PathStrokeType(2.2f));
         }
         g.setColour(b.isEnabled() ? text : dim); g.setFont(11.5f);
         g.drawText(b.getButtonText(), r.withTrimmedLeft(s + 10.0f), juce::Justification::centredLeft);
@@ -95,13 +97,13 @@ struct SodaLook : juce::LookAndFeel_V4 {
             g.setColour(bg); g.fillRoundedRectangle(cx - 3, float(y), 6, float(h), 3);
             g.setColour(accent.withAlpha(0.55f)); g.fillRoundedRectangle(cx - 3, pos, 6, float(y + h) - pos, 3);
             auto cap = juce::Rectangle<float>(cx - 14, pos - 8, 28, 16);
-            g.setColour(juce::Colour(0xffe9e9ee)); g.fillRoundedRectangle(cap, 3);
+            g.setColour(mock::tc(0xffe9e9ee)); g.fillRoundedRectangle(cap, 3); if (mock::theme() == Theme::Light) { g.setColour(line); g.drawRoundedRectangle(cap, 3, 1.0f); }
             g.setColour(accent); g.fillRect(cap.getX() + 2, cap.getCentreY() - 1, cap.getWidth() - 4, 2.0f);
         } else if (st == juce::Slider::LinearHorizontal) {
             float cy = float(y) + float(h) / 2;
             g.setColour(bg); g.fillRoundedRectangle(float(x), cy - 3, float(w), 6, 3);
             g.setColour(accent.withAlpha(0.8f)); g.fillRoundedRectangle(float(x), cy - 3, pos - float(x), 6, 3);
-            g.setColour(juce::Colour(0xffe9e9ee)); g.fillEllipse(pos - 7, cy - 7, 14, 14);
+            g.setColour(mock::tc(0xffe9e9ee)); g.fillEllipse(pos - 7, cy - 7, 14, 14); if (mock::theme() == Theme::Light) { g.setColour(line); g.drawEllipse(pos - 7, cy - 7, 14, 14, 1.0f); }
         } else LookAndFeel_V4::drawLinearSlider(g, x, y, w, h, pos, 0, 0, st, s);
     }
     // Pill tab bar
@@ -125,11 +127,11 @@ struct SodaLook : juce::LookAndFeel_V4 {
 };
 
 // Panel card: rounded navy box with a small caps title
-inline void drawCard(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour titleCol = juce::Colour(0xffc7c9ff)) {
+inline void drawCard(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& title, juce::Colour titleCol = mock::tc(0xffc7c9ff)) {
     (void)titleCol;
-    g.setColour(juce::Colour(0xff34373e)); g.fillRoundedRectangle(r.toFloat(), 6.0f);
-    g.setColour(juce::Colour(0xff4a4e57)); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 6.0f, 1.0f);
-    if (title.isNotEmpty()) { juce::Font f(10.0f); f.setExtraKerningFactor(0.14f); g.setFont(f); g.setColour(juce::Colour(0xffa8a59d)); g.drawText(title.toUpperCase(), r.getX() + 11, r.getY() + 8, r.getWidth() - 24, 14, juce::Justification::centredLeft); }
+    g.setColour(mock::tc(0xff34373e)); g.fillRoundedRectangle(r.toFloat(), 6.0f);
+    g.setColour(mock::tc(0xff4a4e57)); g.drawRoundedRectangle(r.toFloat().reduced(0.5f), 6.0f, 1.0f);
+    if (title.isNotEmpty()) { juce::Font f(10.0f); f.setExtraKerningFactor(0.14f); g.setFont(f); g.setColour(mock::tc(0xffa8a59d)); g.drawText(title.toUpperCase(), r.getX() + 11, r.getY() + 8, r.getWidth() - 24, 14, juce::Justification::centredLeft); }
     g.setFont(juce::Font(12.0f));   // drop the letter-spaced title font so later text is normal
 }
 

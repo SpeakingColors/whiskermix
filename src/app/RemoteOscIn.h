@@ -13,11 +13,11 @@ public:
     RemoteOscIn() : juce::Thread("WhiskerMix OSC") {}
     ~RemoteOscIn() override { close(); }
     // Starts listening on this UDP port (or keeps listening when already on it). Returns false when the port cannot be opened.
-    bool open(int port) {
+    bool open(int port, bool thisComputerOnly = false) {
         if (sock && port == openPort) return true;
         close();
         auto s = std::make_unique<juce::DatagramSocket>(false);
-        if (!s->bindToPort(port)) return false;
+        if (!(thisComputerOnly ? s->bindToPort(port, "127.0.0.1") : s->bindToPort(port))) return false;
         sock = std::move(s); openPort = port; startThread();
         return true;
     }
@@ -29,7 +29,9 @@ public:
     juce::String remoteIp() const { std::lock_guard<std::mutex> l(mu); return lastIp; }
     // Sends packets to the last remote on this port. Returns false when there is no remote yet or a send failed.
     bool send(int port, const std::vector<std::vector<uint8_t>>& packets) {
-        const juce::String ip = remoteIp();
+        return sendTo(remoteIp(), port, packets);
+    }
+    bool sendTo(const juce::String& ip, int port, const std::vector<std::vector<uint8_t>>& packets) {
         if (ip.isEmpty() || port < 1 || port > 65535) return false;
         if (!out) out = std::make_unique<juce::DatagramSocket>(false);
         bool ok = true;
@@ -47,7 +49,7 @@ private:
             auto ms = wm::mixer::parseOscPacket(buf.data(), size_t(n));
             std::lock_guard<std::mutex> l(mu);
             if (!ms.empty()) lastIp = ip;
-            for (auto& m : ms) { if (q.size() >= 512) q.erase(q.begin()); q.push_back(std::move(m)); }
+            for (auto& m : ms) { if (q.size() >= 8192) q.erase(q.begin()); q.push_back(std::move(m)); }
         }
     }
     std::unique_ptr<juce::DatagramSocket> sock, out; int openPort = -1; mutable std::mutex mu; std::vector<wm::mixer::OscMessage> q; juce::String lastIp;

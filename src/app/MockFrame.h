@@ -25,7 +25,7 @@ public:
         }
         auto mk = [this](MockButton& b, const juce::String& t, const char* tip, std::function<void()> f) { b.setButtonText(t); b.setTooltip(tip); b.onClick = std::move(f); addAndMakeVisible(b); };
         mk(sizeB, juce::CharPointer_UTF8("\xE2\xA4\xA1 100%"), "UI size: drag any corner or edge to resize (aspect ratio kept); click to reset to 100%", [this] { if (resetSize) resetSize(); });
-        sizeB.fill = juce::Colours::transparentBlack; sizeB.edge = juce::Colour(0xff6a6f7a); sizeB.textCol = juce::Colour(0xffcfccc4); sizeB.radius = 15.0f;
+        sizeB.fill = juce::Colours::transparentBlack; sizeB.edge = mock::tc(0xff6a6f7a); sizeB.textCol = mock::tc(0xffcfccc4); sizeB.radius = 15.0f;
         mk(infoB, "i", "What this plugin does", [this] { app.showAbout(); }); mk(gearB, juce::CharPointer_UTF8("\xE2\x9A\x99"), "Settings: MIDI, I/O, controller maps, help", [this] { app.showOptionsMenu(&gearB); });
         for (auto* b : {&infoB, &gearB}) { b->circle = true; b->fill = mock::btn; b->fontSize = 14.0f; b->bold = true; }
         mk(wsB, juce::CharPointer_UTF8("\xF0\x9F\x92\xBE Workspace: Studio main \xE2\x96\xBE"), "Pick a saved workspace (snapshot)", [this] { app.showSnapshotMenu(&wsB); });
@@ -58,7 +58,7 @@ public:
         g.setColour(body); g.fillRect(kCheek, 0, kW - 2 * kCheek, kH);
         wood(g, 0, true); wood(g, kW - kCheek, false);
         // logo: the Studio 87 cat head
-        wmlogo::draw(g, {55.0f, 21.0f, 36.0f, 34.0f}, juce::Colour(0xff0e0d0c), juce::Colour(0xfff4efe6), 22.0f);
+        wmlogo::draw(g, {55.0f, 21.0f, 36.0f, 34.0f}, mock::tc(0xff0e0d0c), mock::tc(0xfff4efe6), 22.0f);
         // title
         g.setColour(ink); { juce::Font f(19.0f, juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.drawText("WHISKERMIX", 102, 22, 160, 21, juce::Justification::centredLeft, false); }
         g.setColour(mute); g.setFont(10.0f); g.drawText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 43, 160, 11, juce::Justification::centredLeft, false);

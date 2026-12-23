@@ -9,8 +9,10 @@
 
 namespace wmui {
 namespace col {  // Soda Pop palette
-const juce::Colour bg(0xff2a2c31), field(0xff1f2125), panel(0xff34373e), line(0xff4a4e57), text(0xffeceae4), teal(0xff01fcdc), mint(0xff02ebba),
-    orange(0xffff9000), yellow(0xffffd100), violet(0xffa43dff), pink(0xffff1383), title(0xffa8a59d), dim(0xffa8a59d);
+inline juce::Colour bg = mock::named(bg, 0xff2a2c31), field = mock::named(field, 0xff1f2125), panel = mock::named(panel, 0xff34373e), line = mock::named(line, 0xff4a4e57), 
+    text = mock::named(text, 0xffeceae4), teal = mock::named(teal, 0xff01fcdc), mint = mock::named(mint, 0xff02ebba), orange = mock::named(orange, 0xffff9000), 
+    yellow = mock::named(yellow, 0xffffd100), violet = mock::named(violet, 0xffa43dff), pink = mock::named(pink, 0xffff1383), title = mock::named(title, 0xffa8a59d), 
+    dim = mock::named(dim, 0xffa8a59d);
 }
 
 // Emoji choices for channel names (UTF-8 escapes, so every compiler reads them the same way).

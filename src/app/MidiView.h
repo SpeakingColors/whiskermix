@@ -101,7 +101,7 @@ public:
         int y = 0;
         for (auto& e : rows) {
             if (y + 20 > getHeight()) break;
-            if (e.warn) { g.setColour(juce::Colour(0xff3a2a20)); g.fillRect(0, y, getWidth(), 20); }
+            if (e.warn) { g.setColour(mock::tc(0xff3a2a20)); g.fillRect(0, y, getWidth(), 20); }
             g.setColour(col::dim); g.drawText(e.time, 8, y, 92, 20, juce::Justification::centredLeft);
             g.setColour(e.dir == "OUT" ? col::orange : col::mint); g.drawText(e.dir, 104, y, 36, 20, juce::Justification::centredLeft);
             g.setColour(col::title); g.drawText(e.type, 144, y, 70, 20, juce::Justification::centredLeft);

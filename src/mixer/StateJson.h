@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include "MixerModel.h"
 #include "RoutingMatrix.h"
@@ -144,7 +145,7 @@ inline std::string toJson(const State& st) {
            + ",\"bsolo\":" + b01(bu.solo) + ",\"rvOn\":" + b01(bu.reverbOn) + ",\"dlOn\":" + b01(bu.delayOn) + ",\"chOn\":" + b01(bu.chorusOn) + ",\"rvType\":" + std::to_string(int(bu.reverb.type))
            + ",\"hw\":" + std::to_string(bu.hwFirst) + ",\"st\":" + b01(bu.stereo) + ",\"fol\":" + std::to_string(bu.followOf) + ",\"fxr\":" + b01(bu.fxReturn)
            + ",\"chk\":" + std::to_string(bu.check) + ",\"polL\":" + b01(bu.polL) + ",\"polR\":" + b01(bu.polR) + ",\"trim\":" + num(bu.trimDb, 2) + ",\"lim\":" + b01(bu.limiter)
-           + ",\"own\":" + b01(bu.ownMix) + ",\"tkTo\":" + b01(bu.talkTo) + ",\"noTr\":" + b01(bu.noTrim) + ",\"colour\":" + std::to_string(bu.colour) + ",\"emoji\":\"" + jsonEscape(bu.emoji) + "\",\"hide\":" + b01(bu.hidden) + ",\"nar\":" + b01(bu.narrow)
+           + ",\"own\":" + b01(bu.ownMix) + ",\"tkTo\":" + b01(bu.talkTo) + ",\"noTr\":" + b01(bu.noTrim) + ",\"loop\":" + b01(bu.loopback) + ",\"colour\":" + std::to_string(bu.colour) + ",\"emoji\":\"" + jsonEscape(bu.emoji) + "\",\"hide\":" + b01(bu.hidden) + ",\"nar\":" + b01(bu.narrow)
            + ",\"rmOn\":" + b01(bu.roomEqOn) + ",\"sub\":" + std::to_string(bu.subBus) + ",\"subOn\":" + b01(bu.subOn) + ",\"subHz\":" + num(bu.subHz, 1) + ",\"subDb\":" + num(bu.subDb, 1);
 #define X(k) o += ",\"rm_" #k "\":" + num(bu.room.k, 4);
         WM_FX_FIELDS(X)
@@ -262,7 +263,7 @@ inline bool fromJson(const std::string& s, State& st) {
         intField(s, p, e, "fol", b.followOf, -1, int(kStateMaxBuses));
         boolField(s, p, e, "fxr", b.fxReturn);
         intField(s, p, e, "chk", b.check, 0, 4); boolField(s, p, e, "polL", b.polL); boolField(s, p, e, "polR", b.polR); numField(s, p, e, "trim", b.trimDb, -12, 12); boolField(s, p, e, "lim", b.limiter);
-        boolField(s, p, e, "own", b.ownMix); boolField(s, p, e, "tkTo", b.talkTo); boolField(s, p, e, "noTr", b.noTrim); intField(s, p, e, "colour", b.colour, 0, 8); if (field(s, p, e, "emoji", v)) b.emoji = v;
+        boolField(s, p, e, "own", b.ownMix); boolField(s, p, e, "tkTo", b.talkTo); boolField(s, p, e, "noTr", b.noTrim); boolField(s, p, e, "loop", b.loopback); intField(s, p, e, "colour", b.colour, 0, 8); if (field(s, p, e, "emoji", v)) b.emoji = v;
         boolField(s, p, e, "hide", b.hidden); boolField(s, p, e, "nar", b.narrow); boolField(s, p, e, "rmOn", b.roomEqOn);
         intField(s, p, e, "sub", b.subBus, -1, int(kStateMaxBuses)); boolField(s, p, e, "subOn", b.subOn); numField(s, p, e, "subHz", b.subHz, 30, 200); numField(s, p, e, "subDb", b.subDb, -24, 12);
 #define X(k) numField(s, p, e, "rm_" #k, b.room.k, -1e6f, 1e6f);
@@ -295,11 +296,12 @@ inline bool fromJson(const std::string& s, State& st) {
     return true;
 }
 
+namespace detail { inline constexpr const char* kFlagChars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-_"; }
 // Workspace file = state + routing matrix. "routing" comes first and holds no nested braces.
 inline std::string toJson(const State& st, const RoutingMatrix& rt) {
     std::string g;
     for (size_t i = 0; i < rt.data().size(); ++i) { if (i) g += ","; g += detail::num(rt.data()[i], 2); }
-    std::string fl; for (int i = 0; i < rt.inputs(); ++i) for (int o = 0; o < rt.outputs(); ++o) fl += char('0' + rt.flags(i, o));   // per route: 1 = muted, 2 = phase, 3 = both
+    std::string fl; for (int i = 0; i < rt.inputs(); ++i) for (int o = 0; o < rt.outputs(); ++o) fl += detail::kFlagChars[rt.flags(i, o) & 63];   // per route, see RoutingMatrix: 1 = muted, 2 = phase, 3 = both, higher = crosspoints
     std::string body = toJson(st);   // starts with {"channels"
     return "{\"routing\":{\"in\":" + std::to_string(rt.inputs()) + ",\"out\":" + std::to_string(rt.outputs()) + ",\"f\":\"" + fl + "\",\"g\":[" + g + "]}," + body.substr(1);
 }
@@ -331,7 +333,7 @@ inline bool fromJson(const std::string& s, State& st, RoutingMatrix& rt) {
         p = stop; while (p < end && *p != ',') ++p; if (p < end) ++p;
     }
     const size_t fs = s.find("\"f\":\"", r);
-    if (fs != std::string::npos && fs < re) for (size_t q = 0; q < size_t(in) * size_t(out); ++q) { const size_t at = fs + 5 + q; if (at >= re || s[at] < '0' || s[at] > '3') break; n.setFlags(int(q / size_t(out)), int(q % size_t(out)), s[at] - '0'); }
+    if (fs != std::string::npos && fs < re) for (size_t q = 0; q < size_t(in) * size_t(out); ++q) { const size_t at = fs + 5 + q; const char* c = at < re ? std::strchr(detail::kFlagChars, s[at]) : nullptr; if (!c || !*c) break; n.setFlags(int(q / size_t(out)), int(q % size_t(out)), int(c - detail::kFlagChars)); }
     n.resize(int(ns.channels.size()), int(ns.buses.size()));
     if (s.find("\"own\":") == std::string::npos)   // files from before 0.6: a monitor that already had a mix of its own keeps it
         for (int b = 0; b < n.outputs(); ++b) { if (b == crMainIndex(ns) || !isMonitorBus(ns, b)) continue; for (int i = 0; i < n.inputs(); ++i) if (n.routed(i, b)) ns.buses[size_t(b)].ownMix = true; }

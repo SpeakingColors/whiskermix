@@ -12,8 +12,9 @@
 
 namespace wmui {
 namespace mx_ {
-const juce::Colour secBg(0xff1a1c1f), side(0xff22252a), bar(0xff1e2024), pill(0xff3a3e45), pillEdge(0xff555a63), slot(0xff1f2125),
-    ink(0xffeceae4), mute(0xffb9b6ae), yel(0xffffd100), lav(0xffc0a9fe), knobEdge(0xff1a1c1f);
+inline juce::Colour secBg = mock::named(secBg, 0xff1a1c1f), side = mock::named(side, 0xff22252a), bar = mock::named(bar, 0xff1e2024), pill = mock::named(pill, 0xff3a3e45), 
+    pillEdge = mock::named(pillEdge, 0xff555a63), slot = mock::named(slot, 0xff1f2125), ink = mock::named(ink, 0xffeceae4), mute = mock::named(mute, 0xffb9b6ae), 
+    yel = mock::named(yel, 0xffffd100), lav = mock::named(lav, 0xffc0a9fe), knobEdge = mock::named(knobEdge, 0xff1a1c1f);
 inline juce::Font f(float h, bool bold = false) { return juce::Font(h, bold ? juce::Font::bold : juce::Font::plain); }
 inline juce::Font mono(float h) { return juce::Font(juce::Font::getDefaultMonospacedFontName(), h, juce::Font::plain); }
 // Fader thumb top (px in the 120 px block) for a dB value, measured in the mockup.
@@ -39,14 +40,14 @@ inline void drawWrench(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour
     g.strokePath(handle, juce::PathStrokeType(s * 0.2f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
     juce::Path head; head.addEllipse(ctr.x + s * 0.02f, ctr.y - s * 0.48f, s * 0.46f, s * 0.46f);
     juce::Path jaw; jaw.addRectangle(0.0f, -s * 0.08f, s * 0.3f, s * 0.16f);
-    g.fillPath(head); g.setColour(juce::Colour(0xff3a3e45));
+    g.fillPath(head); g.setColour(mock::tc(0xff3a3e45));
     g.fillPath(jaw, juce::AffineTransform::rotation(-0.785f).translated(ctr.x + s * 0.42f, ctr.y - s * 0.4f));
 }
 
 // Round knob drawn like the mockup's (dark disc, yellow indicator).
 class MockKnob : public juce::Slider {
 public:
-    juce::Colour fill{0xff3a3e45};
+    juce::Colour fill{mock::tc(0xff3a3e45)};
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& w) override {
         if (wm::mixer::settings().getOpt("noWheel", 0) > 0.5f) juce::Component::mouseWheelMove(e, w); else juce::Slider::mouseWheelMove(e, w); }
     MockKnob() { setSliderStyle(RotaryVerticalDrag); setTextBoxStyle(NoTextBox, false, 0, 0); setRotaryParameters(juce::MathConstants<float>::pi * 1.2f, juce::MathConstants<float>::pi * 2.8f, true); }
@@ -82,18 +83,18 @@ public:
             g.setColour(mx_::slot); g.fillRect(box);
             const Side& sd = m[k]; float top = mx_::thumbTop(sd.rms) + 11.0f;
             if (sd.rms > -59.9f) {
-                juce::ColourGradient gr(juce::Colour(0xffff1383), 0, box.getY(), juce::Colour(0xff6cc9f5), 0, box.getBottom(), false);
-                gr.addColour(0.10, juce::Colour(0xffff1383)); gr.addColour(0.10001, juce::Colour(0xffa43dff)); gr.addColour(0.40, juce::Colour(0xffa43dff)); gr.addColour(0.40001, juce::Colour(0xff6cc9f5));
+                juce::ColourGradient gr(mock::tc(0xffff1383), 0, box.getY(), mock::tc(0xff6cc9f5), 0, box.getBottom(), false);
+                gr.addColour(0.10, mock::tc(0xffff1383)); gr.addColour(0.10001, mock::tc(0xffa43dff)); gr.addColour(0.40, mock::tc(0xffa43dff)); gr.addColour(0.40001, mock::tc(0xff6cc9f5));
                 g.setGradientFill(gr); g.fillRect(box.withTop(juce::jmax(box.getY(), top)));
             }
             if (sd.peak > -59.9f) { g.setColour(mx_::yel); g.fillRect(box.getX(), juce::jmax(box.getY(), mx_::thumbTop(sd.peak) + 11.0f), box.getWidth(), 1.0f); }
             if (sd.hold > sd.peak + 0.5f) { g.setColour(juce::Colours::white); g.fillRect(box.getX(), juce::jmax(box.getY(), mx_::thumbTop(sd.hold) + 11.0f), box.getWidth(), 1.0f); }
-            if (sd.ovr) { g.setColour(juce::Colour(0xffff2a2a)); g.fillRect(box.getX(), box.getY(), box.getWidth(), 4.0f); }
+            if (sd.ovr) { g.setColour(mock::tc(0xffff2a2a)); g.fillRect(box.getX(), box.getY(), box.getWidth(), 4.0f); }
         }
         g.setColour(mx_::slot); g.fillRoundedRectangle(41.0f, 11.0f, 3.0f, 109.0f, 2.0f);
         auto th = juce::Rectangle<float>(34.5f, mx_::thumbTop(db), 16.0f, 22.0f);
-        for (int y = 0; y < 22; y += 2) { g.setColour(((y / 2) % 2) == 0 ? juce::Colour(0xffcfcdc7) : juce::Colour(0xff8e8c87)); g.fillRect(th.getX(), th.getY() + float(y), 16.0f, 2.0f); }
-        g.setColour(ganged ? mx_::yel : juce::Colour(0xff1a1c1f)); g.drawRoundedRectangle(th, 2.0f, ganged ? 2.0f : 1.0f);   // yellow: in a fader group
+        for (int y = 0; y < 22; y += 2) { g.setColour(((y / 2) % 2) == 0 ? mock::tc(0xffcfcdc7) : mock::tc(0xff8e8c87)); g.fillRect(th.getX(), th.getY() + float(y), 16.0f, 2.0f); }
+        g.setColour(ganged ? mx_::yel : mock::tc(0xff1a1c1f)); g.drawRoundedRectangle(th, 2.0f, ganged ? 2.0f : 1.0f);   // yellow: in a fader group
     }
     std::function<void()> onMenu;   // right-click: the strip's menu, the fader stays where it is
     void mouseDown(const juce::MouseEvent& e) override { if (e.mods.isPopupMenu()) { if (onMenu) onMenu(); return; } if (e.mods.isShiftDown() && onShiftClick) { onShiftClick(); return; } dragging = true; drag(e); }
@@ -122,12 +123,12 @@ public:
         auto r = getLocalBounds().toFloat(); g.setColour(mx_::slot); g.fillRoundedRectangle(r, 4.0f);
         g.setColour(mx_::pill); g.fillRoundedRectangle(r.getRight() - 15.0f, 2.0f, 13.0f, 12.0f, 3.0f); g.setColour(mx_::yel); g.setFont(mx_::f(8.0f, true)); g.drawText(showScope ? "#" : juce::String(juce::CharPointer_UTF8("\xE2\x97\x87")), getWidth() - 15, 2, 13, 12, juce::Justification::centred, false);
         if (showScope) {
-            const float cx = 56.0f, cy = r.getHeight() * 0.5f, rad = cy - 3.0f; g.setColour(juce::Colour(0xff3a3d44)); juce::Path d; d.addQuadrilateral(cx, cy - rad, cx + rad, cy, cx, cy + rad, cx - rad, cy); g.strokePath(d, juce::PathStrokeType(1.0f)); g.drawLine(cx, cy - rad, cx, cy + rad, 0.5f); g.drawLine(cx - rad, cy, cx + rad, cy, 0.5f);
+            const float cx = 56.0f, cy = r.getHeight() * 0.5f, rad = cy - 3.0f; g.setColour(mock::tc(0xff3a3d44)); juce::Path d; d.addQuadrilateral(cx, cy - rad, cx + rad, cy, cx, cy + rad, cx - rad, cy); g.strokePath(d, juce::PathStrokeType(1.0f)); g.drawLine(cx, cy - rad, cx, cy + rad, 0.5f); g.drawLine(cx - rad, cy, cx + rad, cy, 0.5f);
             static float l[1024], q[1024]; const int n = scope ? scope(l, q, 700) : 0; float pk = 1.0e-4f; for (int i = 0; i < n; ++i) pk = juce::jmax(pk, std::fabs(l[i]), std::fabs(q[i]));
-            const float sc = rad * 0.5f / pk; g.setColour(juce::Colour(0xff01fcdc).withAlpha(0.75f));   // scaled to the loudest point: the shape shows at any level
+            const float sc = rad * 0.5f / pk; g.setColour(mock::tc(0xff01fcdc).withAlpha(0.75f));   // scaled to the loudest point: the shape shows at any level
             if (pk > 1.1e-4f) for (int i = 0; i < n; ++i) g.fillRect(cx + (q[i] - l[i]) * sc - 0.6f, cy - (l[i] + q[i]) * sc - 0.6f, 1.2f, 1.2f);
             g.setColour(mx_::mute); g.setFont(mx_::f(7.0f)); g.drawText("L", int(cx - rad * 0.5f) - 14, 6, 8, 9, juce::Justification::centred, false); g.drawText("R", int(cx + rad * 0.5f) + 6, 6, 8, 9, juce::Justification::centred, false);
-            g.drawText("corr", 100, 34, 34, 9, juce::Justification::centred, false); g.setFont(mx_::mono(9.0f)); g.setColour(corr < 0.0f ? juce::Colour(0xffff2a2a) : mx_::yel); g.drawText(juce::String(corr, 2), 98, 44, 38, 12, juce::Justification::centred, false);
+            g.drawText("corr", 100, 34, 34, 9, juce::Justification::centred, false); g.setFont(mx_::mono(9.0f)); g.setColour(corr < 0.0f ? mock::tc(0xffff2a2a) : mx_::yel); g.drawText(juce::String(corr, 2), 98, 44, 38, 12, juce::Justification::centred, false);
             return;
         }
         auto v = [](float x) { return x <= -119.0f ? juce::String("--") : juce::String(x, 1); };
@@ -136,12 +137,12 @@ public:
         g.drawText("I", 6, 18, 12, 12, juce::Justification::centredLeft, false); g.drawText("TP", 72, 18, 16, 12, juce::Justification::centredLeft, false);
         g.setColour(mx_::yel); g.drawText(v(m), 16, 4, 50, 12, juce::Justification::centredLeft, false); g.drawText(v(st), 84, 4, 50, 12, juce::Justification::centredLeft, false);
         g.drawText(v(in), 16, 18, 50, 12, juce::Justification::centredLeft, false);
-        g.setColour(tp > -1.0f ? juce::Colour(0xffff2a2a) : mx_::yel); g.drawText(v(tp), 90, 18, 44, 12, juce::Justification::centredLeft, false);
+        g.setColour(tp > -1.0f ? mock::tc(0xffff2a2a) : mx_::yel); g.drawText(v(tp), 90, 18, 44, 12, juce::Justification::centredLeft, false);
         g.setColour(mx_::mute); g.setFont(mx_::f(7.0f)); g.drawText("LUFS", 6, 31, 40, 9, juce::Justification::centredLeft, false); g.drawText("dBTP", 100, 31, 32, 9, juce::Justification::centredRight, false);
         const float x0 = 8.0f, w = r.getWidth() - 16.0f, y = 44.0f;
-        g.setColour(juce::Colour(0xff3a3d44)); g.fillRect(x0, y, w, 6.0f); g.setColour(mx_::mute); g.fillRect(x0 + w * 0.5f, y - 1.0f, 1.0f, 8.0f);
+        g.setColour(mock::tc(0xff3a3d44)); g.fillRect(x0, y, w, 6.0f); g.setColour(mx_::mute); g.fillRect(x0 + w * 0.5f, y - 1.0f, 1.0f, 8.0f);
         const float c = juce::jlimit(-1.0f, 1.0f, corr), px = x0 + w * (c + 1.0f) * 0.5f;
-        g.setColour(c < 0.0f ? juce::Colour(0xffff2a2a) : juce::Colour(0xff01fcdc)); g.fillRect(juce::jmin(px, x0 + w * 0.5f), y, std::fabs(px - (x0 + w * 0.5f)) + 1.0f, 6.0f);
+        g.setColour(c < 0.0f ? mock::tc(0xffff2a2a) : mock::tc(0xff01fcdc)); g.fillRect(juce::jmin(px, x0 + w * 0.5f), y, std::fabs(px - (x0 + w * 0.5f)) + 1.0f, 6.0f);
         g.setColour(mx_::mute); g.setFont(mx_::f(7.0f)); g.drawText("-1", int(x0), 52, 14, 9, juce::Justification::centredLeft, false); g.drawText("+1", int(x0 + w) - 14, 52, 14, 9, juce::Justification::centredRight, false);
         g.drawText("correlation", int(x0), 52, int(w), 9, juce::Justification::centred, false);
     }
@@ -172,12 +173,12 @@ public:
         auto tog = [this](MockButton& b, const juce::String& t, const char* tip) { b.setButtonText(t); b.setTooltip(tip); b.fill = mx_::pill; b.edge = mx_::pillEdge; b.textCol = mx_::mute; b.bold = true; b.fontSize = 8.0f; b.radius = 3.0f; addAndMakeVisible(b); };
         tog(m_, "M", "Mute"); tog(s_, "S", "Solo"); tog(dim_, "LINK", "Link the control room volumes: moving one moves the others by the same amount");
         for (auto* b : {&m_, &s_}) { b->fontSize = 9.0f; b->radius = 9.0f; }
-        m_.fillOn = juce::Colour(0xffff1383); m_.textOn = juce::Colours::white; s_.fillOn = mx_::yel; s_.textOn = mx_::mute.darker(5.0f); dim_.fillOn = juce::Colour(0xffff9000); dim_.textOn = juce::Colours::black; dim_.fontSize = 7.0f;
-        tog(t_, "T", "Trim: in SUBMIX mode the fader moves this channel in every mix at once (the channel fader) instead of only in the current submix"); t_.circle = true; t_.fillOn = juce::Colour(0xff01fcdc); t_.textOn = juce::Colours::black;
+        m_.fillOn = mock::tc(0xffff1383); m_.textOn = juce::Colours::white; s_.fillOn = mx_::yel; s_.textOn = mx_::mute.darker(5.0f); dim_.fillOn = mock::tc(0xffff9000); dim_.textOn = juce::Colours::black; dim_.fontSize = 7.0f;
+        tog(t_, "T", "Trim: in SUBMIX mode the fader moves this channel in every mix at once (the channel fader) instead of only in the current submix"); t_.circle = true; t_.fillOn = mock::tc(0xff01fcdc); t_.textOn = juce::Colours::black;
         tog(w_, "", "Channel settings (stereo, width, M/S, phase, EQ, dynamics, send)"); w_.icon = drawWrench; tog(fx_, "FX", "Open this channel's FX panel"); tog(d_, "D", "Dynamics on/off (Off = bypassed, the sound passes untouched)");
-        for (auto* b : {&w_, &fx_, &d_}) { b->fillOn = juce::Colour(0xffa43dff); b->textOn = juce::Colours::white; }
-        d_.fillOn = juce::Colour(0xffa43dff); fx_.fillOn = juce::Colour(0xff01fcdc); fx_.textOn = juce::Colours::black; w_.fillOn = juce::Colour(0xffff9000); w_.textOn = juce::Colours::black;
-        tog(st_, "ST", "Stereo: split a stereo strip into two mono strips, or join this mono strip with the next one"); st_.radius = 3.0f; st_.fillOn = juce::Colour(0xffff9000); st_.textOn = juce::Colours::black;
+        for (auto* b : {&w_, &fx_, &d_}) { b->fillOn = mock::tc(0xffa43dff); b->textOn = juce::Colours::white; }
+        d_.fillOn = mock::tc(0xffa43dff); fx_.fillOn = mock::tc(0xff01fcdc); fx_.textOn = juce::Colours::black; w_.fillOn = mock::tc(0xffff9000); w_.textOn = juce::Colours::black;
+        tog(st_, "ST", "Stereo: split a stereo strip into two mono strips, or join this mono strip with the next one"); st_.radius = 3.0f; st_.fillOn = mock::tc(0xffff9000); st_.textOn = juce::Colours::black;
         tog(go_, juce::CharPointer_UTF8("\xE2\x97\x82"), "Narrow this strip; the arrow on the narrow strip opens it again"); go_.radius = 3.0f;
         pan.setRange(-1.0, 1.0, 0.01); pan.setTooltip("Pan (pair: balance); double-click resets"); addAndMakeVisible(pan);
         addAndMakeVisible(fader); fader.toBack(); addAndMakeVisible(gainBox);
@@ -189,7 +190,7 @@ public:
         fader.onShiftClick = [this] { if (!isBus && onShiftFader) onShiftFader(this); };
         pan.onValueChange = [this] { if (isBus) bus().pan = float(pan.getValue()); else ch().pan = float(pan.getValue()); };
         m_.onClick = [this] { if (isBus) bus().mute = !bus().mute; else ch().mute = !ch().mute; refresh(); };
-        if (isBus) { s_.setButtonText("C"); s_.setTooltip("Cue: this output plays on the Cue/PFL output (Assign, Cue/PFL to; the playing monitor when none is set). Click again to stop"); s_.fillOn = juce::Colour(0xff01fcdc); }
+        if (isBus) { s_.setButtonText("C"); s_.setTooltip("Cue: this output plays on the Cue/PFL output (Assign, Cue/PFL to; the playing monitor when none is set). Click again to stop"); s_.fillOn = mock::tc(0xff01fcdc); }
         s_.onClick = [this] {
             if (isBus) wm::mixer::toggleCue(mx.state(), idx);
             else wm::mixer::setSolo(mx.state(), idx, !ch().solo, wm::mixer::settings().getOpt("exSolo", 0) > 0.5f);   // Settings: exclusive solo
@@ -205,7 +206,7 @@ public:
     wm::mixer::Channel& ch() { return mx.state().channels[size_t(idx)]; }
     wm::mixer::Bus& bus() { return mx.state().buses[size_t(idx)]; }
     juce::String name() { return isBus ? juce::String(bus().name) : juce::String(ch().name); }
-    juce::Colour colour() { return isBus ? (bus().colour > 0 ? stripColour(bus().colour) : juce::Colour(0xff6a6f7a)) : stripColour(ch().colour); }
+    juce::Colour colour() { return isBus ? (bus().colour > 0 ? stripColour(bus().colour) : mock::tc(0xff6a6f7a)) : stripColour(ch().colour); }
     // Meter values from the engine (dB, overs since the last call). The number above the fader shows the held peak, or the RMS level
     // in RMS mode (View options), and OVR after an over; it is updated twice per second, as in TotalMix (19.3).
     void setMeter(const float peak[2], const float rms[2], const int overs[2], double nowSec, float holdSec, bool rmsMode, bool rms3) {
@@ -239,30 +240,30 @@ public:
     }
     // Narrow strip (TotalMix 19.3, look from the mockup): colour bar, mute, the name upwards, a small level bar and the arrow that widens it.
     void paintNarrow(juce::Graphics& g) {
-        const float h = float(getHeight()); g.setColour(juce::Colour(0xff25282d)); g.fillRect(0.0f, 0.0f, float(kNarrow - 1), h);
-        g.setColour(juce::Colour(0xff1a1c1f)); g.fillRect(float(kNarrow - 1), 0.0f, 1.0f, h);
+        const float h = float(getHeight()); g.setColour(mock::tc(0xff25282d)); g.fillRect(0.0f, 0.0f, float(kNarrow - 1), h);
+        g.setColour(mock::tc(0xff1a1c1f)); g.fillRect(float(kNarrow - 1), 0.0f, 1.0f, h);
         g.setColour(mx_::bar); g.fillRect(0.0f, 3.0f, float(kNarrow - 1), 18.0f); g.setColour(colour()); g.fillRect(0.0f, 0.0f, float(kNarrow - 1), 3.0f);
         const std::string em = isBus ? bus().emoji : ch().emoji;
         if (!em.empty()) { g.setFont(mx_::f(10.0f)); g.setColour(mx_::ink); g.drawText(juce::String(juce::CharPointer_UTF8(em.c_str())), 0, 3, kNarrow - 1, 18, juce::Justification::centred, false); }
         { juce::Graphics::ScopedSaveState s(g); g.addTransform(juce::AffineTransform::rotation(-juce::MathConstants<float>::halfPi, 0.0f, 126.0f).translated(0.0f, 0.0f)); g.setFont(mx_::f(9.0f, true)); g.setColour(mx_::ink); g.drawText(name(), 0, 126 + 3, 80, 14, juce::Justification::centredLeft, true); }
         g.setColour(mx_::slot); g.fillRect(6.0f, 130.0f, 7.0f, 92.0f);
         const float f = juce::jlimit(0.0f, 1.0f, (narrowPk + 60.0f) / 66.0f), len = 92.0f * f;
-        if (len > 0) { g.setColour(narrowPk > -0.1f ? juce::Colour(0xffff2a2a) : narrowPk > -12.0f ? juce::Colour(0xffffd100) : juce::Colour(0xff01fcdc)); g.fillRect(6.0f, 222.0f - len, 7.0f, len); }
-        if (selected) { g.setColour(juce::Colour(0xff01fcdc)); g.drawRect(getLocalBounds().withTrimmedRight(1), 1); }
-        if (submixSelected && wm::mixer::settings().getOpt("hiSubmix", 1) > 0.5f) { g.setColour(juce::Colour(0xffff9000)); g.drawRect(getLocalBounds().withTrimmedRight(1), 2); }
+        if (len > 0) { g.setColour(narrowPk > -0.1f ? mock::tc(0xffff2a2a) : narrowPk > -12.0f ? mock::tc(0xffffd100) : mock::tc(0xff01fcdc)); g.fillRect(6.0f, 222.0f - len, 7.0f, len); }
+        if (selected) { g.setColour(mock::tc(0xff01fcdc)); g.drawRect(getLocalBounds().withTrimmedRight(1), 1); }
+        if (submixSelected && wm::mixer::settings().getOpt("hiSubmix", 1) > 0.5f) { g.setColour(mock::tc(0xffff9000)); g.drawRect(getLocalBounds().withTrimmedRight(1), 2); }
     }
     void paint(juce::Graphics& g) override {
         if (narrow()) { paintNarrow(g); return; }
         auto b = getLocalBounds().toFloat();
-        g.setColour(juce::Colour(0xff25282d)); g.fillRect(b.withTrimmedRight(1.0f));
-        g.setColour(juce::Colour(0xff1a1c1f)); g.fillRect(b.getRight() - 1.0f, 0.0f, 1.0f, b.getHeight());
+        g.setColour(mock::tc(0xff25282d)); g.fillRect(b.withTrimmedRight(1.0f));
+        g.setColour(mock::tc(0xff1a1c1f)); g.fillRect(b.getRight() - 1.0f, 0.0f, 1.0f, b.getHeight());
         g.setColour(colour()); g.fillRect(0.0f, 0.0f, float(kW - 1), 3.0f);
         g.setColour(mx_::bar); g.fillRect(0.0f, 3.0f, float(kW - 1), 18.0f);
         std::string em = isBus ? bus().emoji : ch().emoji; juce::String nm = name();
         g.setColour(mx_::ink); g.setFont(mx_::f(10.0f, true));
         g.drawText((em.empty() ? juce::String() : juce::String(juce::CharPointer_UTF8(em.c_str())) + " ") + nm, 2, 3, kW - 5, 18, juce::Justification::centred, true);
-        if (selected) { g.setColour(juce::Colour(0xff01fcdc)); g.drawRect(getLocalBounds().withTrimmedRight(1), 1); }
-        if (submixSelected && wm::mixer::settings().getOpt("hiSubmix", 1) > 0.5f) { g.setColour(juce::Colour(0xffff9000)); g.drawRect(getLocalBounds().withTrimmedRight(1), 2); }
+        if (selected) { g.setColour(mock::tc(0xff01fcdc)); g.drawRect(getLocalBounds().withTrimmedRight(1), 1); }
+        if (submixSelected && wm::mixer::settings().getOpt("hiSubmix", 1) > 0.5f) { g.setColour(mock::tc(0xffff9000)); g.drawRect(getLocalBounds().withTrimmedRight(1), 2); }
         {   // M/S pill, pan value box
             g.setColour(mx_::pill); g.fillRoundedRectangle(11.0f, 55.0f, 52.0f, 18.0f, 10.0f);
             g.setColour(mx_::slot); g.fillRoundedRectangle(44.0f, 32.0f, 14.0f, 13.0f, 3.0f);
@@ -270,7 +271,7 @@ public:
             float p = isBus ? bus().pan : ch().pan; g.drawText(juce::String(int(std::round(std::fabs(p) * 50))), 44, 32, 14, 13, juce::Justification::centred, false);
         }
         g.setFont(mx_::f(8.0f));
-        for (int k = 0; k < 2; ++k) { g.setColour(readOvr[k] ? juce::Colour(0xffff2a2a) : mx_::mute); g.drawText(readTxt[k], 14 + 23 * k, 75, 23, 11, juce::Justification::centred, false); }
+        for (int k = 0; k < 2; ++k) { g.setColour(readOvr[k] ? mock::tc(0xffff2a2a) : mx_::mute); g.drawText(readTxt[k], 14 + 23 * k, 75, 23, 11, juce::Justification::centred, false); }
         juce::String tag;   // an output with a listen check, polarity flip, trim or limiter shows it instead of its I/O name
         if (isBus) {
             const auto& ob = bus(); static const char* ck[5] = {"", "L ONLY", "R ONLY", "SIDE", "SWAP"};
@@ -281,7 +282,7 @@ public:
             if (ob.subOn && ob.subBus >= 0) tag += juce::String(tag.isEmpty() ? "" : " ") + "SUB";
             if (ob.limiter) tag += juce::String(tag.isEmpty() ? "" : " ") + "LIM";
         }
-        if (tag.isNotEmpty()) { g.setFont(mx_::f(8.0f)); g.setColour(juce::Colour(0xffff9000)); g.drawFittedText(tag, 1, 230, kW - 3, 12, juce::Justification::centred, 1, 0.7f); }
+        if (tag.isNotEmpty()) { g.setFont(mx_::f(8.0f)); g.setColour(mock::tc(0xffff9000)); g.drawFittedText(tag, 1, 230, kW - 3, 12, juce::Justification::centred, 1, 0.7f); }
         else if (showNames) { g.setFont(mx_::f(9.0f)); g.setColour(mx_::mute); g.drawText(hwLabel(), 0, 230, kW - 1, 12, juce::Justification::centred, false); }
     }
     void resized() override {
@@ -348,10 +349,10 @@ public:
     std::function<void()> onClose, onChanged, onSplit;
     MockSettings(wm::mixer::Mixer& m) : mx(m) {
         auto tog = [this](MockButton& b, const juce::String& t, const char* tip, juce::Colour on) { b.setButtonText(t); b.setTooltip(tip); b.fill = mx_::pill; b.edge = mx_::pillEdge; b.textCol = mx_::mute; b.bold = true; b.fontSize = 9.0f; b.radius = 4.0f; b.fillOn = on; b.textOn = juce::Colours::black; addAndMakeVisible(b); };
-        tog(stereo, "Stereo", "Stereo strip on/off: splits a pair into two mono strips, or joins with the next strip", juce::Colour(0xffff9000)); stereo.radius = 11.0f;
-        tog(ms, "M/S Proc", "Input pair is Mid/Side: decode to left/right (stereo strip only)", juce::Colour(0xffff9000));
-        tog(pl, juce::CharPointer_UTF8("\xC3\x98L"), "Invert phase of the left channel", juce::Colour(0xffff9000)); tog(pr, juce::CharPointer_UTF8("\xC3\x98R"), "Invert phase of the right channel (stereo strip)", juce::Colour(0xffff9000));
-        tog(fxB, "FX", "EQ on/off for this channel (Off = bypassed)", juce::Colour(0xff01fcdc)); tog(dynB, "Dynamics", "Dynamics on/off for this channel (Off = bypassed)", juce::Colour(0xffa43dff));
+        tog(stereo, "Stereo", "Stereo strip on/off: splits a pair into two mono strips, or joins with the next strip", mock::tc(0xffff9000)); stereo.radius = 11.0f;
+        tog(ms, "M/S Proc", "Input pair is Mid/Side: decode to left/right (stereo strip only)", mock::tc(0xffff9000));
+        tog(pl, juce::CharPointer_UTF8("\xC3\x98L"), "Invert phase of the left channel", mock::tc(0xffff9000)); tog(pr, juce::CharPointer_UTF8("\xC3\x98R"), "Invert phase of the right channel (stereo strip)", mock::tc(0xffff9000));
+        tog(fxB, "FX", "EQ on/off for this channel (Off = bypassed)", mock::tc(0xff01fcdc)); tog(dynB, "Dynamics", "Dynamics on/off for this channel (Off = bypassed)", mock::tc(0xffa43dff));
         close.setButtonText(juce::CharPointer_UTF8("\xC3\x97")); close.setTooltip("Close this panel"); close.fill = juce::Colours::transparentBlack; close.edge = juce::Colours::transparentBlack; close.fontSize = 13.0f; addAndMakeVisible(close);
         for (auto* k : {&width, &send}) { k->setTooltip(k == &width ? "Stereo width: 0 = mono, 1 = full stereo (default, fully right like TotalMix)" : "Send to the FX bus (last bus). Fully left = off"); addAndMakeVisible(*k); }
         width.setRange(0.0, 1.0, 0.01); width.setDoubleClickReturnValue(true, 1.0); send.setRange(-60.0, 0.0, 0.5); send.setDoubleClickReturnValue(true, -60.0);
@@ -372,8 +373,8 @@ public:
         width.setEnabled(s.stereoLinked); ms.setEnabled(s.stereoLinked); pr.setEnabled(s.stereoLinked); repaint();
     }
     void paint(juce::Graphics& g) override {
-        g.setColour(juce::Colour(0xff33363c)); g.fillRect(getLocalBounds());
-        g.setColour(juce::Colour(0xffff1383)); g.setFont(mx_::f(11.0f, true)); g.drawText("Settings", 6, 4, 80, 16, juce::Justification::centredLeft, false);
+        g.setColour(mock::tc(0xff33363c)); g.fillRect(getLocalBounds());
+        g.setColour(mock::tc(0xffff1383)); g.setFont(mx_::f(11.0f, true)); g.drawText("Settings", 6, 4, 80, 16, juce::Justification::centredLeft, false);
         g.setColour(mx_::mute); g.setFont(mx_::f(8.0f)); g.drawText("Width", wRect, juce::Justification::centred, false); g.drawText("FX SEND", sRect, juce::Justification::centred, false);
         g.setColour(mx_::yel); g.setFont(mx_::mono(9.0f)); g.drawText(juce::String(width.getValue(), 2), 72, 58, 32, 12, juce::Justification::centred, false);
         g.drawText(send.getValue() <= -59.9 ? juce::String("off") : juce::String(send.getValue(), 1), 72, 196, 32, 12, juce::Justification::centred, false);
@@ -398,7 +399,7 @@ class MockRow : public juce::Component {
 public:
     static constexpr int kBar = 16, kStripH = 247;
     std::function<void()> onCollapse;
-    MockRow(const juce::String& title, const juce::String& hint, bool purple = false) : titleTxt(title), hintTxt(hint), border(purple ? juce::Colour(0xffa43dff) : juce::Colour(0xff4a4e57)) { addAndMakeVisible(inner); inner.setInterceptsMouseClicks(false, true); }
+    MockRow(const juce::String& title, const juce::String& hint, bool purple = false) : titleTxt(title), hintTxt(hint), border(purple ? mock::tc(0xffa43dff) : mock::tc(0xff4a4e57)) { addAndMakeVisible(inner); inner.setInterceptsMouseClicks(false, true); }
     juce::Component inner; bool collapsed = false; int contentW = 0, offset = 0, innerH = kStripH;
     std::function<void(float)> onWheelY;
     int fullH() const { return collapsed ? kBar + 2 : innerH + kBar + 2; }
@@ -417,12 +418,12 @@ public:
         g.setColour(mx_::mute.withAlpha(0.6f)); g.setFont(mx_::f(8.0f)); if (getWidth() > 400) g.drawText(hintTxt, bar.getX() + 128, bar.getY(), 190, kBar, juce::Justification::centredLeft, false);
         if (!collapsed && contentW > viewW()) {
             auto tr = trackRect(); g.setColour(mx_::slot); g.fillRoundedRectangle(tr, 2.0f);
-            g.setColour(juce::Colour(0xff6a6f7a)); g.fillRoundedRectangle(thumbRect(), 2.0f);
+            g.setColour(mock::tc(0xff6a6f7a)); g.fillRoundedRectangle(thumbRect(), 2.0f);
         }
         if (!collapsed && pages() > 1) {
             g.setColour(mx_::mute); g.setFont(mx_::f(9.0f)); int x = bar.getRight() - 12 - 12 * pages() - 14;
             g.drawText(juce::CharPointer_UTF8("\xE2\x97\x82"), x, bar.getY(), 12, kBar, juce::Justification::centred, false);
-            for (int p = 0; p < pages(); ++p) { g.setColour(p == page() ? juce::Colour(0xff01fcdc) : mx_::mute); g.drawText(juce::String(p + 1), x + 12 + 12 * p, bar.getY(), 12, kBar, juce::Justification::centred, false); }
+            for (int p = 0; p < pages(); ++p) { g.setColour(p == page() ? mock::tc(0xff01fcdc) : mx_::mute); g.drawText(juce::String(p + 1), x + 12 + 12 * p, bar.getY(), 12, kBar, juce::Justification::centred, false); }
             g.setColour(mx_::mute); g.drawText(juce::CharPointer_UTF8("\xE2\x96\xB8"), x + 12 + 12 * pages(), bar.getY(), 12, kBar, juce::Justification::centred, false);
         }
     }
@@ -461,6 +462,10 @@ public:
     std::function<void(const std::string&)> onRecallSnap;   // recall with routing resize, ports and an undo step (AppView)
     std::function<void(bool)> onTestNoise;   // pink noise on the playing monitor (engine); level matching of the monitors
     std::function<bool()> testNoiseOn;
+    std::function<void(bool menu)> onRef;                       // REF button
+    void setRefState(bool on) { if (refB.getToggleState() != on) refB.setToggleState(on, juce::dontSendNotification); }
+    std::function<std::vector<std::string>()> appList;           // Windows: programs that make sound now; empty function = not in this build
+    std::function<bool()> tmLinked;                              // TotalMix does the mixing: its Loopback button is offered
     std::function<bool(bool isBus, int idx, float* peak, float* rms)> hwMeter;   // levels from the Digiface itself; false = none for this strip
     std::function<void()> onStoreSnap;      // store the mix as a new snapshot, on disk too
     std::function<void()> onSnapsChanged;   // a snapshot was renamed, overwritten or deleted
@@ -591,9 +596,16 @@ private:
             s->onMenuItems = [this](MockStrip* st, juce::PopupMenu& m) {
                 m.addItem(2, "Copy sends"); m.addItem(3, "Paste sends", !sendClip.empty()); m.addItem(4, "Clear sends"); m.addSeparator();
                 m.addItem(5, "Narrow strip", true, st->ch().narrow); m.addItem(6, "Narrow all in this row"); m.addItem(7, "Widen all in this row"); m.addItem(8, "Hide this strip (Settings, Channel layout shows it again)");
+                if (appList && st->ch().playback && st->ch().hwFirst >= 0) {   // Windows: the sound of one program on this strip
+                    juce::PopupMenu a; const std::string now = wm::mixer::settings().getStr("app" + std::to_string(st->ch().hwFirst)); appNames = appList(); if (!now.empty() && std::find(appNames.begin(), appNames.end(), now) == appNames.end()) appNames.push_back(now);
+                    a.addItem(39, "No program", true, now.empty()); for (size_t i = 0; i < appNames.size() && i < 50; ++i) a.addItem(40 + int(i), juce::String::fromUTF8(appNames[i].c_str()), true, appNames[i] == now);
+                    if (appNames.empty()) a.addItem(90, "Start a program and let it play something, then it shows here", false);
+                    m.addSeparator(); m.addSubMenu("Sound of a program", a);
+                }
             };
             s->onMenuChoice = [this](MockStrip* st, int r) {
                 const int c = st->idx; if (r >= 3 && onBeforeEdit) onBeforeEdit();
+                if (r >= 39 && r < 90 && st->ch().hwFirst >= 0) { const size_t i = size_t(r - 40); wm::mixer::settings().setStr("app" + std::to_string(st->ch().hwFirst), r == 39 || i >= appNames.size() ? std::string() : appNames[i]); if (r > 39 && i < appNames.size()) { auto n = juce::String::fromUTF8(appNames[i].c_str()); st->ch().name = (n.endsWithIgnoreCase(".exe") ? n.dropLastCharacters(4) : n).toStdString(); } if (onPrefs) onPrefs(); st->refresh(); st->repaint(); return; }
                 if (r == 2) sendClip = wm::mixer::copySends(rt, c); else if (r == 3) wm::mixer::pasteSends(rt, c, sendClip); else if (r == 4) wm::mixer::clearSends(rt, c);
                 else if (r == 5) st->ch().narrow = !st->ch().narrow;
                 else if (r == 6 || r == 7) { const bool pb = st->ch().playback; for (auto& x : mx.state().channels) if (x.playback == pb) x.narrow = r == 6; }
@@ -676,6 +688,7 @@ private:
                 if (bus != wm::mixer::crMainIndex(st)) m.addItem(3016, "Own mix (off: plays the Main mix)", true, ob.ownMix);
             }
             m.addSeparator(); m.addItem(3014, "Talkback reaches this output", !wm::mixer::isPhonesBus(st, bus), ob.talkTo || wm::mixer::isPhonesBus(st, bus)); m.addItem(3015, "No Trim (channel faders do not change this mix)", true, ob.noTrim);
+            if (tmLinked && tmLinked() && ob.hwFirst >= 0) m.addItem(3017, "Loopback (TotalMix: record this output)", true, ob.loopback);
             juce::PopupMenu cm, em; for (int i = 0; i < 9; ++i) cm.addItem(7000 + i, stripColourName(i), true, ob.colour == i);
             for (size_t i = 0; i < emojiList().size(); ++i) em.addItem(7100 + int(i), emojiList()[i].empty() ? juce::String("(no icon)") : juce::String(juce::CharPointer_UTF8(emojiList()[i].c_str())), true, emojiIndex(ob.emoji) == int(i));
             m.addSeparator(); m.addItem(7500, "Rename..."); m.addSubMenu("Colour", cm); m.addSubMenu("Icon", em); m.addItem(7501, "Narrow strip", true, ob.narrow); m.addItem(7502, "Hide this strip", bus != wm::mixer::crMainIndex(st));
@@ -697,7 +710,7 @@ private:
                 if (bus >= int(mx.state().buses.size())) return;
                 auto& ob = mx.state().buses[size_t(bus)];
                 if (r < 3005) ob.check = r - 3000; else if (r == 3010) ob.polL = !ob.polL; else if (r == 3011) ob.polR = !ob.polR; else if (r == 3012) ob.limiter = !ob.limiter;
-                else if (r == 3013) { ob.roomEqOn = !ob.roomEqOn; ob.room.eqOn = ob.roomEqOn; } else if (r == 3014) ob.talkTo = !ob.talkTo; else if (r == 3015) ob.noTrim = !ob.noTrim;
+                else if (r == 3013) { ob.roomEqOn = !ob.roomEqOn; ob.room.eqOn = ob.roomEqOn; } else if (r == 3014) ob.talkTo = !ob.talkTo; else if (r == 3015) ob.noTrim = !ob.noTrim; else if (r == 3017) ob.loopback = !ob.loopback;
                 else if (r == 3016) { if (!ob.ownMix) wm::mixer::copySubmix(rt, wm::mixer::crMainIndex(mx.state()), bus); ob.ownMix = !ob.ownMix; selectSubmix(bus); }
                 else if (r >= 4088) ob.trimDb = float(r - 4100);
                 refreshStrips(); if (onControlRoom) onControlRoom(); return;
@@ -768,26 +781,26 @@ private:
         b(muteAll, "M", "Master mute: lit while any channel is muted. Click to switch all mutes off; click again to switch the same ones on", [this] { wm::mixer::toggleMasterMute(mx.state(), master); refreshStrips(); });
         b(soloAll, "S", "Master solo: lit while any channel is soloed. Click to switch all solos off; click again to switch the same ones on", [this] { wm::mixer::toggleMasterSolo(mx.state(), master); refreshStrips(); });
         for (auto* x : {&muteAll, &soloAll}) { x->circle = true; x->fontSize = 9.0f; }
-        auto sh = [this, &b](MockButton& x, const juce::String& t, const char* tip, bool* flag) { b(x, t, tip, [this, &x, flag] { *flag = !*flag; x.setToggleState(*flag, juce::dontSendNotification); applyShow(); }); x.setToggleState(*flag, juce::dontSendNotification); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.fillOn = juce::Colour(0xff01fcdc); x.textOn = juce::Colours::black; };
+        auto sh = [this, &b](MockButton& x, const juce::String& t, const char* tip, bool* flag) { b(x, t, tip, [this, &x, flag] { *flag = !*flag; x.setToggleState(*flag, juce::dontSendNotification); applyShow(); }); x.setToggleState(*flag, juce::dontSendNotification); x.fill = mock::tc(0xff3308af); x.edge = mock::tc(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.fillOn = mock::tc(0xff01fcdc); x.textOn = juce::Colours::black; };
         sh(showFxB, "FX", "Show the FX button on channel strips", &showFx); sh(showTrimB, "TRIM", "Show the T (trim) button on channel strips", &showTrim); sh(showNamesB, "NAMES", "Show the hardware label under each strip", &showNames);
         b(storeB, "Store", "Store the current mix as a snapshot", [this] { if (onStoreSnap) onStoreSnap(); refreshSnaps(); });
         b(reverbB, juce::CharPointer_UTF8("FX \xC2\xB7 Reverb / Echo   \xE2\x96\xB8"), "Reverb and echo of the FX bus", [this] { if (onOpenReverb) onOpenReverb(); });
-        reverbB.fill = juce::Colour(0xff3308af); reverbB.edge = juce::Colour(0xff3308af); reverbB.textCol = juce::Colours::white; reverbB.radius = 3.0f; reverbB.fontSize = 9.0f;
+        reverbB.fill = mock::tc(0xff3308af); reverbB.edge = mock::tc(0xff3308af); reverbB.textCol = juce::Colours::white; reverbB.radius = 3.0f; reverbB.fontSize = 9.0f;
         b(crDim, "dim", "Dim the control room outputs by the dim amount; click again to return to the previous level", [this] { auto* f = cr0(); if (!f) return; bool v = !f->dim; eachCr([v](wm::mixer::Bus& b) { b.dim = v; }); refreshStrips(); });
         b(crMono, "mono", "Mono check: sums left and right on the control room outputs so you can hear if the mix holds in mono; click again for stereo (WhiskerMix's own output; the Digiface hardware mixer mono write is not decoded yet)", [this] { auto* f = cr0(); if (!f) return; bool v = !f->mono; eachCr([v](wm::mixer::Bus& b) { b.mono = v; }); refreshStrips(); });
-        for (auto* x : {&crDim, &crMono}) { x->fillOn = juce::Colour(0xffff9000); x->textOn = juce::Colours::black; x->fontSize = 10.0f; }
+        for (auto* x : {&crDim, &crMono}) { x->fillOn = mock::tc(0xffff9000); x->textOn = juce::Colours::black; x->fontSize = 10.0f; }
         dimKnob.setRange(-40.0, -3.0, 1.0); dimKnob.setDoubleClickReturnValue(true, -20.0); dimKnob.setTooltip("How far dim lowers the output, in dB (default -20; double-click resets)"); sidebar.addAndMakeVisible(dimKnob);
         dimKnob.onValueChange = [this] { float d = float(dimKnob.getValue()); eachCr([d](wm::mixer::Bus& b) { b.dimDb = d; }); sidebar.repaint(); };
         b(spkB, "monitor A", "Switch to the next monitor output (A, B, C, ...); only one plays at a time", [this] { wm::mixer::stepMonitor(mx.state(), 1); refreshStrips(); });
         spkB.setVisible(false);   // replaced by one button per monitor (monBtn)
         for (int k = 0; k < 5; ++k) {   // one button per monitor output: A B C (D E), like the mockup's control room; the lit one plays
             b(monBtn[k], juce::String::charToString(wm::mixer::monitorLetter(k)), "Play this monitor output; the others go silent (only one plays at a time)", [this, k] { wm::mixer::selectMonitor(mx.state(), k); refreshStrips(); });
-            monBtn[k].fillOn = juce::Colour(0xffff9000); monBtn[k].textOn = juce::Colours::black; monBtn[k].fontSize = 11.0f;
+            monBtn[k].fillOn = mock::tc(0xffff9000); monBtn[k].textOn = juce::Colours::black; monBtn[k].fontSize = 11.0f;
         }
         b(crLink, "link", "Link the monitor volumes (A, B, C, ...): moving one monitor's volume or pressing a volume key moves all the others by the same number of dB, so the level differences you set between them stay. Use it to compare a mix across monitors at matched loudness; click again to unlink", [this] { bool v = !monitorsLinked(); eachCr([v](wm::mixer::Bus& b) { b.link = v; }); refreshStrips(); });
-        crLink.fillOn = juce::Colour(0xff2dd4bf); crLink.textOn = juce::Colours::black; crLink.fontSize = 10.0f;
+        crLink.fillOn = mock::tc(0xff2dd4bf); crLink.textOn = juce::Colours::black; crLink.fontSize = 10.0f;
         b(crNoise, "noise", "Pink noise (-20 dBFS RMS, before the monitor volume) on the monitor that is playing, to match the loudness of the monitors with a meter. It follows the monitor you switch to, goes through that monitor's volume, and switches off by itself after five minutes. Start with the volume low.", [this] { if (onTestNoise) { onTestNoise(!(testNoiseOn && testNoiseOn())); syncNoiseButton(); } });
-        crNoise.fillOn = juce::Colour(0xffff6aa5); crNoise.textOn = juce::Colours::black; crNoise.fontSize = 10.0f;
+        crNoise.fillOn = mock::tc(0xffff6aa5); crNoise.textOn = juce::Colours::black; crNoise.fontSize = 10.0f;
         // TotalMix control room functions (RME guide 19.4): Recall, Talkback, External input; and Mute FX for WhiskerMix's own effects
         auto crCmd = [this](wm::mixer::MonitorCmd c) { wm::mixer::applyMonitorCmd(mx.state(), c); refreshStrips(); if (onControlRoom) onControlRoom(); };
         b(crRecall, "Recall", "Set the playing monitor to the listening level stored in Settings (Main out recall)", [crCmd] { crCmd(wm::mixer::MonitorCmd::Recall); });
@@ -795,11 +808,13 @@ private:
         b(crExt, "Ext. input", "Play the external input (Settings, External input) on the monitor outputs instead of the mix", [crCmd] { crCmd(wm::mixer::MonitorCmd::ExtInputToggle); });
         b(crMuteFx, "Mute FX", "Silence the FX sends and the reverb and echo (WhiskerMix's own effects)", [crCmd] { crCmd(wm::mixer::MonitorCmd::MuteFxToggle); });
         b(crFed, juce::CharPointer_UTF8("Main fed by  \xE2\x96\xBE"), "Choose which sources play on the monitor outputs; the routing of an unticked source is kept and comes back when ticked", [this] { showFedMenu(); });
-        for (auto* x : {&crTalk, &crExt, &crMuteFx}) { x->fillOn = juce::Colour(0xffff9000); x->textOn = juce::Colours::black; x->fontSize = 10.0f; }
+        for (auto* x : {&crTalk, &crExt, &crMuteFx}) { x->fillOn = mock::tc(0xffff9000); x->textOn = juce::Colours::black; x->fontSize = 10.0f; }
         crRecall.fontSize = 10.0f;
+        b(refB, "REF", "Reference track: a finished song at the loudness of your mix. Click to switch between mix and reference on the monitors; right-click to load a song, match, loop position", [this] { if (onRef) onRef(juce::ModifierKeys::currentModifiers.isPopupMenu()); });
+        refB.fillOn = mock::tc(0xffffd100); refB.textOn = juce::Colours::black; refB.fontSize = 9.0f; refB.setTriggeredOnMouseDown(true);
         b(assignB, juce::CharPointer_UTF8("Assign  \xE2\x96\xBE"), "Choose which outputs are the monitors (Main out A, B, C, ...), the phones and the cue, and which hardware channels or system output they use", [this] { showAssignMenu(); });
-        spkB.fillOn = juce::Colour(0xffff9000); spkB.textOn = juce::Colours::black; spkB.fontSize = 10.0f;
-        auto vo = [this](MockButton& x, const char* t, const char* tip) { x.setButtonText(t); x.setTooltip(tip); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.textCol = juce::Colours::white; x.fillOn = juce::Colours::white; x.textOn = juce::Colour(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.bold = true; sidebar.addAndMakeVisible(x); };
+        spkB.fillOn = mock::tc(0xffff9000); spkB.textOn = juce::Colours::black; spkB.fontSize = 10.0f;
+        auto vo = [this](MockButton& x, const char* t, const char* tip) { x.setButtonText(t); x.setTooltip(tip); x.fill = mock::tc(0xff3308af); x.edge = mock::tc(0xff3308af); x.textCol = juce::Colours::white; x.fillOn = juce::Colours::white; x.textOn = mock::tc(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.bold = true; sidebar.addAndMakeVisible(x); };
         vo(modeSub, "SUBMIX", "Routing mode SUBMIX: click an output to make it the current mix; the channel faders then set each channel's level in that output (T on a channel moves it in every mix). Right-click an output to copy, mirror or clear its mix"); vo(modeFree, "FREE", "Routing mode FREE: the channel faders are plain channel faders for every output; per-output levels are set on the Routing page");
         modeSub.setToggleState(true, juce::dontSendNotification);
         modeSub.onClick = [this] { routeFree = false; applySubmixMode(); };
@@ -809,10 +824,13 @@ private:
         meterPost.setToggleState(true, juce::dontSendNotification);
         meterPost.onClick = [this] { meterIsRms = false; meterPost.setToggleState(true, juce::dontSendNotification); meterRms.setToggleState(false, juce::dontSendNotification); };
         meterRms.onClick = [this] { meterIsRms = true; meterPost.setToggleState(false, juce::dontSendNotification); meterRms.setToggleState(true, juce::dontSendNotification); };
+        vo(meterFx, "POST", "Post FX: the input and playback meters show the level after the channel's own EQ, dynamics and effects. Off: the level that comes in");
+        eng.setPostFxMeters(wm::mixer::settings().getOpt("postFx", 0) > 0.5f); meterFx.setToggleState(eng.postFxMeters(), juce::dontSendNotification);
+        meterFx.onClick = [this] { const bool v = !eng.postFxMeters(); eng.setPostFxMeters(v); meterFx.setToggleState(v, juce::dontSendNotification); wm::mixer::settings().setOpt("postFx", v ? 1.0f : 0.0f); if (onPrefs) onPrefs(); };
         twoRow = wm::mixer::settings().getOpt("twoRow", 0) > 0.5f; vo(show2Row, "2 ROW", "Two rows: inputs and playbacks side by side, outputs below"); show2Row.setToggleState(twoRow, juce::dontSendNotification);
         show2Row.onClick = [this] { twoRow = !twoRow; show2Row.setToggleState(twoRow, juce::dontSendNotification); wm::mixer::settings().setOpt("twoRow", twoRow ? 1.0f : 0.0f); if (onPrefs) onPrefs(); relayoutRows(); };
-        for (auto* x : {&showFxB, &showTrimB, &showNamesB}) { x->fillOn = juce::Colours::white; x->textOn = juce::Colour(0xff3308af); }
-        auto menuBar = [this](MockButton& x, const juce::String& t, const char* tip, const char* what) { x.setButtonText(t); x.setTooltip(tip); x.fill = juce::Colour(0xff3308af); x.edge = juce::Colour(0xff3308af); x.textCol = juce::Colours::white; x.radius = 3.0f; x.fontSize = 9.0f; x.bold = true; sidebar.addAndMakeVisible(x);
+        for (auto* x : {&showFxB, &showTrimB, &showNamesB}) { x->fillOn = juce::Colours::white; x->textOn = mock::tc(0xff3308af); }
+        auto menuBar = [this](MockButton& x, const juce::String& t, const char* tip, const char* what) { x.setButtonText(t); x.setTooltip(tip); x.fill = mock::tc(0xff3308af); x.edge = mock::tc(0xff3308af); x.textCol = juce::Colours::white; x.radius = 3.0f; x.fontSize = 9.0f; x.bold = true; sidebar.addAndMakeVisible(x);
             x.onClick = [&x, what] { juce::PopupMenu m; m.addItem(1, juce::String(what) + " (coming soon)", false); m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&x)); }; };
         menuBar(groupsB, juce::CharPointer_UTF8("Groups   \xE2\x96\xB8"), "Fader, mute and solo groups (4 each), and the temporary fader group (Shift-click faders)", "Groups");
         groupsB.onClick = [this] { showGroupsMenu(); };
@@ -878,7 +896,7 @@ private:
     void layoutSidebar() {
         devLabel.setBounds(6, 6, 138, 22); undoB.setBounds(42, 34, 30, 22); redoB.setBounds(78, 34, 30, 22);
         muteAll.setBounds(40, 62, 22, 22); soloAll.setBounds(88, 62, 22, 22);
-        modeSub.setBounds(14, 126, 58, 16); modeFree.setBounds(78, 126, 58, 16); meterPost.setBounds(14, 158, 58, 16); meterRms.setBounds(78, 158, 58, 16);
+        modeSub.setBounds(14, 126, 58, 16); modeFree.setBounds(78, 126, 58, 16); meterPost.setBounds(14, 158, 38, 16); meterRms.setBounds(56, 158, 38, 16); meterFx.setBounds(98, 158, 38, 16);
         showFxB.setBounds(14, 190, 58, 16); showTrimB.setBounds(78, 190, 58, 16); show2Row.setBounds(14, 210, 58, 16); showNamesB.setBounds(78, 210, 58, 16);
         const int o = juce::jmax(0, sidebar.getHeight() - 620);   // Store, control room and the menus sit at the bottom, beside the control room strips
         sidebar.crOff = o;
@@ -886,7 +904,7 @@ private:
         loudPanel.setVisible(loudFits); if (loudFits) loudPanel.setBounds(6, 304 + o - 64, 138, 62);
         snaps.setBounds(10, 260, 130, 44 + o - (loudFits ? 68 : 0)); storeB.setBounds(6, 308 + o, 138, 20);
         crDim.setBounds(6, 356 + o, 66, 18); crMono.setBounds(78, 356 + o, 66, 18); dimKnob.setBounds(14, 380 + o, 30, 30); crLink.setBounds(52, 386 + o, 44, 18); crNoise.setBounds(100, 386 + o, 44, 18);
-        crRecall.setBounds(6, 436 + o, 66, 18); crTalk.setBounds(78, 436 + o, 66, 18); crExt.setBounds(6, 458 + o, 66, 18); crMuteFx.setBounds(78, 458 + o, 66, 18); crFed.setBounds(6, 480 + o, 138, 18);
+        crRecall.setBounds(6, 436 + o, 66, 18); crTalk.setBounds(78, 436 + o, 66, 18); crExt.setBounds(6, 458 + o, 66, 18); crMuteFx.setBounds(78, 458 + o, 66, 18); crFed.setBounds(6, 480 + o, 90, 18); refB.setBounds(100, 480 + o, 44, 18);
         assignB.setBounds(6, 502 + o, 138, 18); syncCr();   // syncCr places the monitor buttons (A B C ...) in the row under the dim knob
         groupsB.setBounds(6, 530 + o, 138, 18); presetsB.setBounds(6, 552 + o, 138, 18); reverbB.setBounds(6, 574 + o, 138, 18); remoteB.setBounds(6, 596 + o, 138, 18);
     }
@@ -960,9 +978,9 @@ private:
     struct Side : juce::Component {
         bool showCr = true; int crOff = 0;
         void paint(juce::Graphics& g) override {
-            auto r = getLocalBounds().toFloat().reduced(0.5f); g.setColour(mx_::side); g.fillRoundedRectangle(r, 6.0f); g.setColour(juce::Colour(0xff4a4e57)); g.drawRoundedRectangle(r, 6.0f, 1.0f);
-            auto bar = [&](int y, const char* t) { g.setColour(juce::Colour(0xff3308af)); g.fillRoundedRectangle(6.0f, float(y), 138.0f, 18.0f, 3.0f); g.setColour(juce::Colours::white); g.setFont(mx_::f(10.0f, true)); g.drawText(t, 12, y, 120, 18, juce::Justification::centredLeft, false); };
-            bar(92, "View options"); g.setColour(juce::Colour(0xff774bf9)); g.fillRect(6, 110, 138, 120);
+            auto r = getLocalBounds().toFloat().reduced(0.5f); g.setColour(mx_::side); g.fillRoundedRectangle(r, 6.0f); g.setColour(mock::tc(0xff4a4e57)); g.drawRoundedRectangle(r, 6.0f, 1.0f);
+            auto bar = [&](int y, const char* t) { g.setColour(mock::tc(0xff3308af)); g.fillRoundedRectangle(6.0f, float(y), 138.0f, 18.0f, 3.0f); g.setColour(juce::Colours::white); g.setFont(mx_::f(10.0f, true)); g.drawText(t, 12, y, 120, 18, juce::Justification::centredLeft, false); };
+            bar(92, "View options"); g.setColour(mock::tc(0xff774bf9)); g.fillRect(6, 110, 138, 120);
             g.setColour(juce::Colours::white); g.setFont(mx_::f(7.0f, true));
             g.drawText("ROUTING MODE", 6, 114, 138, 10, juce::Justification::centred, false); g.drawText("LEVEL METERS", 6, 146, 138, 10, juce::Justification::centred, false); g.drawText("SHOW", 6, 178, 138, 10, juce::Justification::centred, false);
             bar(238, "Snapshots");
@@ -974,7 +992,7 @@ private:
         int getNumRows() override { return owner ? int(owner->snapNames.size()) : 0; }
         void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override {
             if (!owner || r >= int(owner->snapNames.size())) return;
-            g.setColour(sel ? juce::Colour(0xff774bf9) : juce::Colour(0xff3a3e45)); g.fillRect(2, 3, 8, 8);
+            g.setColour(sel ? mock::tc(0xff774bf9) : mock::tc(0xff3a3e45)); g.fillRect(2, 3, 8, 8);
             g.setColour(mx_::ink); g.setFont(mx_::f(9.0f)); g.drawText(owner->snapNames[size_t(r)], 16, 0, w - 18, h, juce::Justification::centredLeft, true);
         }
         void listBoxItemClicked(int r, const juce::MouseEvent& e) override { if (owner && e.mods.isPopupMenu()) { owner->snapMenu(r); return; } if (owner && r < int(owner->snapNames.size())) { if (owner->onRecallSnap) owner->onRecallSnap(owner->snapNames[size_t(r)]); else { owner->mx.recall(owner->snapNames[size_t(r)]); owner->refreshAll(); } } }
@@ -997,10 +1015,10 @@ private:
     struct LockPane : juce::Component, juce::SettableTooltipClient {
         std::function<void(float)> onWheel; LockPane() { setTooltip("The mixer is locked (gear menu, Lock the mixer)"); }
         void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& w) override { if (onWheel) onWheel(w.deltaY); }
-        void paint(juce::Graphics& g) override { auto r = juce::Rectangle<int>(getWidth() - 74, 4, 68, 16); g.setColour(juce::Colour(0xffff9000)); g.fillRoundedRectangle(r.toFloat(), 4.0f); g.setColour(juce::Colours::black); g.setFont(mx_::f(9.0f, true)); g.drawText("LOCKED", r, juce::Justification::centred, false); }
+        void paint(juce::Graphics& g) override { auto r = juce::Rectangle<int>(getWidth() - 74, 4, 68, 16); g.setColour(mock::tc(0xffff9000)); g.fillRoundedRectangle(r.toFloat(), 4.0f); g.setColour(juce::Colours::black); g.setFont(mx_::f(9.0f, true)); g.drawText("LOCKED", r, juce::Justification::centred, false); }
     } lockPane;
-    wm::mixer::ChannelSends sendClip; bool subView = false;
-    Side sidebar; LoudPanel loudPanel; juce::Label devLabel; MockButton spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
+    std::vector<std::string> appNames; wm::mixer::ChannelSends sendClip; bool subView = false;
+    Side sidebar; LoudPanel loudPanel; juce::Label devLabel; MockButton refB, meterFx, spkB, monBtn[5], crLink, crNoise, crRecall, crTalk, crExt, crMuteFx, crFed, assignB, modeSub, modeFree, meterPost, meterRms, show2Row, groupsB, presetsB, remoteB; bool routeFree = false, meterIsRms = false, twoRow = false; MockButton undoB, redoB, muteAll, soloAll, showFxB, showTrimB, showNamesB, storeB, reverbB, crDim, crMono; MockKnob dimKnob; juce::Component body; juce::ListBox snaps; SnapModel snapModel; std::vector<std::string> snapNames;
     bool fxOpen_ = false, panelOpen_ = false, showFx = true, showTrim = true, showNames = true; int areaW = 816, settingsX = 0;
 };
 }  // namespace wmui

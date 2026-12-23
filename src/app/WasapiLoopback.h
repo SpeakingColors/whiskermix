@@ -69,6 +69,7 @@ public:
     }
     void stop() { running = false; if (th.joinable()) th.join(); }
     void setTargetRate(double r) { target = r; }
+    void setMuted(bool m) { muted = m; }   // a single program feeds the COMPUTER strip instead
     std::string status() { std::lock_guard<std::mutex> g(mu); return state; }
 
 private:
@@ -136,13 +137,13 @@ private:
                 }
                 pos -= double(frames);
                 if (frames) { lastL = l[frames - 1]; lastR = r[frames - 1]; }
-                if (!ol.empty()) { feed.write(0, ol.data(), int(ol.size())); feed.write(1, orr.data(), int(orr.size())); }
+                if (!ol.empty() && !muted) { feed.write(0, ol.data(), int(ol.size())); feed.write(1, orr.data(), int(orr.size())); }
             }
         }
         cleanup();
     }
     wm::engine::VirtualFeed& feed;
-    std::thread th; std::atomic<bool> running{false}; std::atomic<double> target{0.0};
+    std::thread th; std::atomic<bool> running{false}, muted{false}; std::atomic<double> target{0.0};
     std::mutex mu; std::string state = "loopback off";
 };
 #endif

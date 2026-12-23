@@ -59,6 +59,29 @@ int main() {
     s.onSysEx(unhex("f00011220102030405010000020227015001000101000000010f0000000000000000000000000000004600200001f7"));
     assert(st.settingsKnown && st.clock == Clock::Bnc && st.rate == Rate::k48 && st.hpVolumeVv == 0x27 && st.hpVolumeVv - 79 == -40);
     assert(st.hpSource == 1 && st.hpChannelCode == 0x50 && st.activePreset == 1);
+    // the options in the same block, against what the unit's screen showed that day: MIDI routing BOTH, BNC termination ON, MADI 96 kHz frame ON,
+    // MADI short frame OFF, key click ON, display brightness DARKEST, delay compensation SINGLE, language ENGLISH
+    assert(st.opt[kOptMidiRouting] == 0 && st.opt[kOptBnc] == 1 && st.opt[kOptMadi96] == 1 && st.opt[kOptMadiShort] == 0 && st.opt[kOptKeyClick] == 1 && st.opt[kOptBrightness] == 15 && st.opt[kOptDelayComp] == 0 && st.opt[kOptLanguage] == 0);
+    {   // status block, taken from the sample rate capture: before, settled, and on the way (id replaced)
+        s.onSysEx(unhex("f00011220102030405030000050801007f7f7f7f7f7f7f7f0000000303000000030363700104007f03030001000100000000f7"));
+        assert(st.statusKnown && st.fwMain == 5 && st.fwSub == 4 && st.locked && st.running == 3 && st.measured[8] == 3 && st.measured[3] == 3 && st.measured[4] == 3 && st.measured[5] == 0 && st.measured[0] == 0);
+        s.onSysEx(unhex("f00011220102030405030000050801007f7f7f7f7f7f7f7f0000000101000000020063500004007f03000001010100000000f7")); assert(!st.locked && st.running == 0 && st.measured[3] == 1 && st.measured[8] == 2);
+        // part of a preset: the unit changes the gains and, against the plan, one route: the route is put back
+        const size_t n0 = r.sent.size(); s.loadPresetPart(2, 1); assert(hex(r.sent[n0]) == "f0001122010203040502060101f7");
+        s.onSysEx(unhex("f0001122010203040550000014000014140e0e0e0e0000080800001c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1cf7")); assert(s.partResult() == 0 && r.sent.size() == n0 + 1);
+        s.onSysEx(unhex("f000112201020304055100020300010405060708090a0b0c0d060708090a0b0c0df7")); assert(s.partResult() == 1 && st.inputGainDb[0] == 0);
+        s.loadPresetPart(1, 1); s.onSysEx(unhex("f0001122010203040550001414000014140e0e0e0e0000080800001c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1cf7")); s.onSysEx(unhex("f000112201020304055100050300010405060708090a0b0c0d060708090a0b0c0df7"));
+        assert(s.partResult() == 2 && st.routeCol[0] == 2 && st.inputGainDb[0] == 20 && hex(r.sent.back()) == "f00011220102030405110002f7");
+    }
+    {   // an option is written, then read back; when the unit moves its sample rate instead, the rate is put back
+        const size_t n0 = r.sent.size(); s.setOption(kOptBnc, 0);
+        assert(r.sent.size() == n0 + 2 && hex(r.sent[n0]) == "f0001122010203040501" "0800f7" && hex(r.sent[n0 + 1]) == "f000112201020304050201f7" && s.optionResult() == 0);
+        s.onSysEx(unhex("f00011220102030405010000020227015001000001000000010f0000000000000000000000000000004600200001f7")); assert(s.optionResult() == 1 && s.optionResultId() == kOptBnc);
+        s.setOption(kOptBnc, 1); s.onSysEx(unhex("f00011220102030405010000020227015001000001000000010f0000000000000000000000000000004600200001f7")); assert(s.optionResult() == 2);
+        s.setOption(kOptBnc, 1); s.onSysEx(unhex("f00011220102030405010000020127015001000001000000010f0000000000000000000000000000004600200001f7"));
+        assert(s.optionResult() == 3 && hex(r.sent.back()) == "f000112201020304050102" "02f7" && st.rate == Rate::k48);
+        assert(meterFraction(0) == 0.0f && meterFraction(38) == 1.0f && meterFraction(60) == 1.0f);
+    }
     s.onSysEx(unhex("f00011220102030405010000000227015001000101000000010f0000000000000000000000000000004600200003f7"));
     assert(st.clock == Clock::Master && st.activePreset == 3);
     // echoes update the model (rate, clock, headphone, front panel fader and routing moves)

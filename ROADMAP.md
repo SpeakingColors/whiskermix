@@ -21,7 +21,8 @@ Standalone studio hub: TotalMix-style mixer for the RME Digiface USB, MIDI hub, 
 - [ ] Aggregation, MIDI-over-MADI or Dante
 - [x] Pulse 16 over DIN MIDI: SysEx codec, session and page (clock, sample rate, headphones, levels, routing, presets 1-6, brightness, key click). Built from RemoteFish captures, compiled and rendered headless; not yet tested on real hardware
 - [x] Pulse 16 backend: unit id learned from the probe, connection watchdog and meter polling, front panel echoes, backup and restore file, apply-state
-- [ ] Pulse 16: real commands for MIDI routing, MADI 96k frame, MADI short frame, BNC termination, delay compensation; meter scale and channel order (needs a capture with a steady tone); decode the undecoded state blocks (see docs/PULSE16-PROTOCOL.md)
+- [x] 0.7.0: TotalMix link (Windows, macOS), Global OSC, OSC meter levels, phone remote, program capture on Windows, matrix mono mode, post FX meters, reference track, themes, Pulse 16 options and measured rates (see docs/GAPS.md for what each still needs)
+- [x] Pulse 16: real commands for MIDI routing, MADI 96k frame, MADI short frame, BNC termination, delay compensation; meter scale and channel order (needs a capture with a steady tone); decode the undecoded state blocks (see docs/PULSE16-PROTOCOL.md)
 - [ ] Pulse 16: test on real hardware with the UM-ONE on Bazzite (Find Pulse, connect, every control)
 - [x] Named snapshots (full state copy) and workspace files (.wmix) with autosave
 - [x] Mixer: stereo split and join on hardware pairs like the TotalMix Stereo button

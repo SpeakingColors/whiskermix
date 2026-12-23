@@ -144,7 +144,12 @@ public:
                     if (isPfl) g = ch.solo ? 1.0 : 0.0;
                     else { g = amp(sendDb(m, c, from, src, mainBus)); inv = rt_ && c < rt_->inputs() && src < rt_->outputs() && rt_->inverted(c, src); }
                     if (g <= 0) continue;
-                    strip(ch, isPfl, x);
+                    double mk[2][2] = {{1, 0}, {0, 1}};   // matrix mono mode: [mix side][channel side]
+                    if (!isPfl && rt_ && c < rt_->inputs() && src < rt_->outputs() && !rt_->plain(c, src)) {
+                        using RM = RoutingMatrix;
+                        mk[0][0] = rt_->cross(c, src, RM::LL); mk[1][1] = rt_->cross(c, src, RM::RR); mk[1][0] = rt_->cross(c, src, RM::LR); mk[0][1] = rt_->cross(c, src, RM::RL);
+                    }
+                    strip(ch, isPfl, mk, x);
                     for (auto& r : x) for (auto& v : r) v *= g * cv * (inv ? -1 : 1);
                 }
                 for (int s = 0; s < (bu.stereo ? 2 : 1); ++s) for (int k = 0; k < (ch.stereoLinked ? 2 : 1); ++k) {
@@ -187,10 +192,10 @@ private:
         return wm::mixer::monitorSendDb(m.state(), c, b, f > -119.9f, f);
     }
     // Pan, width, M/S and phase of one strip: x[mix side][channel side]. The same rules as the software engine.
-    static void strip(const wm::mixer::Channel& ch, bool preFader, double x[2][2]) {
+    static void strip(const wm::mixer::Channel& ch, bool preFader, const double mk[2][2], double x[2][2]) {
         if (!ch.stereoLinked) {   // mono: constant power pan, -3 dB in the centre (the capture shows it)
             const double p = preFader ? 0.0 : ch.pan, s = ch.phaseL && !preFader ? -1 : 1;
-            x[0][0] = preFader ? 1 : s * std::cos((p + 1) * 0.78539816339744831); x[1][0] = preFader ? 1 : s * std::sin((p + 1) * 0.78539816339744831);
+            x[0][0] = preFader ? 1 : mk[0][0] * s * std::cos((p + 1) * 0.78539816339744831); x[1][0] = preFader ? 1 : mk[1][1] * s * std::sin((p + 1) * 0.78539816339744831);
             return;
         }
         const double w = std::max(0.0f, std::min(2.0f, ch.width));
@@ -198,8 +203,9 @@ private:
             double l = k == 0, r = k == 1;
             if (ch.midSide) { const double mid = l, sd = r; l = mid + sd; r = mid - sd; }
             const double mid = 0.5 * (l + r), sd = 0.5 * (l - r) * w;
-            x[0][k] = (mid + sd) * (preFader ? 1 : (ch.pan > 0 ? 1.0 - ch.pan : 1.0) * (ch.phaseL ? -1 : 1));
-            x[1][k] = (mid - sd) * (preFader ? 1 : (ch.pan < 0 ? 1.0 + ch.pan : 1.0) * (ch.phaseR ? -1 : 1));
+            const double a = (mid + sd) * (ch.phaseL && !preFader ? -1 : 1), b = (mid - sd) * (ch.phaseR && !preFader ? -1 : 1);
+            x[0][k] = (mk[0][0] * a + mk[0][1] * b) * (preFader ? 1 : ch.pan > 0 ? 1.0 - ch.pan : 1.0);
+            x[1][k] = (mk[1][0] * a + mk[1][1] * b) * (preFader ? 1 : ch.pan < 0 ? 1.0 + ch.pan : 1.0);
         }
     }
     void send(const std::vector<Word>& w) { if (!w.empty() && !tr_->bulkOut(pack(w))) failed_ = true; }
