@@ -68,8 +68,8 @@ struct SodaLook : juce::LookAndFeel_V4 {
         if (!on) { g.setColour(line.withAlpha(0.8f)); g.drawRoundedRectangle(r, 6.0f, 1.0f); }
     }
     juce::Font getTextButtonFont(juce::TextButton&, int) override { return juce::Font(mock::fs(11.5f), juce::Font::bold); }
-    juce::Font getComboBoxFont(juce::ComboBox&) override { return juce::Font(mock::fs(12.0f)); }
-    juce::Font getLabelFont(juce::Label&) override { return juce::Font(mock::fs(12.0f)); }
+    juce::Font getComboBoxFont(juce::ComboBox& b) override { return juce::Font(mock::fs(b.getHeight() >= 27 ? 14.0f : 12.0f)); }
+    juce::Font getLabelFont(juce::Label& l) override { return juce::Font(mock::fs(l.getHeight() >= 22 ? 14.0f : 12.0f)); }
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override {
         auto r = b.getLocalBounds().toFloat();
         float s = juce::jmin(18.0f, r.getHeight() - 4.0f);

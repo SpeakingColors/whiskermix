@@ -1,8 +1,13 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-23 (v0.9.0) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-23 (v0.9.1) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). Not yet: the Digiface's own mixer, TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.1
+- **Settings text is bigger**, and small text everywhere starts at Large.
+- **Darker** only darkens the background: cards, text, buttons and knobs keep their brightness.
+- **Mockup:** every page has the same width, scale, header and colours as the app, and taller pages scroll. Settings tabs and Inputs / Playbacks / Outputs can be clicked.
 
 ## Done in 0.9.0
 - **The mockup's own fonts** (IBM Plex Sans and Mono) come with the app, so text fits the same on every system.
