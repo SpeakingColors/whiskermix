@@ -31,6 +31,8 @@ public:
         app.onZoom = [this](int d) { if (!setSizePercent) return; static const int st[] = {60, 75, 90, 100, 110, 125, 150, 175, 200}; int p = 100;
             if (d > 0) { p = 200; for (int x : st) if (x > pct) { p = x; break; } } else if (d < 0) { p = 60; for (int x : st) if (x < pct) p = x; } setSizePercent(p); };
         sizeB.fill = juce::Colours::transparentBlack; sizeB.edge = mock::tc(0xff6a6f7a); sizeB.textCol = mock::tc(0xffcfccc4); sizeB.radius = 15.0f;
+        mk(topB, "Stay on top", "Keeps WhiskerMix above your other windows, so you see the meters while you play in your DAW. Click again to switch it off", [this] { app.setAlwaysTop(wm::mixer::settings().getOpt("alwaysTop", 0) < 0.5f); refreshQuick(); });
+        topB.fill = juce::Colours::transparentBlack; topB.edge = mock::tc(0xff6a6f7a); topB.textCol = mock::tc(0xffcfccc4); topB.radius = 15.0f; topB.setWantsKeyboardFocus(false); topB.fillOn = mock::aqua; topB.textOn = juce::Colours::black;
         mk(infoB, "i", "What this plugin does", [this] { app.showAbout(); }); mk(gearB, juce::CharPointer_UTF8("\xE2\x9A\x99"), "Settings: MIDI, I/O, controller maps, help", [this] { app.showOptionsMenu(&gearB); });
         for (auto* b : {&infoB, &gearB}) { b->circle = true; b->fill = mock::btn; b->fontSize = 14.0f; b->bold = true; }
         mk(wsB, juce::CharPointer_UTF8("\xF0\x9F\x92\xBE Workspace: Studio main \xE2\x96\xBE"), "Pick a saved workspace (snapshot)", [this] { app.showSnapshotMenu(&wsB); });
@@ -54,8 +56,17 @@ public:
     }
     bool keyPressed(const juce::KeyPress& k) override { return app.keyPressed(k); }   // also when a button of the top bar has the focus
     void showPage(int i) { page = i; app.showPage(i); layoutPage(); for (int k = 0; k < tabsBtn.size(); ++k) tabsBtn[k]->setToggleState(k == i, juce::dontSendNotification); repaint(); }
-    void timerCallback() override { refreshQuick(); auto t = juce::String(juce::CharPointer_UTF8("\xF0\x9F\x92\xBE Workspace: ")) + app.workspaceName() + juce::String(juce::CharPointer_UTF8(" \xE2\x96\xBE")); if (t != wsB.getButtonText()) wsB.setButtonText(t); }
-    void refreshQuick() { for (int i = 0; i < quick.size(); ++i) quick[i]->setToggleState(i == app.currentSlot(), juce::dontSendNotification); undoB.setEnabled(app.canUndo()); redoB.setEnabled(app.canRedo()); }
+    // Our own boxes and the system's file windows must not open behind a mixer that stays on top: it steps down while one is up.
+    void topStep() {
+#if defined(__linux__) && !defined(WM_JUCE_AUDIO)
+        bool box = dialogOpen(); for (int i = 0; i < juce::Component::getNumCurrentlyModalComponents(); ++i) box = box || dynamic_cast<juce::AlertWindow*>(juce::Component::getCurrentlyModalComponent(i)) != nullptr;
+        if (box == boxWas) return;
+        boxWas = box; if (wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f && app.onAlwaysOnTop) app.onAlwaysOnTop(!box);
+#endif
+    }
+    bool boxWas = false;
+    void timerCallback() override { topStep(); refreshQuick(); auto t = juce::String(juce::CharPointer_UTF8("\xF0\x9F\x92\xBE Workspace: ")) + app.workspaceName() + juce::String(juce::CharPointer_UTF8(" \xE2\x96\xBE")); if (t != wsB.getButtonText()) wsB.setButtonText(t); }
+    void refreshQuick() { for (int i = 0; i < quick.size(); ++i) quick[i]->setToggleState(i == app.currentSlot(), juce::dontSendNotification); undoB.setEnabled(app.canUndo()); redoB.setEnabled(app.canRedo()); topB.setToggleState(wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f, juce::dontSendNotification); }
     void setPercent(int p) { if (p != pct) { pct = p; sizeB.setButtonText(juce::String(juce::CharPointer_UTF8("\xE2\xA4\xA1 ")) + juce::String(p) + "%"); } }
     void paint(juce::Graphics& g) override {
         using namespace mock;
@@ -72,7 +83,7 @@ public:
     void resized() override {
         using namespace mock;
         int x = 275; for (int i = 0; i < tabsBtn.size(); ++i) { tabsBtn[i]->setBounds(x, 23, tabW[i], 30); x += tabW[i] + 3; }
-        sizeB.setBounds(881, 23, 59, 30); infoB.setBounds(958, 22, 32, 32); gearB.setBounds(996, 22, 32, 32);
+        topB.setBounds(782, 23, 90, 30); sizeB.setBounds(881, 23, 59, 30); infoB.setBounds(958, 22, 32, 32); gearB.setBounds(996, 22, 32, 32);
         wsB.setBounds(54, 64, 187, 28); for (int i = 0; i < 5; ++i) quick[i]->setBounds(244 + 29 * i, 64, 26, 28);
         saveB.setBounds(389, 64, 48, 28); loadB.setBounds(441, 64, 59, 28); undoB.setBounds(502, 64, 30, 28); redoB.setBounds(535, 64, 30, 28);
         layoutPage();
@@ -100,7 +111,7 @@ public:
     }
 private:
     AppView& app; int page = 0, pct = 100; int tabW[6] = {}; juce::OwnedArray<MockButton> fxSubB;
-    juce::OwnedArray<MockButton> tabsBtn, quick; MockButton sizeB, infoB, gearB, wsB, saveB, loadB, undoB, redoB;
+    juce::OwnedArray<MockButton> tabsBtn, quick; MockButton topB, sizeB, infoB, gearB, wsB, saveB, loadB, undoB, redoB;
 };
 
 // Window content: holds the frame at its design size and scales it to the window, aspect kept.

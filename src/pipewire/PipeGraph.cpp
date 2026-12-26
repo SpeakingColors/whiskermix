@@ -1,4 +1,6 @@
 #include "PipeGraph.h"
+#include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -36,6 +38,8 @@ struct PipeGraph::Impl {
     struct Meta { Impl* o = nullptr; uint32_t id = 0; pw_metadata* proxy = nullptr; spa_hook hook{}; bool isDefault = false; };
     std::unique_ptr<Meta> defaults, settings;
     std::string configured, current, before; bool taken = false, wasTake = false, haveBefore = false; int setQ = 0, setR = 0;
+    struct Caught { int channel = 0, tries = 0; bool letGo = false; };   // program port -> the interface channel it was made for
+    std::map<uint32_t, Caught> caught; std::map<uint32_t, int64_t> dropped; std::atomic<bool> dropping{false};   // direct connections being taken away, since when
     Config cfg; mutable std::mutex m; Status st;
 
     void poke() { if (loop && event) pw_loop_signal_event(pw_thread_loop_get_loop(loop), event); }
@@ -94,7 +98,7 @@ struct PipeGraph::Impl {
         o->poke();
     }
     static void onGone(void* u, uint32_t id) {
-        auto* o = static_cast<Impl*>(u); o->nodes.erase(id); o->ports.erase(id); o->links.erase(id);
+        auto* o = static_cast<Impl*>(u); o->nodes.erase(id); o->ports.erase(id); o->links.erase(id); o->dropped.erase(id);
         auto d = o->devs.find(id); if (d != o->devs.end()) { spa_hook_remove(&d->second->hook); pw_proxy_destroy(reinterpret_cast<pw_proxy*>(d->second->proxy)); o->devs.erase(d); }
         for (auto* x : {&o->defaults, &o->settings}) if (*x && (*x)->id == id) { spa_hook_remove(&(*x)->hook); pw_proxy_destroy(reinterpret_cast<pw_proxy*>((*x)->proxy)); if ((*x)->isDefault) { o->taken = false; } x->reset(); }
         o->poke();
@@ -120,6 +124,42 @@ struct PipeGraph::Impl {
     }
     unsigned channel(uint32_t node, bool out, const char* ch) const { for (auto& p : ports) if (p.second.node == node && p.second.out == out && p.second.channel == ch) return p.first; return 0; }
     void setMeta(Meta* x, const char* key, const char* type, const std::string& v) { if (x) pw_metadata_set_property(x->proxy, 0, key, v.empty() ? nullptr : type, v.empty() ? nullptr : v.c_str()); }
+
+    // ---- programs that play straight to the interface (a DAW with the Digiface as its device)
+    // A caught program is never put back on the direct way by us, not even when WhiskerMix closes: the speakers would jump to full level.
+    // It stays silent until it opens its sound device again. Only channels 1 and 2, the speakers: every other channel may be wired to a machine on purpose (an effect unit, a synth) and stays direct.
+    std::set<Link> planCatch(uint32_t dev, uint32_t mix, const Ports& p, const Config& c) {
+        std::set<Link> r; const bool on = c.catchDirect && !c.hardwareMix && dev && mix && p.devIn.size() >= 2;
+        for (auto it = caught.begin(); it != caught.end();) if (!ports.count(it->first)) it = caught.erase(it); else ++it;
+        if (!on) { caught.clear(); return r; }
+        unsigned to[2] = {0, 0};
+        for (int s = 0; s < int(c.strips.size()); ++s) { const auto& d = c.strips[size_t(s)]; if (!d.playback || d.hw < 0 || d.hw > 1 || s * 2 + 1 >= int(p.stripIn.size())) continue; to[d.hw] = p.stripIn[size_t(s * 2)]; if (d.stereo && d.hw == 0) to[1] = p.stripIn[size_t(s * 2 + 1)]; }
+        for (auto& l : links) for (int k = 0; k < 2; ++k) if (to[k] && l.second.second == p.devIn[size_t(k)]) {
+            const auto o = ports.find(l.second.first); if (o == ports.end() || o->second.node == mix) continue;
+            const auto n = nodes.find(o->second.node); if (n == nodes.end() || ours(n->second.name) || n->second.device) continue;   // our own devices and other sound cards
+            caught.insert({l.second.first, {k, 0, false}});
+        }
+        for (auto& x : caught) if (!x.second.letGo && to[x.second.channel]) r.insert({x.first, to[x.second.channel]});
+        return r;
+    }
+    // Once the way through the mixer is there, the direct one goes. If the system keeps putting the direct one back, it wins: never both at once.
+    int finishCatch(const std::set<Link>& detour, const Ports& p) {
+        std::set<Link> there; for (auto& l : links) there.insert(l.second);
+        int n = 0;
+        for (auto& x : caught) {
+            if (x.second.letGo) continue;
+            bool through = false; for (auto& l : detour) through = through || (l.first == x.first && there.count(l));
+            if (!through) continue;
+            ++n;
+            for (auto& l : links) if (l.second.first == x.first && x.second.channel < int(p.devIn.size()) && l.second.second == p.devIn[size_t(x.second.channel)]) {
+                const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+                const auto was = dropped.find(l.first); if (was != dropped.end() && now - was->second < 1500) continue;
+                if (was != dropped.end() || ++x.second.tries > 3) { x.second.letGo = true; std::fprintf(stderr, "whiskermix: a program insists on its direct connection, left as it is\n"); poke(); break; }
+                dropped[l.first] = now; pw_registry_destroy(reg, l.first);
+            }
+        }
+        dropping = !dropped.empty(); return n;
+    }
 
     void reconcile() {
         if (!synced || !core || closing) return;
@@ -156,7 +196,9 @@ struct PipeGraph::Impl {
             const unsigned sl = channel(n.first, false, "SL"); p.hdmi.push_back(sl ? sl : channel(n.first, false, "RL")); const unsigned sr = channel(n.first, false, "SR"); p.hdmi.push_back(sr ? sr : channel(n.first, false, "RR")); break;
         }
         // 3. connections: the microphone of an interface nobody chose stays closed
-        const auto want = planLinks(c.strips, c.buses, p, digi, digi || chosen, c.hardwareMix && digi);
+        auto want = planLinks(c.strips, c.buses, p, digi, digi || chosen, c.hardwareMix && digi);
+        const auto detour = planCatch(dev, mix, p, c);   // a program on the interface's own channels 1 and 2: through the first playback strip
+        for (const auto& l : detour) want.insert(l);
         std::set<Link> have; for (auto& l : links) have.insert(l.second);
         for (auto it = mine.begin(); it != mine.end();) if (!want.count(it->first)) { drop(it->second); it = mine.erase(it); } else ++it;
         for (const auto& l : want) {
@@ -166,6 +208,7 @@ struct PipeGraph::Impl {
             auto x = create("link-factory", PW_TYPE_INTERFACE_Link, PW_VERSION_LINK, pw_properties_new(PW_KEY_LINK_OUTPUT_PORT, a, PW_KEY_LINK_INPUT_PORT, b, PW_KEY_OBJECT_LINGER, "false", nullptr));
             if (x) { x->link = l; mine[l] = std::move(x); ++s.links; --s.missing; }
         }
+        s.caught = finishCatch(detour, p);
         const std::set<unsigned> di(p.devIn.begin(), p.devIn.end());
         for (auto& l : links) if (di.count(l.second.second)) { auto o = ports.find(l.second.first); if (o != ports.end() && o->second.node != mix) ++s.foreign; }
         s.hardwareMix = c.hardwareMix && digi;
@@ -217,6 +260,7 @@ void PipeGraph::stop() {
     pw_thread_loop_unlock(d.loop); pw_thread_loop_stop(d.loop);
     for (auto& x : d.mine) Impl::drop(x.second);
     for (auto& x : d.made) Impl::drop(x.second);
+    d.caught.clear(); d.dropped.clear();
     d.mine.clear(); d.made.clear();
     for (auto& x : d.devs) { spa_hook_remove(&x.second->hook); pw_proxy_destroy(reinterpret_cast<pw_proxy*>(x.second->proxy)); }
     d.devs.clear();
@@ -227,7 +271,7 @@ void PipeGraph::stop() {
     d.event = nullptr; d.reg = nullptr; d.core = nullptr; d.ctx = nullptr; d.loop = nullptr; d.nodes.clear(); d.ports.clear(); d.links.clear(); d.closing = false;
 }
 void PipeGraph::setConfig(const Config& c) {
-    { std::lock_guard<std::mutex> g(d_->m); if (d_->cfg == c) return; d_->cfg = c; }
+    { std::lock_guard<std::mutex> g(d_->m); if (d_->cfg == c && !d_->dropping) return; d_->cfg = c; }
     d_->poke();
 }
 PipeGraph::Status PipeGraph::status() const { std::lock_guard<std::mutex> g(d_->m); return d_->st; }

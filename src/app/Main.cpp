@@ -19,6 +19,7 @@
 #include "OneCopy.h"
 #if defined(__linux__) && !defined(WM_JUCE_AUDIO)
 #include "StatusItem.h"
+#include "StayOnTop.h"
 using TrayIcon = wmui::StatusItem;
 #else
 using TrayIcon = wmui::Tray;
@@ -57,6 +58,15 @@ public:
         const auto a = f.subtractedFrom(d->userArea); const float mx = juce::jmin(float(a.getWidth()) / wmui::mock::kW, float(a.getHeight()) / wmui::mock::kH), s = p <= 0 ? mx : juce::jmin(mx, p / 100.0f);
         setContentComponentSize(juce::roundToInt(wmui::mock::kW * s), juce::roundToInt(wmui::mock::kH * s)); setBounds(getBounds().constrainedWithin(a));
     }
+    void keepOnTop(bool on) {
+#if defined(__linux__) && !defined(WM_JUCE_AUDIO)
+        if (auto* p = getPeer()) if (wmui::stayOnTop(p->getNativeHandle(), on)) return;
+#endif
+        setAlwaysOnTop(on);
+    }
+    // The window manager forgets it when a window is hidden, so it is asked again each time the window shows.
+    void topSoon() { if (wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) juce::Timer::callAfterDelay(400, [safe = juce::Component::SafePointer<MainWindow>(this)] { if (safe && safe->isVisible() && wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) safe->keepOnTop(true); }); }
+    void visibilityChanged() override { juce::DocumentWindow::visibilityChanged(); if (isVisible()) topSoon(); }
     void closeButtonPressed() override { if (wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f) {
             if (wm::mixer::settings().getOpt("closeTold", 0) > 0.5f) { setVisible(false); return; }
             wm::mixer::settings().setOpt("closeTold", 1.0f); owned->keepPrefs();
@@ -137,7 +147,7 @@ public:
         const bool want = ask && digiface->canMix() && gs.digiface;
         if (want != wantHw) { wantHw = want; hwSince = now; }
         hwMix = want && now - hwSince > 700;
-        wm::pw::PipeGraph::Config c; c.device = set.getStr("pwDev"); c.takeDefault = set.getOpt("pwTake", 1) > 0.5f; c.hardwareMix = hwMix;
+        wm::pw::PipeGraph::Config c; c.device = set.getStr("pwDev"); c.takeDefault = set.getOpt("pwTake", 1) > 0.5f; c.catchDirect = set.getOpt("pwCatch", 1) > 0.5f; c.hardwareMix = hwMix;
         if (set.opt.count("buf")) c.quantum = bufferSize();
         if (set.opt.count("rate")) c.rate = sampleRate();
         bool chat = false; for (const auto& ch : st.channels) { const bool s = ch.playback && ch.hwFirst < 0 && !chat; chat = chat || s; c.strips.push_back({ch.hwFirst, ch.stereoLinked, ch.playback, s ? 1 : 0}); }
@@ -196,7 +206,7 @@ public:
         view->onDevice = [this](int i) { const auto d = graph.status().devices; wm::mixer::settings().setStr("pwDev", i >= 0 && i < int(d.size()) ? d[size_t(i)].first : ""); };
         view->audioStatus = [this] { return soundStatus(); };
         view->gapStatus = [this]() -> juce::String { const int n = pw.gaps(); return n == 0 ? juce::String("none since the start") : juce::String(n) + ", last at " + juce::Time(pw.lastGap() * 1000).toString(false, true, true, true); };
-        view->computerSound = [this]() -> juce::String { const auto s = graph.status(); return s.defaultTaken ? "arrives on ADAT 1/2, Software playback" : "output: choose WhiskerMix Computer"; };
+        view->computerSound = [this]() -> juce::String { const auto s = graph.status(); return juce::String(s.defaultTaken ? "arrives on ADAT 1/2, Software playback" : "output: choose WhiskerMix Computer") + (s.caught > 0 ? "; a DAW on the interface too" : ""); };
         view->audioDevices = [this] {
             std::vector<wmui::MockRoutingView::Dev> v; const auto s = graph.status();
             for (auto& d : s.devices) { const bool on = d.first == s.nodeName; v.push_back({d.second, on ? std::to_string(s.channelsIn) + " in + " + std::to_string(s.channelsOut) + " out" : "out", on ? "in use" : "", on}); }
@@ -283,8 +293,8 @@ public:
         addHdmi = [view] { view->addHdmiMonitor(); };
         page = view->openPage; section = [view](int s, int y) { view->showSettingsAt(s, y); }; place = [view](int& s, int& y) { view->settingsPlace(s, y); };
         view->onShowWindow = [this] { showWindow(); };
-        view->onAlwaysOnTop = [this](bool v) { if (window) window->setAlwaysOnTop(v); };
-        if (wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) window->setAlwaysOnTop(true);
+        view->onAlwaysOnTop = [this](bool v) { if (window) window->keepOnTop(v); };
+        window->topSoon();
         if (wm::mixer::settings().getOpt("noSaver", 0) > 0.5f) juce::Desktop::getInstance().setScreenSaverEnabled(false);
     }
     // The cat head in the system tray and the start at login follow their two settings.

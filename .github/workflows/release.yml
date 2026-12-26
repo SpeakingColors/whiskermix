@@ -67,7 +67,7 @@ jobs:
 
   macos:
     needs: manual
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
@@ -194,14 +194,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Test build. Free and open source. One zip with a folder per system: windows (installer .exe with uninstaller), macos (installer .pkg with Uninstall app), linux (WhiskerMix.flatpak: double click it; the folder without-flatpak is for systems without Flatpak and holds the Shimmer plugins); each folder has INSTALL.txt and the PDF manual. SHA-256 sums are inside the zip.
+          notes="**New in 0.9.8**
+          - Linux: a DAW that plays straight to the Digiface (Bitwig, for example) goes through WhiskerMix too. What it sends to channels 1 and 2 arrives on the first Software playback strip, so Main, dim, mute and the volume keys work on it. Its other channels stay direct. Tested with a stand-in Digiface and DAW, not yet with Bitwig. Switch: Settings, Devices.
+          - Stay on top: a button in the header keeps the window above your DAW.
+          - Enter confirms a new name, Esc cancels.
 
-          Made for an RME Digiface USB with a Ferrofish Pulse 16 DX. Not tested on anything else; other RME interfaces may work for the audio part and may or may not for the hardware mixer. The Linux Flatpak is installed and opened on a clean machine before each release. The Pulse 16 page was confirmed controlling a real unit on Windows. The Digiface hardware mixer code comes from USB captures and unit tests and has not yet been confirmed on real hardware. Works offline, no telemetry."
+          Free and open source. One zip with a folder per system: windows (installer .exe with uninstaller), macos (installer .pkg with Uninstall app), linux (WhiskerMix.flatpak: double click it; the folder without-flatpak is for systems without Flatpak and holds the Shimmer plugins); each folder has INSTALL.txt and the PDF manual. SHA-256 sums are inside the zip.
+
+          Made for an RME Digiface USB with a Ferrofish Pulse 16 DX. Not tested on anything else; other RME interfaces may work for the audio part and may or may not for the hardware mixer. The Linux Flatpak is installed and opened on a clean machine before each release. The Pulse 16 page was confirmed controlling a real unit on Windows. The Digiface hardware mixer code comes from USB captures and unit tests and does not yet move the volumes on real hardware, so the computer mixes. Works offline, no telemetry."
           if gh release view "$TAG" >/dev/null 2>&1; then
             # one download only: drop older assets, upload the new zip, refresh the notes
             for a in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do [ "$a" = "$ZIP" ] || gh release delete-asset "$TAG" "$a" -y; done
             gh release upload "$TAG" "$ZIP" --clobber
-            gh release edit "$TAG" --prerelease --title "$PRODUCT $TAG (test build)" --notes "$notes"
+            gh release edit "$TAG" --prerelease=false --title "$PRODUCT $TAG" --notes "$notes"
             exit 0
           fi
-          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --prerelease --title "$PRODUCT $TAG (test build)" --notes "$notes"
+          gh release create "$TAG" "$ZIP" --target "$GITHUB_SHA" --title "$PRODUCT $TAG" --notes "$notes"

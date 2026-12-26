@@ -1,6 +1,7 @@
 // MIDI hub page: device cards (name, icon, colour, channels, clock, log filters), snapshots of the device list,
 // live MIDI log from the real MIDI inputs, and the anonymised debug report. Model: src/mixer/MidiHub.h.
 #pragma once
+#include "StayOnTop.h"
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <atomic>
 #include <memory>
@@ -157,7 +158,7 @@ public:
         btn(fullB, "Full log", "Show more rows"); fullB.setClickingTogglesState(true); fullB.onClick = [this] { resized(); };
         btn(saveLogB, "Save log...", "Write the log to a text file");
         saveLogB.onClick = [this] { chooser = std::make_unique<juce::FileChooser>("Save MIDI log", juce::File(), "*.txt");
-            chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) {
+            dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) { dialogOpen() = false;
                 auto f = c.getResult(); if (f == juce::File()) return; juce::String s;
                 for (auto& e : hub.filtered(0)) s << e.time << " " << e.dir << " " << e.type << " " << e.text << "\n";
                 f.replaceWithText(s); }); };
@@ -176,7 +177,7 @@ public:
         btn(zipB, "Save .zip", "Save the report as a zip you can send yourself");
         zipB.setColour(juce::TextButton::buttonColourId, col::teal); zipB.setColour(juce::TextButton::textColourOffId, col::bg);
         zipB.onClick = [this] { chooser = std::make_unique<juce::FileChooser>("Save debug report", juce::File(), "*.zip");
-            chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) {
+            dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) { dialogOpen() = false;
                 auto f = c.getResult(); if (f == juce::File()) return; auto txt = report();
                 juce::ZipFile::Builder b;
                 JUCE_BEGIN_IGNORE_DEPRECATION_WARNINGS   // the raw-pointer overload exists in every JUCE 8 release

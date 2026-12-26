@@ -15,16 +15,18 @@ public:
     struct Config {
         std::string device;            // node name of the chosen output; empty = automatic (the Digiface, else the system's output)
         bool takeDefault = true;       // programs play into WhiskerMix (automatic device: only when it is the Digiface)
+        bool catchDirect = false;      // a program that plays straight to the interface's channels 1 and 2 is led through the first playback strip
         bool hardwareMix = false;      // the Digiface mixes: it gets the playback channels before the faders, the mixer's own outputs stay out of it
         int quantum = 0, rate = 0;     // 0 = left to the system
         std::vector<StripIn> strips; std::vector<BusOut> buses;
-        bool operator==(const Config& o) const { return device == o.device && takeDefault == o.takeDefault && hardwareMix == o.hardwareMix && quantum == o.quantum && rate == o.rate && strips == o.strips && buses == o.buses; }
+        bool operator==(const Config& o) const { return device == o.device && takeDefault == o.takeDefault && catchDirect == o.catchDirect && hardwareMix == o.hardwareMix && quantum == o.quantum && rate == o.rate && strips == o.strips && buses == o.buses; }
     };
     struct Status {
         bool running = false, deviceFound = false, digiface = false, defaultTaken = false, hardwareMix = false, hdmi = false;
         std::string device;            // description of the interface in use
         std::string nodeName; int channelsIn = 0, channelsOut = 0, links = 0, missing = 0;
         int foreign = 0;               // programs that play straight to the interface, past WhiskerMix
+        int caught = 0;                // channels of such programs that go through WhiskerMix now
         std::vector<std::pair<std::string, std::string>> devices;   // node name, description
     };
     PipeGraph();

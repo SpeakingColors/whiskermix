@@ -1,6 +1,7 @@
 // Top-level view: toolbar (undo, redo, snapshots, save, load) + tabs (Mixer, EQ/Comp, Routing).
 // Undo is automatic: when the state changes and no mouse drag is in progress, the previous state is pushed.
 #pragma once
+#include "StayOnTop.h"
 #include "DataDir.h"
 #include "CatHead.h"
 #include <algorithm>
@@ -175,10 +176,11 @@ public:
     std::function<void(bool)> onAlwaysOnTop;    // set by the app window
     // Options menu (the gear), like TotalMix FX: toggles, jumps to the settings sections, Reset Mix and Operational Mode.
     void keepPrefs() { savePrefs(); }
+    void setAlwaysTop(bool v) { wm::mixer::settings().setOpt("alwaysTop", v); if (onAlwaysOnTop) onAlwaysOnTop(v); savePrefs(); }
     void showOptionsMenu(juce::Component* anchor) {
         auto& st = wm::mixer::settings(); juce::PopupMenu m, reset;
         m.addItem(1, "Deactivate screensaver", true, st.getOpt("noSaver", 0) > 0.5f);
-        m.addItem(2, "Always on top", true, st.getOpt("alwaysTop", 0) > 0.5f);
+        m.addItem(2, "Stay on top", true, st.getOpt("alwaysTop", 0) > 0.5f);
         m.addItem(5, "Lock the mixer", true, st.getOpt("lockUi", 0) > 0.5f);
         m.addSeparator();
         m.addItem(3, "Enable MIDI control", true, st.getOpt("rcMidi", 0) > 0.5f);
@@ -207,7 +209,7 @@ public:
             auto go = [this](int sec) { if (openPage) openPage(5); settingsView.showSection(sec); };
             if (r == 21) { showKeys(); return; }
             if (r == 1) { bool v = s.getOpt("noSaver", 0) < 0.5f; s.setOpt("noSaver", v); juce::Desktop::getInstance().setScreenSaverEnabled(!v); savePrefs(); }
-            else if (r == 2) { bool v = s.getOpt("alwaysTop", 0) < 0.5f; s.setOpt("alwaysTop", v); if (onAlwaysOnTop) onAlwaysOnTop(v); savePrefs(); }
+            else if (r == 2) setAlwaysTop(s.getOpt("alwaysTop", 0) < 0.5f);
             else if (r == 5) { s.setOpt("lockUi", s.getOpt("lockUi", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
             else if (r == 3) { s.setOpt("rcMidi", s.getOpt("rcMidi", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
             else if (r == 4) { s.setOpt("rcOsc", s.getOpt("rcOsc", 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
@@ -629,12 +631,12 @@ private:
     }
     void save() {
         chooser = std::make_unique<juce::FileChooser>("Save workspace", juce::File(), "*.wmix");
-        chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) {
+        dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) { dialogOpen() = false;
             auto f = c.getResult(); if (f != juce::File()) f.replaceWithText(wm::mixer::toJson(mx.state(), rt)); });
     }
     void load() {
         chooser = std::make_unique<juce::FileChooser>("Load workspace", juce::File(), "*.wmix");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) {
+        dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) { dialogOpen() = false;
             auto f = c.getResult(); if (!f.existsAsFile()) return;
             wm::mixer::State s = mx.state(); wm::mixer::RoutingMatrix keep = rt;
             if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) { undo.push(current()); apply({s, rt}); if (onWorkspaceLoaded) onWorkspaceLoaded(); } });
@@ -732,7 +734,7 @@ private:
     }
     void loadRef() {
         chooser = std::make_unique<juce::FileChooser>("Load a reference song", juce::File::getSpecialLocation(juce::File::userMusicDirectory), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) {
+        dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& c) { dialogOpen() = false;
             const auto f = c.getResult(); if (!f.existsAsFile()) return;
             const auto err = wmref::load(f, eng.refTrack, double(eng.sampleRate()));
             if (err.isNotEmpty()) juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::WarningIcon, "Reference track", err); else { refName = f.getFileNameWithoutExtension(); eng.refTrack.on = true; } });

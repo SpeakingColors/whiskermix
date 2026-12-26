@@ -3,6 +3,7 @@
 // Options the app honours are wired (peak hold, OVR samples, RMS +3 dB, gain reduction, double-click reset, autosave, tooltips, dim amount);
 // the rest are stored in settings.json under "x_<name>" so they can be backed later.
 #pragma once
+#include "StayOnTop.h"
 #include "../mixer/MixerModel.h"
 #include "../mixer/RoutingMatrix.h"
 #include "../mixer/Settings.h"
@@ -318,6 +319,7 @@ private:
         addCard("Devices", {ifc, dv, D("Computer audio from", "loopSrc", 0, {"Windows default output"}, "Windows: captures what is played to this output and feeds the COMPUTER strip. Choose an output WhiskerMix does not play to"), OptSpec{OptSpec::Note, "Capture", "loopStatus"}, S("Sample rate", "rate", 1, {"44.1", "48", "88.2", "96", "176.4", "192"}, "ADAT channels per direction: 32 at 44.1/48, 16 at 88.2/96, 8 at 176.4/192 (Digiface USB, ADAT)"), ckm, S("Pulse on Digiface input", "clkPort", 0, {"1", "2", "3", "4"}, "Which optical input of the Digiface the Pulse is plugged into; the Digiface follows this input when the Pulse leads"), OptSpec{OptSpec::Note, "Clock", "clkStatus"}, S("Buffer (samples)", "buf", 5, {"32", "64", "128", "256", "512", "1024", "2048"}, "Same list as the RME driver: 32 to 2048 samples"), hw});
 #if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
         { std::vector<OptSpec> more = {T("Computer sound plays through WhiskerMix", "pwTake", true, "While WhiskerMix is open, the system's sound output is WhiskerMix Computer: browser, games and players arrive on the first Software playback strip. Closing WhiskerMix puts your own output back. Off: choose WhiskerMix Computer yourself in the system's sound settings"),
+            T("A DAW on the Digiface goes through WhiskerMix too", "pwCatch", true, "A program that plays straight to the interface, such as Bitwig with the Digiface as its device: what it sends to channels 1 and 2 arrives on the first Software playback strip, so its volume, Main and the volume keys work on it. Its other channels stay direct (an effect unit on 13/14 keeps working). When WhiskerMix closes or you switch this off, that program is silent until it opens its sound device again, so the speakers never jump to full level"),
             OptSpec{OptSpec::Note, "Computer sound", "pwNote"}, OptSpec{OptSpec::Note, "Sound gaps in the computer", "gapNote"},
             S("Mixing happens in", "mixAt", 0, {"Computer", "Digiface"}, "Computer: every effect works on every channel; inputs take the way through the computer, so you hear them a little later (see Buffer). Digiface (experimental): its own mixer does it without delay, as TotalMix does; effects then only work on the computer's sound. Needs the permission below. On the first real Digiface the levels came back but the volumes did not follow yet. Turn the speakers down first")};
           for (size_t k = 0; k < more.size(); ++k) { cards.back().rows.insert(cards.back().rows.begin() + long(2 + k), std::make_unique<OptRow>(more[k], this)); inner.addAndMakeVisible(*cards.back().rows[2 + k]); } }
@@ -361,12 +363,12 @@ private:
     }
     void exportSettings() {
         chooser = std::make_unique<juce::FileChooser>("Export settings", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("whiskermix-settings.json"), "*.json");
-        chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& fc) {
+        dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& fc) { dialogOpen() = false;
             auto f = fc.getResult(); if (f != juce::File()) f.replaceWithText(juce::String(wm::mixer::settings().toJson())); });
     }
     void importSettings() {
         chooser = std::make_unique<juce::FileChooser>("Import settings", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.json");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
+        dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) { dialogOpen() = false;
             auto f = fc.getResult(); if (f == juce::File() || !f.existsAsFile()) return;
             if (wm::mixer::settings().fromJson(f.loadFileAsString().toStdString())) { syncSettings(); if (onSettingsChanged) onSettingsChanged(); } });
     }

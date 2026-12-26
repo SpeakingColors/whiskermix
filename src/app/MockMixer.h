@@ -149,6 +149,14 @@ public:
 };
 
 // One strip of the page. A channel strip (isBus false) edits mixer.channels[idx]; a bus strip edits mixer.buses[idx].
+// Asks for a name: the field is ready to type in with the old name selected, Enter takes it, Esc cancels.
+inline void askName(const juce::String& title, const juce::String& now, std::function<void(const std::string&)> done) {
+    auto* aw = new juce::AlertWindow(title, "New name:", juce::MessageBoxIconType::NoIcon); aw->addTextEditor("n", now);
+    aw->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey)); aw->addButton("Cancel", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    aw->enterModalState(true, juce::ModalCallbackFunction::create([aw, done](int r) { const auto t = aw->getTextEditorContents("n").toStdString(); delete aw; if (r == 1) done(t); }), false);
+    for (int ms : {60, 250}) juce::Timer::callAfterDelay(ms, [w = juce::Component::SafePointer<juce::AlertWindow>(aw)] { if (w) if (auto* t = w->getTextEditor("n")) if (!t->hasKeyboardFocus(false)) { t->grabKeyboardFocus(); t->selectAll(); } });   // some window managers give a new window the keys late
+}
+
 class MockStrip : public juce::Component {
 public:
     static constexpr int kW = 74, kNarrow = 20;   // full strip, narrow strip (mockup)
@@ -307,11 +315,10 @@ public:
     void showMenu() { if (!isBus) lookMenu(); else if (onSubmixMenu) onSubmixMenu(this); }
     void mouseDoubleClick(const juce::MouseEvent& e) override { if (e.y < 21) rename(); }
     void rename() {
-        auto* aw = new juce::AlertWindow("Rename", "New name:", juce::MessageBoxIconType::NoIcon);
-        aw->addTextEditor("n", name()); aw->addButton("OK", 1); aw->addButton("Cancel", 0);
-        aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw, safe = juce::Component::SafePointer<MockStrip>(this)](int r) {
-            if (r == 1 && safe) { auto n = aw->getTextEditorContents("n").toStdString(); if (!n.empty()) { if (isBus) bus().name = n; else mx.rename(idx, n); repaint(); if (onLook) onLook(this); } }
-            delete aw; }), false);
+        askName("Rename", name(), [this, safe = juce::Component::SafePointer<MockStrip>(this)](const std::string& n) {
+            if (!safe || n.empty()) return;
+            if (isBus) bus().name = n; else mx.rename(idx, n);
+            repaint(); if (onLook) onLook(this); });
     }
 private:
     void lookMenu() {
@@ -891,8 +898,7 @@ private:
         m.showMenuAsync(juce::PopupMenu::Options(), [this, n, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
             if (!safe || r <= 0 || !onSnapEdit) return;
             if (r != 2) { onSnapEdit(r, n, {}); refreshSnaps(); return; }
-            auto* aw = new juce::AlertWindow("Rename snapshot", "New name:", juce::MessageBoxIconType::NoIcon); aw->addTextEditor("n", juce::String(n)); aw->addButton("OK", 1); aw->addButton("Cancel", 0);
-            aw->enterModalState(true, juce::ModalCallbackFunction::create([this, aw, n, safe](int k) { if (k == 1 && safe) { onSnapEdit(2, n, aw->getTextEditorContents("n").toStdString()); refreshSnaps(); } delete aw; }), false);
+            askName("Rename snapshot", juce::String(n), [this, n, safe](const std::string& t) { if (safe) { onSnapEdit(2, n, t); refreshSnaps(); } });
         });
     }
     void applyShow() { for (auto& s : strips) s->showParts(showFx, showTrim, showNames); }

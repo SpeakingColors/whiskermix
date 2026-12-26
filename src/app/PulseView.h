@@ -2,6 +2,7 @@
 // All values come from wm::pulse16::Session. Nothing is sent until the user changes a control, and the page shows
 // what the unit reported on connect (the unit's own screen can disagree with what it is really running).
 #pragma once
+#include "StayOnTop.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <array>
 #include <memory>
@@ -385,14 +386,14 @@ private:
     juce::String connectedText() const { return "Connected"; }
     void backupToFile() {
         chooser = std::make_unique<juce::FileChooser>("Save Pulse 16 backup", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("pulse16-backup.txt"), "*.txt");
-        chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& fc) {
+        dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting, [this](const juce::FileChooser& fc) { dialogOpen() = false;
             auto f = fc.getResult(); if (f == juce::File()) return;
             statusLab.setText(f.replaceWithText(wm::pulse16::toText(session.state())) ? "Backup saved: " + f.getFileName() : "Could not write " + f.getFileName(), juce::dontSendNotification);
         });
     }
     void restoreFromFile() {
         chooser = std::make_unique<juce::FileChooser>("Restore Pulse 16 backup", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory), "*.txt");
-        chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) {
+        dialogOpen() = true; chooser->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles, [this](const juce::FileChooser& fc) { dialogOpen() = false;
             auto f = fc.getResult(); if (!f.existsAsFile()) return;
             wm::pulse16::Pulse16State b;
             if (!wm::pulse16::fromText(f.loadFileAsString().toStdString(), b)) { statusLab.setText("Not a valid Pulse 16 backup file", juce::dontSendNotification); return; }

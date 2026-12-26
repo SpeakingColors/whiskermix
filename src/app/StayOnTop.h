@@ -1,0 +1,7 @@
+// Keeps the window above the others on Linux without making it anew (JUCE takes the window down and builds it again, which flashes): asks the
+// window manager with the standard _NET_WM_STATE message. KDE, GNOME and most others follow it, also for X11 programs on Wayland.
+#pragma once
+namespace wmui {
+inline bool& dialogOpen() { static bool b = false; return b; }   // a file window of the system is open: it is not ours, and would hide behind a window that stays on top
+bool stayOnTop(void* nativeWindow, bool on);   // false = could not ask
+}
