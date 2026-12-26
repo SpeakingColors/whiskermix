@@ -126,6 +126,7 @@ public:
     void tickGraph() {
         const auto& st = mixer->state(); auto& set = wm::mixer::settings();
         const auto now = juce::Time::getMillisecondCounter(); const auto gs = graph.status();
+        if (!gs.digiface) digiSince = 0; else if (digiSince == 0) digiSince = now | 1u; else if (digiSince != 2 && now - digiSince > 1500 && fixClock) { digiSince = 2; fixClock(); }   // once per connection
         const bool ask = set.getOpt("mixAt", 0) > 0.5f; if (!ask) { hwMix = wantHw = false; if (!gs.hardwareMix) digiface->setEnabled(false); } else digiface->setEnabled(true);
         const bool want = ask && digiface->canMix() && gs.digiface;
         if (want != wantHw) { wantHw = want; hwSince = now; }
@@ -270,6 +271,9 @@ public:
         window = std::make_unique<MainWindow>(view, !(hidden && wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f)); hidden = false;
         view->onStartup = [this] { applyTray(); }; applyTray();
         view->onTheme = [this](int t) { if (t != themeNow) juce::MessageManager::callAsync([this] { int sec = 0, y = 0; if (place) place(sec, y); openWindow(); if (page) page(5); if (section) section(sec, y); }); };
+#ifndef WM_JUCE_AUDIO
+        fixClock = [view] { view->restoreClock(); };
+#endif
         addHdmi = [view] { view->addHdmiMonitor(); };
         page = view->openPage; section = [view](int s, int y) { view->showSettingsAt(s, y); }; place = [view](int& s, int& y) { view->settingsPlace(s, y); };
         view->onShowWindow = [this] { showWindow(); };
@@ -315,7 +319,7 @@ private:
     juce::AudioDeviceManager adm; std::vector<std::pair<juce::String, juce::String>> devs; juce::String audioErr;
     std::unique_ptr<JuceAudio> jaudio;
 #else
-    wm::pw::PipeWireMixer pw; wm::pw::PipeGraph graph; bool wantHw = false, hwMix = false; juce::uint32 hwSince = 0;
+    wm::pw::PipeWireMixer pw; wm::pw::PipeGraph graph; bool wantHw = false, hwMix = false; juce::uint32 hwSince = 0, digiSince = 0; std::function<void()> fixClock;
     struct GraphTimer : juce::Timer { std::function<void()> onTick; void timerCallback() override { if (onTick) onTick(); } } graphTimer;
     std::thread audio;
 #endif

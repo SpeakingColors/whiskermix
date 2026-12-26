@@ -49,5 +49,12 @@ int main() {
     CHECK(wm::mixer::fromJson("{\"routing\":{\"in\":-5,\"out\":99999999,\"g\":[1]},\"channels\":[],\"buses\":[]}", st, rt) == false);
     CHECK(rt.inputs() == 2 && rt.get(0, 0) == -3.0f);
     std::puts("routing: passed");
+    {   // the saved clock choice after a restart
+        using namespace wm::routing;
+        CHECK(syncSourceToRestore(true, ClockMaster::Pulse, 1, "Internal") == 1 && syncSourceToRestore(true, ClockMaster::Pulse, 3, "Input 1") == 3);
+        CHECK(syncSourceToRestore(true, ClockMaster::Pulse, 1, "Input 1") == -1 && syncSourceToRestore(true, ClockMaster::Digiface, 1, "Internal") == -1);
+        CHECK(syncSourceToRestore(true, ClockMaster::Digiface, 1, "Input 2") == 0);
+        CHECK(syncSourceToRestore(false, ClockMaster::Pulse, 1, "Internal") == -1 && syncSourceToRestore(true, ClockMaster::Pulse, 1, "") == -1);
+    }
     return 0;
 }

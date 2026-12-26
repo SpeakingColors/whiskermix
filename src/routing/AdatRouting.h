@@ -101,6 +101,13 @@ inline ClockPlan planClock(ClockMaster m, int hz, int adatPort = 1) {
     }
     return p;
 }
+// After a start or a replug: the "Sync Source" the Digiface should get so it matches the saved choice, or -1 to leave it alone (no choice was
+// ever made, it is right already, or its state cannot be read). now = the kernel's text for the control: "Internal", "Input 1" ...
+inline int syncSourceToRestore(bool chosen, ClockMaster m, int adatPort, const std::string& now) {
+    if (!chosen || now.empty() || adatPort < 1 || adatPort > 4) return -1;
+    const int want = m == ClockMaster::Pulse ? adatPort : 0;
+    return now == (want == 0 ? std::string("Internal") : "Input " + std::to_string(want)) ? -1 : want;
+}
 // The amixer command that sets the Digiface "Sync Source" (card = number or card id as amixer takes it). Index order is the kernel's:
 // Internal = 0, Input 1 = 1, ... Input 4 = 4. Empty when the index is out of range.
 inline std::string digifaceSyncCommand(const std::string& card, int syncSource) {

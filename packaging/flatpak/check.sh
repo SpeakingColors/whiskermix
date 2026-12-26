@@ -34,5 +34,11 @@ pw-link -l > links.txt; pw-metadata > meta.txt
 for l in "whiskermix:Main L|playback_AUX0" "whiskermix:PH 33/34 L|playback_AUX32" "whiskermix-computer:monitor_FL|whiskermix:PB ADAT 1/2" "whiskermix:System out L|hdmi-stereo:playback_FL"; do
   grep -F -A4 -- "${l%%|*}" links.txt | grep -F -- '|->' | grep -qF -- "${l##*|}" || { cat links.txt x.log wp.log; fail "not connected: $l"; }; done
 grep "default.audio.sink" meta.txt | grep -q whiskermix-computer || { cat meta.txt; fail "the computer's sound does not go to WhiskerMix"; }
+# starts with the desktop: the entry is on the host, names the Flatpak, and what it runs works
+a=~/.config/autostart/whiskermix.desktop; [ -f "$a" ] || fail "no start entry for the desktop"
+cat "$a"; grep -qx "Exec=flatpak run $id --tray" "$a" || fail "the start entry does not start the Flatpak"
+flatpak kill $id; sleep 2; $(sed -n 's/^Exec=//p' "$a") > boot.log 2>&1 & sleep 10
+flatpak ps --columns=application | grep -q $id || { cat boot.log; fail "did not start the way the desktop starts it"; }
+pw-link -l | grep -A1 -F "whiskermix:Main L" | grep -qF playback_AUX0 || fail "started hidden, but the sound is not connected"
 cat x.log; flatpak kill $id
 echo "::notice::installed without a store, opened, and connected the computer, the interface and HDMI"

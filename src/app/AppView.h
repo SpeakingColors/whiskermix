@@ -411,6 +411,14 @@ private:
         if (!pulseLeads) pulseSent = pulse.applyClockPlan(plan);         // the Digiface is master, then the Pulse follows ADAT
         clockNote = dig + (pulseSent ? "; Pulse set" : "; Pulse not connected (set it on the Pulse page)");
     }
+public:
+    // The Digiface was just plugged in, or WhiskerMix just started: it may have forgotten its clock source, so give it the one you chose.
+    void restoreClock() {
+        auto& st = wm::mixer::settings();
+        const int want = wm::routing::syncSourceToRestore(st.opt.count("clkMaster") > 0, wm::routing::masterFromOpt(st.getOpt("clkMaster", 0)), 1 + juce::jlimit(0, 3, int(st.getOpt("clkPort", 0) + 0.5f)), wmalsa::digifaceSyncSource());
+        if (want >= 0) clockNote = setDigifaceClock(want) + " (your choice, set again)";
+    }
+private:
     // Sets the Digiface clock source through ALSA (Linux). Returns a short result for the Settings note.
     juce::String setDigifaceClock(int syncSource) { return juce::String(wmalsa::setDigifaceSyncSource(syncSource)); }
     // A 5.1 output (front FL/FR, FC/LFE, SL/SR): three software buses, the last two follow the first. Returns the front bus index, or -1.

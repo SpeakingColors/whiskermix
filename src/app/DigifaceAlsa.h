@@ -59,6 +59,17 @@ inline std::string enumText(snd_ctl_t* h, const char* controlName) {
 }
 #endif
 
+// The Digiface's "Sync Source" as the kernel names it; "" without a Digiface.
+inline std::string digifaceSyncSource() {
+#ifdef WM_HAVE_ALSA_CTL
+    const int card = findDigifaceCard(); if (card < 0) return "";
+    snd_ctl_t* h = nullptr; if (snd_ctl_open(&h, ("hw:" + std::to_string(card)).c_str(), 0) < 0 || !h) return "";
+    const auto s = enumText(h, "Sync Source"); snd_ctl_close(h); return s;
+#else
+    return "";
+#endif
+}
+
 // What the Digiface's clock does now, as the kernel driver reports it: "clock Internal; input 1 Sync, 2 No Lock ...". "" without a Digiface.
 // Read at most every two seconds.
 // fresh = false gives the last answer and leaves the interface in peace: it is only asked while somebody looks at the page that shows it.

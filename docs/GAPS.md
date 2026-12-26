@@ -1,8 +1,13 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-26 (v0.9.5) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.6) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.6
+- **Clock master stays set.** After a restart or a replug WhiskerMix gives the Digiface the clock source you chose, so two clocks cannot come back by themselves.
+- The first click on Clock master after the start counts too (it was ignored before).
+- **Confirmed on real hardware (Bazzite):** with the Digiface on its own clock and the Pulse on Master the sound dropped out for about a second every few seconds; with Clock master on Pulse 16 it plays.
 
 ## Done in 0.9.5
 - **Your mix is kept.** Every change is saved within a second and again when WhiskerMix closes. Before, it was saved once a minute and not on closing, so the last changes were lost.
