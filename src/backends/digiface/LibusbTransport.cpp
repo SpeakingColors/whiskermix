@@ -25,7 +25,15 @@ bool LibusbTransport::open(std::string* error) {
     if (libusb_init(&ctx_) != 0) return fail("libusb init failed");
     handle_ = nullptr;
     for (uint16_t pid : kProducts) { handle_ = libusb_open_device_with_vid_pid(ctx_, kVendor, pid); if (handle_) break; }
-    if (!handle_) return fail("Digiface USB not found (or no permission: check the udev rule)");
+    if (!handle_) {   // plugged in but closed to this user, or not there at all: two different things to fix
+        libusb_device** list = nullptr; bool seen = false; const ssize_t n = libusb_get_device_list(ctx_, &list);
+        for (ssize_t i = 0; i < n; ++i) {
+            libusb_device_descriptor d{};
+            if (libusb_get_device_descriptor(list[i], &d) == 0 && d.idVendor == kVendor) for (uint16_t pid : kProducts) if (d.idProduct == pid) seen = true;
+        }
+        if (n >= 0) libusb_free_device_list(list, 1);
+        return fail(seen ? "found, needs permission once: Settings, Devices" : "Digiface USB not found");
+    }
 
     // Find the interface that owns the bulk OUT endpoint.
     libusb_config_descriptor* cfg = nullptr;

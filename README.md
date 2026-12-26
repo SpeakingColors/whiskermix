@@ -18,7 +18,7 @@ A TotalMix-style mixer and studio hub for Linux, by Studio 87. Made for one setu
 - Status: test builds. The hardware mixer code is built from captures and unit tests; the first run on real hardware is still ahead (see the roadmap).
 
 ## Download
-Releases carry one zip with a folder per system (linux, windows, macos), each with the app, the plugins, INSTALL.txt and the manual. Pre-releases are test builds.
+Releases carry one zip with a folder per system (linux, windows, macos), each with an installer, INSTALL.txt and the manual. On Linux double click `WhiskerMix.flatpak`, or let the Studio 87 Gear Updater install it. Pre-releases are test builds.
 
 ## Docs
 - [Manual](docs/MANUAL.md)

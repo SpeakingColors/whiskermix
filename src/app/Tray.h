@@ -35,7 +35,9 @@ inline void setAutoStart(int mode) {
     const auto f = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".config/autostart/whiskermix.desktop");
     if (mode == 0) { f.deleteFile(); return; }
     f.getParentDirectory().createDirectory();
-    f.replaceWithText("[Desktop Entry]\nType=Application\nName=WhiskerMix\nIcon=whiskermix\nExec=\"" + exe + "\"" + (mode == 2 ? " --tray" : "") + "\n");
+    // Inside a Flatpak the program's own path means nothing to the desktop: it has to be started through Flatpak.
+    const auto id = juce::SystemStats::getEnvironmentVariable("FLATPAK_ID", {});
+    f.replaceWithText("[Desktop Entry]\nType=Application\nName=WhiskerMix\nIcon=" + (id.isEmpty() ? juce::String("whiskermix") : id) + "\nExec=" + (id.isEmpty() ? "\"" + exe + "\"" : "flatpak run " + id) + (mode == 2 ? " --tray" : "") + "\n");
 #endif
 }
 }  // namespace wmui

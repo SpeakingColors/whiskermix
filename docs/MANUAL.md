@@ -10,7 +10,9 @@ The mixer is a blend of two things:
 If no Digiface is found the app runs in dry run: every control works, the same messages are prepared, nothing is sent. The toolbar shows which mode you are in.
 
 ## Install
-See INSTALL.txt in your system's folder. Linux needs PipeWire and libusb; the installer adds the udev rule so the Digiface can be reached without root, then replug the interface.
+See INSTALL.txt in your system's folder.
+
+**Linux:** double click `WhiskerMix.flatpak`, or install it from the Studio 87 Gear Updater. Then give it access to the Digiface's own mixer, once: Settings, Devices, Digiface permission, **Copy command**, paste it in a terminal, type your password, unplug the Digiface and plug it back in. Without that step the audio works and the mixer inside the Digiface is left alone. Choose the Digiface's Pro Audio profile in the system's sound settings so every channel is its own port. The wm- tools named in this manual come with the script install (folder `without-flatpak`).
 
 ## Pages
 ### Mixer

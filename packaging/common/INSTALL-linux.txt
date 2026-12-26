@@ -1,13 +1,29 @@
 WhiskerMix for Linux
 ====================
-1. Unzip, open a terminal in this folder and run:  sh install.sh
+1. Double click  WhiskerMix.flatpak  and choose Install. (Bazzite, Fedora, SteamOS and most others.)
+   If a double click does nothing, open a terminal in this folder and run:  flatpak install --user WhiskerMix.flatpak
+   The first install may fetch one shared package (the Freedesktop runtime) if your computer does not have it yet.
+2. Start "WhiskerMix" from your menu.
+3. Once, so WhiskerMix may work the mixer inside the Digiface: Settings, Devices, Digiface permission, Copy command.
+   Paste it in a terminal, type your password, then unplug the Digiface and plug it back in.
+4. In your system's sound settings choose the "Pro Audio" profile for the Digiface, so every channel is its own port.
+
+Uninstall: remove WhiskerMix in your app store (Bazaar, Discover), or run
+   flatpak uninstall --user --delete-data io.github.speakingcolors.WhiskerMix
+To remove the USB permission too:  sudo rm /etc/udev/rules.d/70-whiskermix-digiface.rules
+Manual: WhiskerMix-manual.pdf
+
+Without Flatpak (folder "without-flatpak")
+------------------------------------------
+For systems without Flatpak. It also holds the Shimmer plugins and the wm-* tools. Do not install both.
+Open a terminal in that folder and run:  sh install.sh
    (add --yes to accept the optional steps without questions)
    It copies the app to ~/.local/opt/whiskermix, the Shimmer plugins (VST3) to ~/.vst3 and the wm-* tools to ~/.local/bin,
    adds a menu entry, and installs the Digiface USB rule (asks for sudo once) so the app can reach the interface without root.
    Optional steps it asks about: a rule so the key listener can read media keys (volume, mute), fixing PipeWire at 48 kHz,
    and the virtual devices for streaming and calls (WhiskerMix Stream, Mic, Computer, Chat) with the service that keeps them linked.
    At the end it checks the audio system and switches the Digiface to the "Pro Audio" profile if it is plugged in.
-2. Unplug and replug the Digiface USB, run  wm-doctor --fix  once more, then start "WhiskerMix" from your menu.
+Then unplug and replug the Digiface USB, run  wm-doctor --fix  once more, then start "WhiskerMix" from your menu.
    wm-doctor checks everything (USB rule, access to the Digiface, kernel driver, clock, PipeWire, key access) and
    says in plain words what is wrong; with --fix it repairs what it can.
 
@@ -17,5 +33,5 @@ Also needs libusb-1.0 (installed on most systems).
 
 Tools: wm-doctor (check and repair), wm-links (links for streaming, calls and Bluetooth), wm-setup-audio (audio check and Pro Audio profile), wm-monitor (monitor keys), wm-hdmi (HDMI links, stereo or 5.1),
 wm-digiface-clock (clock source and output format), wm-hw-routing.sh and wm-diagnose.sh (read-only reports).
-Manual: WhiskerMix-manual.pdf. Uninstall: sh uninstall.sh. A Flatpak manifest is in packaging/flatpak (built in CI; the USB rule still has to be installed on the host once).
+Manual: WhiskerMix-manual.pdf. Uninstall: sh uninstall.sh. 
 The installer and tools were tested with stand-in commands, not yet on a real Bazzite system with the hardware.

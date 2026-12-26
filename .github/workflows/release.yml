@@ -1,6 +1,6 @@
 # Release: one zip with a folder per system (linux, windows, macos), each with the app, the Shimmer plugins,
 # INSTALL.txt and the PDF manual. Windows gets an installer (.exe, Inno Setup), macOS a .pkg with an uninstaller,
-# Linux the app with install.sh/uninstall.sh and the udev rule (Flatpak planned).
+# Linux a Flatpak (double click), with the script install for systems without Flatpak in its own folder.
 # Run by pushing a tag like v0.1.0, or by hand (Actions, release, Run workflow) with the tag filled in.
 # With the tag left empty it only builds (the zip appears as a build artifact, nothing is published).
 name: release
@@ -128,12 +128,40 @@ jobs:
           name: linux
           path: dist/WhiskerMix-linux
 
+  linux-flatpak:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Build
+        shell: bash
+        run: |
+          set -o pipefail
+          ver="${TAGIN:-$GITHUB_REF_NAME}"; ver="${ver#v}"
+          if echo "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            sed -i -E "s/^(project\([A-Za-z0-9_]+ VERSION )[0-9.]+/\1$ver/" CMakeLists.txt
+            sed -i -E "s/<release version=\"[0-9.]+\" date=\"[0-9-]+\"/<release version=\"$ver\" date=\"$(date -u +%F)\"/" packaging/flatpak/io.github.speakingcolors.WhiskerMix.metainfo.xml
+          fi
+          bash packaging/flatpak/build.sh out/WhiskerMix.flatpak 2>&1 | tee b.log || { (grep -iE "error|cannot" b.log | tail -n 8; tail -n 5 b.log) | while IFS= read -r l; do echo "::error::${l:0:300}"; done; exit 1; }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: flatpak, path: out/WhiskerMix.flatpak }
+
+  linux-install-check:
+    needs: linux-flatpak
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with: { name: flatpak, path: out }
+      - run: bash packaging/flatpak/check.sh out/WhiskerMix.flatpak
+
   package:
     permissions:
       contents: write
       id-token: write
       attestations: write
-    needs: [manual, windows, macos, linux]
+    needs: [manual, windows, macos, linux, linux-flatpak, linux-install-check]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -143,11 +171,15 @@ jobs:
         run: |
           tag="$GITHUB_REF_NAME"; if [ "$GITHUB_REF_TYPE" != "tag" ]; then tag="${TAGIN:-dev}"; fi
           d="$NAME-$tag"; mkdir -p "$d/windows" "$d/macos" "$d/linux"
-          cp -r parts/windows/. "$d/windows/"; cp -r parts/macos/. "$d/macos/"; cp -r parts/linux/. "$d/linux/"
+          cp -r parts/windows/. "$d/windows/"; cp -r parts/macos/. "$d/macos/"; cp parts/flatpak/WhiskerMix.flatpak "$d/linux/"
+          # the script install, only for systems without Flatpak; build artifacts lose the "may run" mark, so it is put back here
+          s="$d/linux/without-flatpak"; mkdir -p "$s"; cp -r parts/linux/. "$s/"; mv "$s/INSTALL.txt" "$d/linux/"; rm -rf "$s/assets/backups"
+          chmod +x "$s"/*.sh "$s"/app/* "$s"/tools/*; cp parts/manual/*.pdf "$d/linux/"
           cp parts/manual/*.pdf "$d/"; cp LICENSE THIRD_PARTY_NOTICES.md "$d/"; cp assets/fonts/LICENSE.txt "$d/LICENSE-IBM-Plex-fonts.txt"
-          printf 'WhiskerMix %s\n\nOne folder per system: windows (installer .exe), macos (installer .pkg), linux (app + install.sh).\nEach folder has its INSTALL.txt and the manual. Made for an RME Digiface USB with a Ferrofish Pulse 16 DX; other interfaces untested.\nWorks offline. Free and open source (AGPL-3.0). https://github.com/SpeakingColors/whiskermix\n' "$tag" > "$d/README.txt"
+          printf 'WhiskerMix %s\n\nOne folder per system: windows (installer .exe), macos (installer .pkg), linux (double click WhiskerMix.flatpak).\nEach folder has its INSTALL.txt and the manual. Made for an RME Digiface USB with a Ferrofish Pulse 16 DX; other interfaces untested.\nWorks offline. Free and open source (AGPL-3.0). https://github.com/SpeakingColors/whiskermix\n' "$tag" > "$d/README.txt"
           (cd "$d" && find . -type f ! -name SHA256SUMS | sort | xargs sha256sum > SHA256SUMS)
           zip -r "$d.zip" "$d" >/dev/null; ls -l "$d.zip"
+          zipinfo "$d.zip" | grep -E '^-rwx.*without-flatpak/(install.sh|app/WhiskerMix)$' | wc -l | grep -qx 2 || { echo "::error::the Linux scripts are not marked as runnable"; exit 1; }
           echo "TAG=$tag" >> "$GITHUB_ENV"; echo "ZIP=$d.zip" >> "$GITHUB_ENV"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -162,9 +194,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Test build. Free and open source. One zip with a folder per system: windows (installer .exe with uninstaller), macos (installer .pkg with Uninstall app), linux (app, Shimmer plugins, install.sh, uninstall.sh and the Digiface udev rule); each folder has INSTALL.txt and the PDF manual. SHA-256 sums are inside the zip.
+          notes="Test build. Free and open source. One zip with a folder per system: windows (installer .exe with uninstaller), macos (installer .pkg with Uninstall app), linux (WhiskerMix.flatpak: double click it; the folder without-flatpak is for systems without Flatpak and holds the Shimmer plugins); each folder has INSTALL.txt and the PDF manual. SHA-256 sums are inside the zip.
 
-          Made for an RME Digiface USB with a Ferrofish Pulse 16 DX. Not tested on anything else; other RME interfaces may work for the audio part and may or may not for the hardware mixer. The Pulse 16 page was confirmed controlling a real unit on Windows. The Digiface hardware mixer code comes from USB captures and unit tests and has not yet been confirmed on real hardware. The window is still a plain stand-in; the mockup design is not ported yet. Works offline, no telemetry."
+          Made for an RME Digiface USB with a Ferrofish Pulse 16 DX. Not tested on anything else; other RME interfaces may work for the audio part and may or may not for the hardware mixer. The Linux Flatpak is installed and opened on a clean machine before each release. The Pulse 16 page was confirmed controlling a real unit on Windows. The Digiface hardware mixer code comes from USB captures and unit tests and has not yet been confirmed on real hardware. Works offline, no telemetry."
           if gh release view "$TAG" >/dev/null 2>&1; then
             # one download only: drop older assets, upload the new zip, refresh the notes
             for a in $(gh release view "$TAG" --json assets --jq '.assets[].name'); do [ "$a" = "$ZIP" ] || gh release delete-asset "$TAG" "$a" -y; done

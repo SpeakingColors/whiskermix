@@ -10,7 +10,7 @@ ask() { [ "$yes" = 1 ] && return 0; printf '%s [y/N] ' "$1"; read -r a || a=""; 
 here="$(cd "$(dirname "$0")" && pwd)"
 opt="$HOME/.local/opt/whiskermix"; bin="$HOME/.local/bin"
 mkdir -p "$opt" "$HOME/.vst3" "$HOME/.local/share/applications" "$HOME/.local/share/icons" "$bin"
-cp -r "$here/app/." "$opt/"
+cp -r "$here/app/." "$opt/"; chmod +x "$opt/WhiskerMix" "$opt/ShimmerDelay" "$opt/ShimmerReverb"
 mkdir -p "$opt/udev"; cp "$here/udev/"*.rules "$opt/udev/"   # kept so wm-doctor --fix can put the rule back
 cp -r "$here/plugins/." "$HOME/.vst3/"
 cp "$here/assets/whiskermix-logo.svg" "$HOME/.local/share/icons/whiskermix.svg"

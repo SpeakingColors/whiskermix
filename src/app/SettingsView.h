@@ -242,12 +242,21 @@ private:
     }
     void addCard(const char* title, std::vector<OptSpec> specs) {
         cards.emplace_back(); auto& c = cards.back(); c.title = title;
-        for (auto& sp : specs) { c.rows.push_back(std::make_unique<OptRow>(sp, this)); inner.addAndMakeVisible(*c.rows.back()); }
+        for (auto& sp : specs) {
+#if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
+            if (sp.key == "iface" || sp.key == "devStatus" || sp.key == "loopSrc" || sp.key == "loopStatus") continue;   // PipeWire does this on Linux: these rows would be empty
+#endif
+            c.rows.push_back(std::make_unique<OptRow>(sp, this)); inner.addAndMakeVisible(*c.rows.back()); }
     }
     static OptSpec T(const char* l, const char* k, bool d, const char* tip = "") { OptSpec s{OptSpec::Toggle, l, k, d ? 1.0f : 0.0f}; s.tip = tip; return s; }
     static OptSpec S(const char* l, const char* k, int d, juce::StringArray o, const char* tip = "") { OptSpec s{OptSpec::Seg, l, k, float(d), o}; s.tip = tip; return s; }
     static OptSpec D(const char* l, const char* k, int d, juce::StringArray o, const char* tip = "") { OptSpec s{OptSpec::Drop, l, k, float(d), o}; s.tip = tip; return s; }
     static OptSpec L(const char* l, const char* k, float d, float lo, float hi, float st, const char* suf, const char* tip = "") { OptSpec s{OptSpec::Slider, l, k, d, {}, lo, hi, st, suf}; s.tip = tip; return s; }
+    bool accessCopied = false;
+    // One line that installs the same rule as packaging/udev/70-whiskermix-digiface.rules (tests/udev_command.sh compares them).
+    static juce::String usbRuleCommand() {
+        return R"CMD(printf '%s\n' 'SUBSYSTEM=="usb", ATTR{idVendor}=="2a39", ATTR{idProduct}=="3fa0", TAG+="uaccess"' 'SUBSYSTEM=="usb", ATTR{idVendor}=="2a39", ATTR{idProduct}=="3f8c", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-whiskermix-digiface.rules && sudo udevadm control --reload-rules && sudo udevadm trigger)CMD";
+    }
     void buildCards() {
         inner.o = this;
         auto& st = wm::mixer::settings();
@@ -292,6 +301,12 @@ private:
         OptSpec hw{OptSpec::Note, "Hardware mixer control", "hwNote"}; hw.hint = "";
         OptSpec dv{OptSpec::Note, "Opened", "devStatus"};
         addCard("Devices", {D("Interface", "iface", 0, {"System default"}, "Pick the audio interface WhiskerMix opens (inputs included)"), dv, D("Computer audio from", "loopSrc", 0, {"Windows default output"}, "Windows: captures what is played to this output and feeds the COMPUTER strip. Choose an output WhiskerMix does not play to"), OptSpec{OptSpec::Note, "Capture", "loopStatus"}, S("Sample rate", "rate", 1, {"44.1", "48", "88.2", "96", "176.4", "192"}, "ADAT channels per direction: 32 at 44.1/48, 16 at 88.2/96, 8 at 176.4/192 (Digiface USB, ADAT)"), S("Clock master", "clkMaster", 0, {"Digiface USB", "Pulse 16"}, "Only one unit may lead. Changing this sets the Digiface clock source (Linux, through the kernel driver's Sync Source control) and, when the Pulse is connected on its page, the Pulse clock source and rate"), S("Pulse on Digiface input", "clkPort", 0, {"1", "2", "3", "4"}, "Which optical input of the Digiface the Pulse is plugged into; the Digiface follows this input when the Pulse leads"), OptSpec{OptSpec::Note, "Clock", "clkStatus"}, S("Buffer (samples)", "buf", 5, {"32", "64", "128", "256", "512", "1024", "2048"}, "Same list as the RME driver: 32 to 2048 samples"), hw});
+#if JUCE_LINUX
+        // A Flatpak cannot give itself access to a USB device, and the app never asks for administrator rights: the user pastes one line, once.
+        OptSpec ac = real(S("Digiface permission (once)", "dfAccess", 1, {"Copy command"}, "Linux only lets WhiskerMix work the Digiface's own mixer after a small USB rule is installed, once. Click to copy the command, paste it in a terminal, type your password, then unplug the Digiface and plug it back in. Lit = copied"),
+            [this] { return accessCopied ? 0.0f : 1.0f; }, [this](float) { juce::SystemClipboard::copyTextToClipboard(usbRuleCommand()); accessCopied = true; });
+        cards.back().rows.push_back(std::make_unique<OptRow>(ac, this)); inner.addAndMakeVisible(*cards.back().rows.back());
+#endif
         OptSpec midi = T("MIDI control", "rcMidi", false, "TotalMix-style MIDI control for up to four remotes: CC 7 on channel 1 = main volume, notes on channel 1 = Dim 93, Mono 42, Talkback 94, Recall 95, Speaker B 50, cue 62 to 66, snapshots 54 to 61, and CC 102 to 117 for the faders. Pick the ports in the gear menu, MIDI remote 1 to 4");
         midi.hint = "ports: gear menu";
         OptSpec osc = T("OSC", "rcOsc", false, "Receive OSC on the port below (RME's TotalMix OSC table: /1/volume1-8, /1/mute/1/n, /1/mainDim, /setSubmix and more; see the manual). Any device on your network that reaches the port can control the mixer while this is on");

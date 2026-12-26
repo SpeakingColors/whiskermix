@@ -6,3 +6,4 @@ for t in digiface_codec_test digiface_sync_test names_test mixer_test state_test
   g++ -std=c++17 -Wall -pthread -o /tmp/wm_$t tests/$t.cpp
   /tmp/wm_$t
 done
+sh tests/udev_command.sh

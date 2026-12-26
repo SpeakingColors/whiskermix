@@ -1,8 +1,14 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-23 (v0.9.1) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.2) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). Not yet: the Digiface's own mixer, TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.2
+- **Linux installs with a double click:** `WhiskerMix.flatpak`. Every release build is installed and opened on a clean machine first. The Studio 87 Gear Updater can install it by itself.
+- **Fixed:** the Linux files in the zip had lost their "may run" mark, so install.sh gave "command not found" and the installed app did not start.
+- **Digiface permission:** Settings, Devices says when the Digiface is found but closed to you, and copies the one command that opens it.
+- Start with the computer works from the Flatpak too.
 
 ## Done in 0.9.1
 - **Settings text is bigger**, and small text everywhere starts at Large.

@@ -1,25 +1,34 @@
-# Flatpak manifest for WhiskerMix. Built in CI (.github/workflows/flatpak.yml); not yet run on a real system with the hardware.
-# Build by hand:  flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.speakingcolors.WhiskerMix.yml
+# Flatpak manifest for WhiskerMix: the Linux installer in every release (double click the .flatpak file). Build: packaging/flatpak/build.sh
+# CI installs it on a clean machine and opens it before a release (packaging/flatpak/check.sh); the hardware is not part of that check.
 #
 # What the sandbox is given, and why:
 #   x11 + ipc      the window (JUCE draws through X11; on Wayland this is XWayland)
 #   device=all     the Digiface over USB (mixer writes), its ALSA controls (clock), and /dev/input for the key listener
 #   pipewire-0     audio
 #   wireplumber    the channel-name rules WhiskerMix writes
+#   network        phone remote, OSC and the web page on your own network; all off until switched on, nothing is sent out
+#   music, documents, downloads, drives (read only)   workspaces, layouts and the reference track
+#   xdg-config/autostart   Start with the computer
 #   xdg-run/whiskermix   the command pipe that tools/wm-monitor on the host writes to
 # The Digiface USB rule (packaging/udev/70-whiskermix-digiface.rules) still has to be installed on the host once: a Flatpak
-# cannot install udev rules.
+# cannot install udev rules. Settings, Devices in the app copies the one command for it.
 app-id: io.github.speakingcolors.WhiskerMix
 runtime: org.freedesktop.Platform
-runtime-version: '24.08'
+runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 command: WhiskerMix
 finish-args:
   - --socket=x11
   - --share=ipc
+  - --share=network
   - --device=all
   - --filesystem=xdg-run/pipewire-0
   - --filesystem=xdg-config/wireplumber:create
+  - --filesystem=xdg-config/autostart:create
+  - --filesystem=xdg-documents
+  - --filesystem=xdg-download
+  - --filesystem=xdg-music:ro
+  - --filesystem=/run/media:ro
   - --filesystem=xdg-run/whiskermix:create
 modules:
   - name: libusb
@@ -42,6 +51,9 @@ modules:
       - install -Dm644 ../packaging/flatpak/io.github.speakingcolors.WhiskerMix.desktop /app/share/applications/io.github.speakingcolors.WhiskerMix.desktop
       - install -Dm644 ../packaging/flatpak/io.github.speakingcolors.WhiskerMix.metainfo.xml /app/share/metainfo/io.github.speakingcolors.WhiskerMix.metainfo.xml
       - install -Dm644 ../assets/whiskermix-logo.svg /app/share/icons/hicolor/scalable/apps/io.github.speakingcolors.WhiskerMix.svg
+      - install -Dm644 ../assets/whiskermix-icon-256.png /app/share/icons/hicolor/256x256/apps/io.github.speakingcolors.WhiskerMix.png
+      - install -Dm644 ../assets/fonts/LICENSE.txt /app/share/licenses/io.github.speakingcolors.WhiskerMix/IBM-Plex-fonts.txt
+      - install -Dm644 ../THIRD_PARTY_NOTICES.md /app/share/licenses/io.github.speakingcolors.WhiskerMix/THIRD_PARTY_NOTICES.md
       - install -Dm644 ../packaging/udev/70-whiskermix-digiface.rules /app/share/whiskermix/70-whiskermix-digiface.rules
       - install -Dm644 ../LICENSE /app/share/licenses/io.github.speakingcolors.WhiskerMix/LICENSE
     sources:
