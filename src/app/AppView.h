@@ -53,6 +53,7 @@ public:
             if (c == 'z') { if (sh) doRedo(); else doUndo(); return true; }
             if (c == 'y' && !sh) { doRedo(); return true; }
             if (c == 's' && !sh) { doSave(); return true; }
+            if (c == 'q' && !sh) { juce::JUCEApplicationBase::getInstance()->systemRequestedQuit(); return true; }
             if (c == 'o' && !sh) { doLoad(); return true; }
             if (c == '0' && !sh) { if (onZoom) onZoom(0); return true; }
             if (c == '+' || c == '=' || k.getKeyCode() == juce::KeyPress::numberPadAdd) { if (onZoom) onZoom(1); return true; }
@@ -89,7 +90,7 @@ public:
         settingsView.deviceList = [this] { return deviceList ? deviceList() : juce::StringArray{"Digiface USB"}; };
         settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); if (onStartup) onStartup(); if (onTheme) { autosave(); onTheme(int(wm::mixer::settings().getOpt("theme", 0) + 0.5f) + 10 * int(wm::mixer::settings().getOpt("textSize", 1) + 0.5f)); } };
         settingsView.onDevice = [this](int i) { if (onDevice) onDevice(i); };
-        settingsView.clockStatus = [this] { const juce::String now = juce::String(wmalsa::digifaceClockState()); return clockNote.isEmpty() ? now : now.isEmpty() ? clockNote : now + " | " + clockNote; };
+        settingsView.clockStatus = [this] { if (const auto w = clockWarning(); w.isNotEmpty()) return w; const juce::String now = juce::String(wmalsa::digifaceClockState()); return clockNote.isEmpty() ? now : now.isEmpty() ? clockNote : now + " | " + clockNote; };
         mixerView.onOpenFx = [this] { fxSub = 0; if (openPage) openPage(4); else tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
         routing.onBeforeEdit = [this] { undo.push(current()); }; routing.onEdited = [this] { eng.sync(); mixerView.refreshValues(); };
@@ -106,7 +107,7 @@ public:
         mixerView.onTestNoise = [this](bool on) { eng.setTestNoise(on); };
         mixerView.testNoiseOn = [this] { return eng.testNoiseOn(); };
         mixerView.onUndo = [this] { doUndo(); }; mixerView.onRedo = [this] { doRedo(); }; mixerView.onOpenRouting = [this] { if (openPage) openPage(1); else tabs.setCurrentTabIndex(2); }; mixerView.onOpenReverb = [this] { fxSub = 1; if (openPage) openPage(4); else tabs.setCurrentTabIndex(3); };
-        mixerView.deviceStatus = [this] { return linkOn() ? "TotalMix: " + linkText().toStdString() : digifaceStatus ? digifaceStatus() : std::string("Digiface USB"); };
+        mixerView.deviceStatus = [this] { if (const auto w = clockWarning(); w.isNotEmpty()) return std::string("Two clocks: see Settings, Devices"); return linkOn() ? "TotalMix: " + linkText().toStdString() : digifaceStatus ? digifaceStatus() : std::string("Digiface USB"); };
         addAndMakeVisible(tabs);
         auto btn = [this](juce::TextButton& b, const char* t, std::function<void()> f) { b.setButtonText(t); b.onClick = std::move(f); addAndMakeVisible(b); };
         btn(undoB, "Undo", [this] { if (undo.canUndo()) apply(undo.undo(current())); });
@@ -256,7 +257,7 @@ public:
     std::function<void(int)> onZoom;   // +1 bigger, -1 smaller, 0 = 100 %
     void showKeys() {
         juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "Keyboard shortcuts",
-            "Ctrl + Z: undo\nCtrl + Shift + Z, or Ctrl + Y: redo\nCtrl + S: save the workspace\nCtrl + O: open a workspace\nCtrl + 1 to 6: Mixer, Routing, MIDI hub, Pulse 16, FX, Settings\n"
+            "Ctrl + Z: undo\nCtrl + Shift + Z, or Ctrl + Y: redo\nCtrl + S: save the workspace\nCtrl + O: open a workspace\nCtrl + Q: quit (closing the window can leave it running)\nCtrl + 1 to 6: Mixer, Routing, MIDI hub, Pulse 16, FX, Settings\n"
             "Ctrl + plus or minus: bigger or smaller window\nCtrl + 0: 100 %\nF10, F11, F12: speakers A, B, C\n\nOn a Mac use Cmd in place of Ctrl.");
     }
     void showAbout() {
@@ -297,6 +298,7 @@ public:
     }
     std::function<juce::String()> mixerStatus;      // Linux: the link to the Digiface's own mixer
     std::function<juce::String()> computerSound;    // Linux: where the computer's sound arrives
+    std::function<void()> onShowWindow;              // another start of the app asks for the window
     std::function<void(int)> onDevice;              // Linux: interface chosen
     void showSettingsAt(int s, int y) { settingsView.showSection(s); settingsView.scrollTo(y); }
     void settingsPlace(int& s, int& y) const { s = settingsView.currentSection(); y = settingsView.scrollPos(); }
@@ -380,6 +382,14 @@ private:
     }
     // Clock master setting: when Clock master, Sample rate or the Pulse's Digiface input changes, set both units. The first call after start only
     // records the setting (nothing is sent at start). Order: the new master is set first, then the follower, so there is never no master.
+    // Exactly one unit may make the clock. Two clocks drift apart and the sound drops out every few seconds.
+    juce::String clockWarning() const {
+        const std::string d = wmalsa::digifaceClockState(); const int p = pulse.leadsClock(); if (d.empty() || p < 0) return {};
+        const bool own = d.find("clock Internal") != std::string::npos;
+        if (own && p == 1) return "Digiface and Pulse both lead, sound will cut: click Clock master";
+        if (!own && p == 0) return "Digiface and Pulse both follow, nobody leads: click Clock master";
+        return {};
+    }
     void applyClock() {
         auto& st = wm::mixer::settings();
         static const int rates[] = {44100, 48000, 88200, 96000, 176400, 192000};
@@ -442,7 +452,7 @@ private:
                     || pc.cmd == MC::Next || pc.cmd == MC::Prev || pc.cmd == MC::SelectA || pc.cmd == MC::SelectB || pc.cmd == MC::SelectC || pc.cmd == MC::SelectD;
                 if (popup && shows) showVolumePopup();
             };
-            for (const auto& line : control.poll()) run(line);
+            for (const auto& line : control.poll()) { if (line == "show") { if (onShowWindow) onShowWindow(); } else if (line == "quit") juce::JUCEApplicationBase::getInstance()->systemRequestedQuit(); else run(line); }
             if (keyScan++ % 150 == 0) keys.openDevices();   // every five seconds: find keyboards that appeared
             const bool desktopVolKeys = wm::mixer::settings().getOpt("rcVolKeys", 0) > 0.5f;   // Settings: volume keys belong to the desktop
             for (const auto& line : keys.poll()) {

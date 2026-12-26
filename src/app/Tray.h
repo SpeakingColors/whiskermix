@@ -4,6 +4,12 @@
 #include "BinaryData.h"
 
 namespace wmui {
+// On Linux WhiskerMix is what connects the computer to the interface, so it keeps running and comes back at login unless you switch that off.
+#if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
+constexpr float kStayOn = 1.0f;
+#else
+constexpr float kStayOn = 0.0f;
+#endif
 class Tray : public juce::SystemTrayIconComponent {
 public:
     std::function<void()> onShow, onQuit;

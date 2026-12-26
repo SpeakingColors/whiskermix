@@ -9,6 +9,7 @@
 #include "../mixer/Layout.h"
 #include "MixerView.h"
 #include "MockKit.h"
+#include "Tray.h"
 
 namespace wmui {
 
@@ -294,8 +295,8 @@ private:
         addCard("Operation", {real(T("Disable double-click fader actions", "noDbl", false, "Double-click on a fader or knob does not reset it"), [&st] { return st.doubleClickReset ? 0.0f : 1.0f; }, [&st](float v) { st.doubleClickReset = v < 0.5f; }),
             T("Lock the mixer", "lockUi", false, "Faders, knobs and buttons of the strips cannot be moved by accident. The control room, snapshots and remotes still work"),
             S("Text size", "textSize", 1, {"Normal", "Large", "Larger"}, "Makes the small text bigger. To make everything bigger, resize the window or use the % button at the top"),
-            T("Keep running when the window is closed", "trayOn", false, "Closing the window keeps the sound and the links running; the cat head in the system tray brings the window back or quits"),
-            T("Start with the computer", "autoStart", false, "Opens WhiskerMix when you log in; with the option above it starts hidden in the tray"),
+            T("Keep running when the window is closed", "trayOn", wmui::kStayOn > 0.5f, "Closing the window keeps the sound and the links running; the cat head in the system tray brings the window back or quits"),
+            T("Start with the computer", "autoStart", wmui::kStayOn > 0.5f, "Opens WhiskerMix when you log in; with the option above it starts hidden in the tray"),
             S("Theme", "theme", 0, {"Dark", "Darker", "Light", "High contrast"}, "The colours of the window. The window is built again when you change it; sound and hardware keep running, the Pulse and TotalMix links reconnect"),
             T("Disable mouse wheel operation", "noWheel", false, "The mouse wheel does not move faders and knobs (scrolling the page still works)"),
             real(T("Save changes regularly (within 1 min)", "auto", true, "Writes autosave.wmix in the app data folder"), [&st] { return st.autosave ? 1.0f : 0.0f; }, [&st](float v) { st.autosave = v > 0.5f; }),

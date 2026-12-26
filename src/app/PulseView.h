@@ -23,6 +23,8 @@ public:
         if (p.sendPulseRate) session.setRate(p.pulseRate);
         return true;
     }
+    // 1 = the Pulse makes its own clock, 0 = it follows an input, -1 = not known (not connected).
+    int leadsClock() const { return session.connected() && session.state().clockKnown ? (session.state().clock == wm::pulse16::Clock::Master ? 1 : 0) : -1; }
     PulseView() : session(link) {
         link.onSysEx = [this](const wm::pulse16::Bytes& m) { feedSysEx(m); };
         link.onSent = [this](const wm::pulse16::Bytes& m) { logSysEx("OUT", m); };

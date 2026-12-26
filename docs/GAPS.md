@@ -1,8 +1,12 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-26 (v0.9.3) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.4) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.4
+- **Linux: closing the window keeps the sound playing**, and WhiskerMix starts with the computer, hidden in the tray. Both can be switched off in Settings, Preferences. Starting it again brings the window back; Ctrl + Q quits.
+- **Clock warning:** when the Digiface and the Pulse both make a clock (or both follow), WhiskerMix says so and one click on Clock master sets both.
 
 ## Done in 0.9.3
 - **Linux: sound connects by itself.** WhiskerMix finds the Digiface (or the interface you choose), connects every output and input, and while it is open the computer's sound plays into the first Software playback strip. Closing it puts your own output back.

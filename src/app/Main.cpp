@@ -8,12 +8,14 @@
 #else
 #include "../pipewire/PipeWireMixer.h"
 #include "../pipewire/PipeGraph.h"
+
 #endif
 #include "../mixer/StateJson.h"
 #include "../mixer/Layout.h"
 #include "AppView.h"
 #include "MockFrame.h"
 #include "Tray.h"
+#include "OneCopy.h"
 #include "DigifaceLink.h"
 #include "WasapiLoopback.h"
 #include "AppCapture.h"
@@ -48,7 +50,13 @@ public:
         const auto a = f.subtractedFrom(d->userArea); const float mx = juce::jmin(float(a.getWidth()) / wmui::mock::kW, float(a.getHeight()) / wmui::mock::kH), s = p <= 0 ? mx : juce::jmin(mx, p / 100.0f);
         setContentComponentSize(juce::roundToInt(wmui::mock::kW * s), juce::roundToInt(wmui::mock::kH * s)); setBounds(getBounds().constrainedWithin(a));
     }
-    void closeButtonPressed() override { if (wm::mixer::settings().getOpt("trayOn", 0) > 0.5f) { setVisible(false); return; } juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+    void closeButtonPressed() override { if (wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f) {
+            if (wm::mixer::settings().getOpt("closeTold", 0) > 0.5f) { setVisible(false); return; }
+            wm::mixer::settings().setOpt("closeTold", 1.0f); owned->keepPrefs();
+            juce::AlertWindow::showMessageBoxAsync(juce::MessageBoxIconType::InfoIcon, "WhiskerMix keeps running", "Your sound keeps playing with the window closed.\n\nTo get the window back: click the cat head in the system tray, or start WhiskerMix again.\nTo stop it: right-click the cat head, Quit, or press Ctrl + Q.\n\nSettings, Preferences switches this off.", "OK", nullptr,
+                juce::ModalCallbackFunction::create([safe = juce::Component::SafePointer<MainWindow>(this)](int) { if (safe) safe->setVisible(false); }));
+            return; }
+        juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 private:
     // Keeps the shape of the content, not of the whole window: the title bar has its own height, so a plain fixed ratio left bars at the sides.
     struct Shape : juce::ComponentBoundsConstrainer {
@@ -69,10 +77,17 @@ class WhiskerMixApp : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override { return "WhiskerMix"; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
-    bool moreThanOneInstanceAllowed() override { return false; }   // two copies would fight over the interface and the MIDI ports
+    bool moreThanOneInstanceAllowed() override {
+#ifdef __linux__
+        return true;    // OneCopy does it on Linux
+#else
+        return false;
+#endif
+    }   // two copies would fight over the interface and the MIDI ports
     void anotherInstanceStarted(const juce::String&) override { showWindow(); }
-    void showWindow() { if (window) { window->setVisible(true); window->setMinimised(false); window->toFront(true); } }
+    void showWindow() { if (window) { window->setVisible(true); window->setMinimised(false); window->toFront(true); if (auto* c = window->getContentComponent()) c->grabKeyboardFocus(); } }
     void initialise(const juce::String& args) override {
+        if (!only.first(JUCE_APPLICATION_VERSION_STRING)) { quit(); return; }
         hidden = args.contains("--tray");
         // Starts from the studio layout (hardware inputs, software playback, hardware outputs, control room).
         auto built = wm::mixer::buildFromLayout(wm::mixer::defaultLayout());   // I/O names; your own names come from the autosave or a workspace
@@ -245,20 +260,21 @@ public:
 #ifdef WM_JUCE_AUDIO
         if (view->applyAudio) view->applyAudio();
 #endif
-        window = std::make_unique<MainWindow>(view, !(hidden && wm::mixer::settings().getOpt("trayOn", 0) > 0.5f)); hidden = false;
+        window = std::make_unique<MainWindow>(view, !(hidden && wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f)); hidden = false;
         view->onStartup = [this] { applyTray(); }; applyTray();
         view->onTheme = [this](int t) { if (t != themeNow) juce::MessageManager::callAsync([this] { int sec = 0, y = 0; if (place) place(sec, y); openWindow(); if (page) page(5); if (section) section(sec, y); }); };
         addHdmi = [view] { view->addHdmiMonitor(); };
         page = view->openPage; section = [view](int s, int y) { view->showSettingsAt(s, y); }; place = [view](int& s, int& y) { view->settingsPlace(s, y); };
+        view->onShowWindow = [this] { showWindow(); };
         view->onAlwaysOnTop = [this](bool v) { if (window) window->setAlwaysOnTop(v); };
         if (wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) window->setAlwaysOnTop(true);
         if (wm::mixer::settings().getOpt("noSaver", 0) > 0.5f) juce::Desktop::getInstance().setScreenSaverEnabled(false);
     }
     // The cat head in the system tray and the start at login follow their two settings.
     void applyTray() {
-        const bool on = wm::mixer::settings().getOpt("trayOn", 0) > 0.5f;
+        const bool on = wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f;
         if (on && !tray) { tray = std::make_unique<wmui::Tray>(); tray->onShow = [this] { showWindow(); }; tray->onQuit = [this] { systemRequestedQuit(); }; } else if (!on) tray.reset();
-        const int want = wm::mixer::settings().getOpt("autoStart", 0) > 0.5f ? (on ? 2 : 1) : 0; if (want != startNow) { if (startNow >= 0 || want > 0) wmui::setAutoStart(want); startNow = want; }
+        const int want = wm::mixer::settings().getOpt("autoStart", wmui::kStayOn) > 0.5f ? (on ? 2 : 1) : 0; if (want != startNow) { if (startNow >= 0 || want > 0) wmui::setAutoStart(want); startNow = want; }
     }
     void shutdown() override {
         tray.reset();
@@ -277,6 +293,7 @@ public:
 #endif
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
 private:
+    wmctl::OneCopy only;
     std::unique_ptr<wmui::SodaLook> look; int themeNow = 0, startNow = -1; bool hidden = false; std::unique_ptr<wmui::Tray> tray; std::function<void(int)> page; std::function<void(int, int)> section; std::function<void()> addHdmi; juce::uint32 startedAt = juce::Time::getMillisecondCounter(); std::function<void(int&, int&)> place;   // shows a page of the window that is open now
     std::unique_ptr<wm::mixer::Mixer> mixer;
     std::unique_ptr<wm::mixer::RoutingMatrix> routing;
