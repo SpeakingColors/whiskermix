@@ -1,6 +1,7 @@
 // Top-level view: toolbar (undo, redo, snapshots, save, load) + tabs (Mixer, EQ/Comp, Routing).
 // Undo is automatic: when the state changes and no mouse drag is in progress, the previous state is pushed.
 #pragma once
+#include "DataDir.h"
 #include "CatHead.h"
 #include <algorithm>
 #include <fstream>
@@ -554,7 +555,7 @@ private:
     }
     // App data folder: settings.json, midi.json, autosave.wmix
     static juce::File dataDir() {
-        auto d = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("WhiskerMix");
+        auto d = wmui::dataFolder();
         d.createDirectory(); return d;
     }
     void loadPrefs() {

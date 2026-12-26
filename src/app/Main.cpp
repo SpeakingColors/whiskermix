@@ -174,7 +174,7 @@ public:
     // Builds the window. Called at the start and again when the theme changes: the engine, the audio and the hardware link keep running.
     void openWindow() {
         window.reset();   // the old one first: it holds MIDI ports and sockets the new one needs
-        { const auto f = juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("WhiskerMix").getChildFile("settings.json"); if (f.existsAsFile()) wm::mixer::settings().fromJson(f.loadFileAsString().toStdString()); }
+        { const auto f = wmui::dataFolder().getChildFile("settings.json"); if (f.existsAsFile()) wm::mixer::settings().fromJson(f.loadFileAsString().toStdString()); }
         { const int t = juce::jlimit(0, 3, int(wm::mixer::settings().getOpt("theme", 0) + 0.5f)); wmui::mock::textSize() = juce::jlimit(0, 2, int(wm::mixer::settings().getOpt("textSize", 1) + 0.5f)); themeNow = t + 10 * wmui::mock::textSize(); wmui::mock::setTheme(wmui::Theme(t)); }
         look = std::make_unique<wmui::SodaLook>(); juce::LookAndFeel::setDefaultLookAndFeel(look.get());
         auto* view = new wmui::AppView(*mixer, *routing, *engine);

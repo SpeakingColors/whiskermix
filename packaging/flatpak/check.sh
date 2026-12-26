@@ -37,9 +37,15 @@ grep "default.audio.sink" meta.txt | grep -q whiskermix-computer || { cat meta.t
 # starts with the desktop: the entry is on the host, names the Flatpak, and what it runs works
 a=~/.config/autostart/whiskermix.desktop; [ -f "$a" ] || fail "no start entry for the desktop"
 cat "$a"; grep -qx "Exec=flatpak run $id --tray" "$a" || fail "the start entry does not start the Flatpak"
-flatpak kill $id; sleep 2; $(sed -n 's/^Exec=//p' "$a") > boot.log 2>&1 & sleep 10
+flatpak kill $id; sleep 2
+# the mix must still be there after quitting: a fader is moved in the saved file, and has to come back out of the app that starts next
+m=~/.var/app/$id/config/WhiskerMix/autosave.wmix; [ -f "$m" ] || fail "the mix is not saved in a folder that stays"
+sed -i 's/\("name":"Main","volume":\)[-0-9.]*/\1-17.500/' "$m"; touch -d '1 hour ago' "$m"
+$(sed -n 's/^Exec=//p' "$a") > boot.log 2>&1 & sleep 10
 flatpak ps --columns=application | grep -q $id || { cat boot.log; fail "did not start the way the desktop starts it"; }
 pw-link -l | grep -A1 -F "whiskermix:Main L" | grep -qF playback_AUX0 || fail "started hidden, but the sound is not connected"
+grep -q '"name":"Main","volume":-17.500' "$m" && [ -n "$(find "$m" -mmin -5)" ] || { ls -l "$m"; grep -o '"name":"Main","volume":[-0-9.]*' "$m"; fail "the faders do not come back after a restart"; }
+echo "faders after a restart: $(grep -o '"name":"Main","volume":[-0-9.]*' "$m")"
 /usr/bin/python3 "$(dirname "$0")/../../tests/tray_host.py" tray.png open > tray.log 2>&1 || { cat tray.log; fail "system tray: $(tail -n 1 tray.log)"; }
 cat tray.log; cat x.log; flatpak kill $id
 echo "::notice::installed without a store, opened, and connected the computer, the interface and HDMI"

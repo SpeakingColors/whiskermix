@@ -1,8 +1,11 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-26 (v0.9.6) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.7) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.7
+- **The Linux Flatpak keeps everything after quitting:** faders, monitors A, B and C, clock choice, settings, snapshots. 0.9.2 to 0.9.6 wrote them to a folder that Flatpak empties when the app quits. The release check now moves a fader, restarts the installed app and looks for it.
 
 ## Done in 0.9.6
 - **Clock master stays set.** After a restart or a replug WhiskerMix gives the Digiface the clock source you chose, so two clocks cannot come back by themselves.
