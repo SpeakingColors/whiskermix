@@ -398,8 +398,9 @@ private:
         static const int rates[] = {44100, 48000, 88200, 96000, 176400, 192000};
         const int master = int(st.getOpt("clkMaster", 0) + 0.5f), hz = rates[juce::jlimit(0, 5, int(st.getOpt("rate", 1) + 0.5f))], port = 1 + juce::jlimit(0, 3, int(st.getOpt("clkPort", 0) + 0.5f));
         const int key = master * 10000000 + port * 1000000 + hz;
-        if (lastClockKey < 0) { lastClockKey = key; return; }
-        if (key == lastClockKey && !settingsView.takeClockClick()) return;
+        const bool click = settingsView.takeClockClick();   // a click always counts, also the first one after the start
+        if (lastClockKey < 0 && !click) { lastClockKey = key; return; }
+        if (key == lastClockKey && !click) return;
         lastClockKey = key;
         const auto plan = wm::routing::planClock(wm::routing::masterFromOpt(float(master)), hz, port);
         if (!plan.ok) { clockNote = juce::String(plan.note); return; }
