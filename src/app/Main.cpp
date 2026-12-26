@@ -2,6 +2,7 @@
 #include "BinaryData.h"
 #include <juce_gui_basics/juce_gui_basics.h>
 #include <thread>
+#include <csignal>
 #include "../engine/AudioEngine.h"
 #ifdef WM_JUCE_AUDIO
 #include "JuceAudio.h"
@@ -73,6 +74,10 @@ private:
     Shape constrainer; std::unique_ptr<wmui::AppView> owned;
 };
 
+#ifndef _WIN32
+static volatile std::sig_atomic_t gStop = 0;
+extern "C" void wmOnStop(int) { gStop = 1; }
+#endif
 class WhiskerMixApp : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override { return "WhiskerMix"; }
@@ -108,7 +113,8 @@ public:
         digiface = std::make_unique<wmui::DigifaceLink>(*mixer, 0, (mixer->state().buses.size() >= 2 && mixer->state().buses[1].controlRoom) ? 1 : -1);
         digiface->setRouting(routing.get());   // hardware Main mix = channel fader + send to Main
 #ifndef WM_JUCE_AUDIO
-        graphTimer.onTick = [this] { tickGraph(); }; graphTimer.startTimer(100);
+        std::signal(SIGTERM, wmOnStop); std::signal(SIGHUP, wmOnStop);   // logging out: close in order, put the system's sound output back
+        graphTimer.onTick = [this] { if (gStop) { gStop = 0; quit(); return; } tickGraph(); }; graphTimer.startTimer(100);
 #endif
         openWindow();
     }
@@ -182,6 +188,7 @@ public:
         view->deviceList = [this] { juce::StringArray l; l.add("Automatic (Digiface first)"); for (auto& d : graph.status().devices) l.add(juce::String(juce::CharPointer_UTF8(d.second.c_str()))); return l; };
         view->onDevice = [this](int i) { const auto d = graph.status().devices; wm::mixer::settings().setStr("pwDev", i >= 0 && i < int(d.size()) ? d[size_t(i)].first : ""); };
         view->audioStatus = [this] { return soundStatus(); };
+        view->gapStatus = [this]() -> juce::String { const int n = pw.gaps(); return n == 0 ? juce::String("none since the start") : juce::String(n) + ", last at " + juce::Time(pw.lastGap() * 1000).toString(false, true, true, true); };
         view->computerSound = [this]() -> juce::String { const auto s = graph.status(); return s.defaultTaken ? "arrives on ADAT 1/2, Software playback" : "output: choose WhiskerMix Computer"; };
         view->audioDevices = [this] {
             std::vector<wmui::MockRoutingView::Dev> v; const auto s = graph.status();

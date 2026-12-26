@@ -5,7 +5,7 @@ WhiskerMix for Linux
    The first install may fetch one shared package (the Freedesktop runtime) if your computer does not have it yet.
 2. Start "WhiskerMix" from your menu.
    It connects itself to the Digiface, and the computer's sound plays into it while it is open. Main starts very low.
-3. Optional, only for the experimental "Mixing happens in: Digiface": Settings, Devices, Digiface permission, Copy command.
+3. Optional, only for the experimental "Mixing happens in: Digiface": Settings, Devices, Permission, Copy command.
    Paste it in a terminal, type your password, then unplug the Digiface and plug it back in.
 
 Uninstall: remove WhiskerMix in your app store (Bazaar, Discover), or run

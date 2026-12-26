@@ -61,9 +61,10 @@ inline std::string enumText(snd_ctl_t* h, const char* controlName) {
 
 // What the Digiface's clock does now, as the kernel driver reports it: "clock Internal; input 1 Sync, 2 No Lock ...". "" without a Digiface.
 // Read at most every two seconds.
-inline std::string digifaceClockState() {
+// fresh = false gives the last answer and leaves the interface in peace: it is only asked while somebody looks at the page that shows it.
+inline std::string digifaceClockState(bool fresh = true) {
 #ifdef WM_HAVE_ALSA_CTL
-    static std::string last; static std::chrono::steady_clock::time_point at{};
+    static std::string last; static std::chrono::steady_clock::time_point at{}; if (!fresh && at.time_since_epoch().count()) return last;
     const auto now = std::chrono::steady_clock::now(); if (at.time_since_epoch().count() && now - at < std::chrono::seconds(2)) return last;
     at = now; last.clear(); const int card = findDigifaceCard(); if (card < 0) return last;
     snd_ctl_t* h = nullptr; if (snd_ctl_open(&h, ("hw:" + std::to_string(card)).c_str(), 0) < 0 || !h) return last;

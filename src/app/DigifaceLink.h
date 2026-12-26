@@ -34,7 +34,7 @@ public:
     bool canMix() const { return live() && routesOk && seenMeters; }   // the levels coming back prove that the mixer interface answers
     bool live() const { return liveTr != nullptr; }
     std::string status() const {
-        if (!enabled_) return "Digiface USB: not used, the computer mixes";
+        if (!enabled_) return "Digiface USB: off, the computer mixes";
         if (!live()) return "Digiface USB: " + reason;
         if (!routesOk) return "Digiface USB: volumes only (mixer interface busy)";
         return sync.dropped() > 0 ? "Digiface USB: connected, " + std::to_string(sync.dropped()) + " routes too many" : "Digiface USB: connected, the Digiface mixes";

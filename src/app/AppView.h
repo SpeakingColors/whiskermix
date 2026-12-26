@@ -83,6 +83,7 @@ public:
         midi.page.onChanged = [this] { saveHub(); };
         settingsView.onChanged = [this] { mixerView.refreshAll(); routing.repaint(); };
         settingsView.audioStatus = [this] { return audioStatus ? audioStatus() : juce::String(); };
+        settingsView.gapStatus = [this] { return gapStatus ? gapStatus() : juce::String(); };
         settingsView.computerSound = [this] { return computerSound ? computerSound() : juce::String(); };
         settingsView.hwStatus = [this] { if (mixerStatus) return mixerStatus(); const juce::String t = digifaceStatus ? juce::String(digifaceStatus()) : juce::String("not in this build"); return t.contains(": ") ? t.fromFirstOccurrenceOf(": ", false, false) : t; };
         settingsView.loopStatus = [this] { return loopStatus ? loopStatus() : juce::String(); };
@@ -90,7 +91,7 @@ public:
         settingsView.deviceList = [this] { return deviceList ? deviceList() : juce::StringArray{"Digiface USB"}; };
         settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); if (onStartup) onStartup(); if (onTheme) { autosave(); onTheme(int(wm::mixer::settings().getOpt("theme", 0) + 0.5f) + 10 * int(wm::mixer::settings().getOpt("textSize", 1) + 0.5f)); } };
         settingsView.onDevice = [this](int i) { if (onDevice) onDevice(i); };
-        settingsView.clockStatus = [this] { if (const auto w = clockWarning(); w.isNotEmpty()) return w; const juce::String now = juce::String(wmalsa::digifaceClockState()); return clockNote.isEmpty() ? now : now.isEmpty() ? clockNote : now + " | " + clockNote; };
+        settingsView.clockStatus = [this] { if (const auto w = clockWarning(); w.isNotEmpty()) return w; const juce::String now = juce::String(wmalsa::digifaceClockState(settingsView.isShowing())); return clockNote.isEmpty() ? now : now.isEmpty() ? clockNote : now + " | " + clockNote; };
         mixerView.onOpenFx = [this] { fxSub = 0; if (openPage) openPage(4); else tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
         routing.onBeforeEdit = [this] { undo.push(current()); }; routing.onEdited = [this] { eng.sync(); mixerView.refreshValues(); };
@@ -145,9 +146,10 @@ public:
             return "http://" + juce::IPAddress::getLocalAddress().toString() + ":" + juce::String(webPort()) + "   code " + juce::String(webCode()); };
         last = sig();
         applyPrefs(); loadSnaps(); syncFx();
-        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AppView>(this)] { if (safe != nullptr) { safe->midi.rescan(); safe->loadAutosave(); } });
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<AppView>(this)] { if (safe != nullptr) { safe->midi.rescan(); safe->loadAutosave(); safe->loaded = true; } });
         startTimerHz(30);
     }
+    ~AppView() override { stopTimer(); saveIfChanged(); }   // closing never loses a change
     // Used by MockFrame (the mockup's frame): the old toolbar and tab bar are hidden, the frame drives them instead.
     void setChromeless(bool c) {
         chromeless = c; tabs.setTabBarDepth(c ? 0 : 40);
@@ -297,6 +299,7 @@ public:
         eng.sync(); mixerView.refreshAll(); settingsView.rebuild(); routing.repaint(); savePrefs(); autosave();
     }
     std::function<juce::String()> mixerStatus;      // Linux: the link to the Digiface's own mixer
+    std::function<juce::String()> gapStatus;        // Linux: did the computer deliver the sound in time
     std::function<juce::String()> computerSound;    // Linux: where the computer's sound arrives
     std::function<void()> onShowWindow;              // another start of the app asks for the window
     std::function<void(int)> onDevice;              // Linux: interface chosen
@@ -384,7 +387,7 @@ private:
     // records the setting (nothing is sent at start). Order: the new master is set first, then the follower, so there is never no master.
     // Exactly one unit may make the clock. Two clocks drift apart and the sound drops out every few seconds.
     juce::String clockWarning() const {
-        const std::string d = wmalsa::digifaceClockState(); const int p = pulse.leadsClock(); if (d.empty() || p < 0) return {};
+        const int p = pulse.leadsClock(); const std::string d = wmalsa::digifaceClockState(settingsView.isShowing() && settingsView.currentSection() == 3); if (d.empty() || p < 0) return {};
         const bool own = d.find("clock Internal") != std::string::npos;
         if (own && p == 1) return "Digiface and Pulse both lead, sound will cut: click Clock master";
         if (!own && p == 0) return "Digiface and Pulse both follow, nobody leads: click Clock master";
@@ -525,7 +528,8 @@ private:
             }
         }
         tickLink(); tickWeb(); mixerView.setRefState(eng.refTrack.on.load());
-        if (++ticks >= 1800) { ticks = 0; if (wm::mixer::settings().autosave) autosave(); }
+        if (++ticks >= 1800) ticks = 0;
+        if (ticks % 30 == 0 && wm::mixer::settings().autosave) saveIfChanged();   // a change is on disk within a second
         if (ticks % 15 == 0) { settingsView.devicesChanged(); settingsView.repaint(); }
         if (ticks % 15 == 0 && fxPage.isShowing()) {   // what the effects cost
             const float ms = wm::engine::chainLatencyMs(mx.state().channels[size_t(mixerView.selectedChannel)].chain);
@@ -601,7 +605,9 @@ private:
         }
         mx.state() = keep; refreshSnaps("");
     }
-    void autosave() { dataDir().getChildFile("autosave.wmix").replaceWithText(juce::String(wm::mixer::toJson(mx.state(), rt))); }
+    void autosave() { saved = wm::mixer::toJson(mx.state(), rt); dataDir().getChildFile("autosave.wmix").replaceWithText(juce::String(saved)); }
+    // Not before the autosave was read: a window that closes at once must not write the start layout over your mix.
+    void saveIfChanged() { if (loaded && wm::mixer::toJson(mx.state(), rt) != saved) autosave(); }
     void loadAutosave() {
         if (!wm::mixer::settings().loadAutosaveOnStart) return;
         auto f = dataDir().getChildFile("autosave.wmix"); if (!f.existsAsFile()) return;
@@ -739,6 +745,7 @@ private:
     int fxSub = 0;   // FX tab part: 0 channel FX, 1 reverb and echo
     int portsIn = 0, portsBus = 0;   // how many channel and bus port sets were asked for so far
     int lastClockKey = -1; juce::String clockNote;   // clock master setting last applied, and what happened
+    std::string saved; bool loaded = false;   // the autosave as it is on disk; true once it was read at start
     wmctl::ControlFifo control;   // command pipe for keyboard shortcuts (see docs/MANUAL.md, Monitor outputs)
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; MockMixerView mixerView; MockRoutingView routing; ReverbView reverb; wm::engine::AudioEngine& eng;
     wm::mixer::MidiHub hub; MidiView midi; PulseView pulse; PulseHost pulseHost{pulse, pulseVp}; juce::Viewport pulseVp; SettingsView settingsView; std::unique_ptr<juce::TooltipWindow> tipWin; int ticks = 0;

@@ -1,6 +1,7 @@
 // PipeWire adapter: exposes the engine as ONE filter node with mono inputs and stereo bus outputs.
 // PipeGraph connects its ports to the interface and to the WhiskerMix devices.
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 #include <pipewire/pipewire.h>
 #include <pipewire/filter.h>
@@ -33,7 +34,8 @@ struct PipeWireMixer::Impl {
     std::atomic<int> direct[4] = {{-1}, {-1}, {-1}, {-1}};   // strip * 2 + side
     std::atomic<float> soft[engine::kMaxChannels] = {};
     std::atomic<bool> directOn{false}; float ramp = 0.0f, softNow[engine::kMaxChannels] = {};
-    std::atomic<int> rate{0}, quantum{0};
+    std::atomic<int> rate{0}, quantum{0}, gaps{0}; std::atomic<long long> lastGap{0};   // lastGap: seconds since 1970
+    std::chrono::steady_clock::time_point prev{}; double prevLen = 0.0;
 };
 
 static constexpr int kMaxQuantum = 8192;
@@ -43,6 +45,11 @@ static float gSink[kMaxQuantum];
 static void onProcess(void* ud, spa_io_position* pos) {
     auto* s = static_cast<PipeWireMixer::Impl*>(ud);
     uint32_t n = pos->clock.duration;
+    {   // was the sound late? The next block has to come within the length of the last one, plus some slack. Longer pauses are the system going idle.
+        const auto now = std::chrono::steady_clock::now(); const double dt = std::chrono::duration<double>(now - s->prev).count();
+        if (s->prevLen > 0.0 && dt > s->prevLen * 2.0 + 0.005 && dt < 4.0) { s->gaps.fetch_add(1, std::memory_order_relaxed); s->lastGap.store(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count(), std::memory_order_relaxed); }
+        s->prev = now; s->prevLen = pos->clock.rate.denom > 0 ? double(n) / double(pos->clock.rate.denom) : 0.0;
+    }
     int ni = s->nIn.load(std::memory_order_acquire), no = s->nOut.load(std::memory_order_acquire);
     if (n > uint32_t(kMaxQuantum)) {   // a block larger than we prepared for: play silence instead of leaving old data in the buffers
         for (int o = 0; o < no; ++o) if (auto* b = static_cast<float*>(pw_filter_get_dsp_buffer(s->out[o], n))) std::memset(b, 0, size_t(n) * sizeof(float));
@@ -148,6 +155,8 @@ void PipeWireMixer::setDirect(bool on, const int (&strip)[4], const std::vector<
     for (size_t c = 0; c < engine::kMaxChannels; ++c) d_->soft[c].store(c < softGain.size() ? softGain[c] : 0.0f, std::memory_order_relaxed);
     d_->directOn.store(on, std::memory_order_relaxed);
 }
+int PipeWireMixer::gaps() const { return d_->gaps.load(std::memory_order_relaxed); }
+long long PipeWireMixer::lastGap() const { return d_->lastGap.load(std::memory_order_relaxed); }
 int PipeWireMixer::rate() const { return d_->rate.load(std::memory_order_relaxed); }
 int PipeWireMixer::quantum() const { return d_->quantum.load(std::memory_order_relaxed); }
 void PipeWireMixer::run() { pw_main_loop_run(d_->loop); }          // blocks; call from a worker thread

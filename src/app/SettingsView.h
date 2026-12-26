@@ -124,6 +124,7 @@ public:
     std::function<void()> onSettingsChanged;   // preferences changed
     std::function<juce::String()> audioStatus;       // what the audio device really opened (set by the app)
     bool takeClockClick() { const bool c = clockClick; clockClick = false; return c; }   // a click on Clock master, also on the choice that is lit
+    std::function<juce::String()> gapStatus;         // Linux: did the computer deliver the sound in time
     std::function<juce::String()> computerSound;     // Linux: where the computer's sound arrives
     std::function<juce::String()> loopStatus, hwStatus;   // hwStatus: what the Digiface link says
     std::function<juce::String()> tmStatus, webStatus;   // the link to TotalMix; address and code of the phone remote
@@ -195,7 +196,7 @@ private:
         }
         void paint(juce::Graphics& g) override {
             g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(mock::fs(14.5f))); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
-            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "pwNote" && owner->computerSound) ? owner->computerSound() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
+            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "gapNote" && owner->gapStatus) ? owner->gapStatus() : (s.key == "pwNote" && owner->computerSound) ? owner->computerSound() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
             if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(juce::Font(mock::fs(13.0f))); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
         }
         void resized() override {
@@ -299,12 +300,12 @@ private:
             T("Start with the computer", "autoStart", wmui::kStayOn > 0.5f, "Opens WhiskerMix when you log in; with the option above it starts hidden in the tray"),
             S("Theme", "theme", 0, {"Dark", "Darker", "Light", "High contrast"}, "The colours of the window. The window is built again when you change it; sound and hardware keep running, the Pulse and TotalMix links reconnect"),
             T("Disable mouse wheel operation", "noWheel", false, "The mouse wheel does not move faders and knobs (scrolling the page still works)"),
-            real(T("Save changes regularly (within 1 min)", "auto", true, "Writes autosave.wmix in the app data folder"), [&st] { return st.autosave ? 1.0f : 0.0f; }, [&st](float v) { st.autosave = v > 0.5f; }),
+            real(T("Save changes as you work", "auto", true, "Every fader, name and setting is saved within a second, and WhiskerMix opens where you left it. Off: only when you quit"), [&st] { return st.autosave ? 1.0f : 0.0f; }, [&st](float v) { st.autosave = v > 0.5f; }),
             real(T("Info bubbles on hover", "tips", true, "Show a short explanation when the mouse rests on a control"), [&st] { return st.tooltips ? 1.0f : 0.0f; }, [&st](float v) { st.tooltips = v > 0.5f; })});
         addCard("Snapshots and workspaces", {T("Snapshots keep the monitor volumes", "snapKeepMain", false, "Recalling a snapshot does not change how loud the monitors (Main out A, B, C, ...) are"),
             T("Load groups with snapshot", "snapGroups", false, "Off (as in TotalMix): recalling a snapshot keeps the current groups. On: the snapshot's groups are loaded too"),
             real(T("Open the autosave at start", "onstart", true, "Come back to where you left off"), [&st] { return st.loadAutosaveOnStart ? 1.0f : 0.0f; }, [&st](float v) { st.loadAutosaveOnStart = v > 0.5f; })});
-        OptSpec hw{OptSpec::Note, "Hardware mixer control", "hwNote"}; hw.hint = "";
+        OptSpec hw{OptSpec::Note, "The Digiface's own mixer", "hwNote"}; hw.hint = "";
         OptSpec dv{OptSpec::Note, "Opened", "devStatus"};
         OptSpec ckm = S("Clock master", "clkMaster", 0, {"Digiface USB", "Pulse 16"}, "Only one unit may lead. Click again to send it again. Changing this sets the Digiface clock source (Linux, through the kernel driver's Sync Source control) and, when the Pulse is connected on its page, the Pulse clock source and rate");
         ckm.set = [this](float v) { wm::mixer::settings().setOpt("clkMaster", v); clockClick = true; };
@@ -317,13 +318,13 @@ private:
         addCard("Devices", {ifc, dv, D("Computer audio from", "loopSrc", 0, {"Windows default output"}, "Windows: captures what is played to this output and feeds the COMPUTER strip. Choose an output WhiskerMix does not play to"), OptSpec{OptSpec::Note, "Capture", "loopStatus"}, S("Sample rate", "rate", 1, {"44.1", "48", "88.2", "96", "176.4", "192"}, "ADAT channels per direction: 32 at 44.1/48, 16 at 88.2/96, 8 at 176.4/192 (Digiface USB, ADAT)"), ckm, S("Pulse on Digiface input", "clkPort", 0, {"1", "2", "3", "4"}, "Which optical input of the Digiface the Pulse is plugged into; the Digiface follows this input when the Pulse leads"), OptSpec{OptSpec::Note, "Clock", "clkStatus"}, S("Buffer (samples)", "buf", 5, {"32", "64", "128", "256", "512", "1024", "2048"}, "Same list as the RME driver: 32 to 2048 samples"), hw});
 #if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
         { std::vector<OptSpec> more = {T("Computer sound plays through WhiskerMix", "pwTake", true, "While WhiskerMix is open, the system's sound output is WhiskerMix Computer: browser, games and players arrive on the first Software playback strip. Closing WhiskerMix puts your own output back. Off: choose WhiskerMix Computer yourself in the system's sound settings"),
-            OptSpec{OptSpec::Note, "Computer sound", "pwNote"},
+            OptSpec{OptSpec::Note, "Computer sound", "pwNote"}, OptSpec{OptSpec::Note, "Sound gaps in the computer", "gapNote"},
             S("Mixing happens in", "mixAt", 0, {"Computer", "Digiface"}, "Computer: every effect works on every channel; inputs take the way through the computer, so you hear them a little later (see Buffer). Digiface (experimental): its own mixer does it without delay, as TotalMix does; effects then only work on the computer's sound. Needs the permission below. On the first real Digiface the levels came back but the volumes did not follow yet. Turn the speakers down first")};
           for (size_t k = 0; k < more.size(); ++k) { cards.back().rows.insert(cards.back().rows.begin() + long(2 + k), std::make_unique<OptRow>(more[k], this)); inner.addAndMakeVisible(*cards.back().rows[2 + k]); } }
 #endif
 #if JUCE_LINUX
         // A Flatpak cannot give itself access to a USB device, and the app never asks for administrator rights: the user pastes one line, once.
-        OptSpec ac = real(S("Digiface permission (once)", "dfAccess", 1, {"Copy command"}, "Linux only lets WhiskerMix work the Digiface's own mixer after a small USB rule is installed, once. Click to copy the command, paste it in a terminal, type your password, then unplug the Digiface and plug it back in. Lit = copied"),
+        OptSpec ac = real(S("Permission, only to let the Digiface mix", "dfAccess", 1, {"Copy command"}, "Linux only lets WhiskerMix work the Digiface's own mixer after a small USB rule is installed, once. Click to copy the command, paste it in a terminal, type your password, then unplug the Digiface and plug it back in. Lit = copied"),
             [this] { return accessCopied ? 0.0f : 1.0f; }, [this](float) { juce::SystemClipboard::copyTextToClipboard(usbRuleCommand()); accessCopied = true; });
         cards.back().rows.push_back(std::make_unique<OptRow>(ac, this)); inner.addAndMakeVisible(*cards.back().rows.back());
 #endif
