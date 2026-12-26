@@ -31,7 +31,7 @@ import -window root window.png; c=$(identify -format %k window.png); echo "colou
 timeout 5 pw-cli ls Node > nodes.txt 2>&1; grep -q whiskermix nodes.txt || { cat x.log nodes.txt wp.log; fail "the app is not connected to PipeWire"; }
 # from inside the sandbox: its devices are there, connected to the interface and the screen, and programs play into it
 pw-link -l > links.txt; pw-metadata > meta.txt
-for l in "whiskermix:Main L|playback_AUX0" "whiskermix:PH L|playback_AUX32" "whiskermix-computer:monitor_FL|whiskermix:PB ADAT 1/2" "whiskermix:HDMI L|hdmi-stereo:playback_FL"; do
+for l in "whiskermix:Main L|playback_AUX0" "whiskermix:PH 33/34 L|playback_AUX32" "whiskermix-computer:monitor_FL|whiskermix:PB ADAT 1/2" "whiskermix:System out L|hdmi-stereo:playback_FL"; do
   grep -F -A4 -- "${l%%|*}" links.txt | grep -F -- '|->' | grep -qF -- "${l##*|}" || { cat links.txt x.log wp.log; fail "not connected: $l"; }; done
 grep "default.audio.sink" meta.txt | grep -q whiskermix-computer || { cat meta.txt; fail "the computer's sound does not go to WhiskerMix"; }
 cat x.log; flatpak kill $id
