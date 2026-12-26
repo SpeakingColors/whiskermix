@@ -4,7 +4,7 @@
 f=$(realpath "$1"); id=io.github.speakingcolors.WhiskerMix
 fail() { echo "::error::$*"; exit 1; }
 if [ -z "$IN_BUS" ]; then
-  sudo apt-get update -q; sudo apt-get install -yq flatpak xvfb x11-utils dbus-user-session dbus-x11 imagemagick pipewire >/dev/null || fail "tools"
+  sudo apt-get update -q; sudo apt-get install -yq flatpak xvfb x11-utils dbus-user-session dbus-x11 imagemagick pipewire pipewire-bin wireplumber >/dev/null || fail "tools"
   export IN_BUS=1 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   sudo mkdir -p "$XDG_RUNTIME_DIR"; sudo chown "$(id -u)" "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
   exec dbus-run-session -- bash "$0" "$f"
@@ -16,10 +16,11 @@ flatpak info --user $id
 miss=$(flatpak run --command=sh $id -c 'ldd /app/bin/WhiskerMix' | grep "not found" | tr -s '\t\n' ' ')
 [ -z "$miss" ] || fail "missing libraries: $miss"
 pipewire > pw.log 2>&1 & sleep 2; [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] || fail "no PipeWire to test against: $(tail -n 2 pw.log | tr '\n' ' ')"
+wireplumber > wp.log 2>&1 & sleep 3      # as on every desktop: it is what lets a sandboxed app into PipeWire
 Xvfb :77 -screen 0 1400x1100x24 & sleep 2; export DISPLAY=:77
 flatpak run $id > x.log 2>&1 & sleep 12
 xwininfo -root -tree | grep -i whiskermix || { cat x.log; fail "no window: $(tail -n 3 x.log | tr '\n' ' ')"; }
 import -window root window.png; c=$(identify -format %k window.png); echo "colours on screen: $c"; [ "$c" -gt 3000 ] || fail "the window looks empty ($c colours)"
-timeout 5 pw-cli ls Node > nodes.txt 2>&1; grep -q whiskermix nodes.txt || { cat x.log nodes.txt; fail "the app is not connected to PipeWire"; }
+timeout 5 pw-cli ls Node > nodes.txt 2>&1; grep -q whiskermix nodes.txt || { cat x.log nodes.txt wp.log; fail "the app is not connected to PipeWire"; }
 cat x.log; flatpak kill $id
 echo "::notice::installed without a store, opened, and connected to PipeWire"
