@@ -3,6 +3,7 @@
 // "ALSA: usb-audio: Add mixer quirk for RME Digiface USB", September 2024). Linux only; elsewhere it reports that.
 // Not run on a real Digiface from this code yet.
 #pragma once
+#include <chrono>
 #include <string>
 #if defined(__linux__) && __has_include(<alsa/asoundlib.h>)
 #include <alsa/asoundlib.h>
@@ -46,7 +47,33 @@ inline std::string setEnumControl(int card, const char* controlName, unsigned it
     snd_ctl_close(h);
     return err;
 }
+// The chosen item of an enumerated control as text; "" when it is not there.
+inline std::string enumText(snd_ctl_t* h, const char* controlName) {
+    snd_ctl_elem_id_t* id = nullptr; snd_ctl_elem_info_t* info = nullptr; snd_ctl_elem_value_t* val = nullptr;
+    snd_ctl_elem_id_alloca(&id); snd_ctl_elem_info_alloca(&info); snd_ctl_elem_value_alloca(&val);
+    snd_ctl_elem_id_set_interface(id, SND_CTL_ELEM_IFACE_MIXER); snd_ctl_elem_id_set_name(id, controlName); snd_ctl_elem_info_set_id(info, id);
+    if (snd_ctl_elem_info(h, info) < 0 || snd_ctl_elem_info_get_type(info) != SND_CTL_ELEM_TYPE_ENUMERATED) return "";
+    snd_ctl_elem_value_set_id(val, id); if (snd_ctl_elem_read(h, val) < 0) return "";
+    snd_ctl_elem_info_set_item(info, snd_ctl_elem_value_get_enumerated(val, 0));
+    return snd_ctl_elem_info(h, info) < 0 ? "" : snd_ctl_elem_info_get_item_name(info);
+}
 #endif
+
+// What the Digiface's clock does now, as the kernel driver reports it: "clock Internal; input 1 Sync, 2 No Lock ...". "" without a Digiface.
+// Read at most every two seconds.
+inline std::string digifaceClockState() {
+#ifdef WM_HAVE_ALSA_CTL
+    static std::string last; static std::chrono::steady_clock::time_point at{};
+    const auto now = std::chrono::steady_clock::now(); if (at.time_since_epoch().count() && now - at < std::chrono::seconds(2)) return last;
+    at = now; last.clear(); const int card = findDigifaceCard(); if (card < 0) return last;
+    snd_ctl_t* h = nullptr; if (snd_ctl_open(&h, ("hw:" + std::to_string(card)).c_str(), 0) < 0 || !h) return last;
+    const auto src = enumText(h, "Sync Source"); if (!src.empty()) last = "clock " + src;
+    for (int i = 1; i <= 4; ++i) { const auto s = enumText(h, ("Input " + std::to_string(i) + " Sync").c_str()); if (!s.empty()) last += (last.empty() ? "" : i == 1 ? "; input " : ", ") + std::to_string(i) + " " + s; }
+    snd_ctl_close(h); return last;
+#else
+    return "";
+#endif
+}
 
 // Sets the Digiface clock source: 0 = Internal, 1 to 4 = follow optical input 1 to 4. Returns a short result text.
 inline std::string setDigifaceSyncSource(int syncSource) {

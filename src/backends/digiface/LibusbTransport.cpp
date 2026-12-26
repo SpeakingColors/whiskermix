@@ -32,7 +32,7 @@ bool LibusbTransport::open(std::string* error) {
             if (libusb_get_device_descriptor(list[i], &d) == 0 && d.idVendor == kVendor) for (uint16_t pid : kProducts) if (d.idProduct == pid) seen = true;
         }
         if (n >= 0) libusb_free_device_list(list, 1);
-        return fail(seen ? "found, needs permission once: Settings, Devices" : "Digiface USB not found");
+        return fail(seen ? "found, needs permission once: Settings, Devices" : "not found");
     }
 
     // Find the interface that owns the bulk OUT endpoint.

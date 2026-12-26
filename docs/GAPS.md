@@ -1,8 +1,15 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-26 (v0.9.2) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.3) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
-**Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). Not yet: the Digiface's own mixer, TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+**Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.3
+- **Linux: sound connects by itself.** WhiskerMix finds the Digiface (or the interface you choose), connects every output and input, and while it is open the computer's sound plays into the first Software playback strip. Closing it puts your own output back.
+- **Speaker C on HDMI** is there from the start on Linux when the computer has an HDMI sound output.
+- **The computer mixes** by default on Linux, so faders, A / B / C and every effect work without the Digiface's own mixer, which is no longer touched. **Mixing happens in: Digiface** is experimental: on the first real unit the levels came back, but volume changes did nothing.
+- Settings, Devices shows what the Digiface's clock does (source and lock of each input).
+- Changing the theme or text size keeps you on the same Settings page. The level numbers above the faders no longer run into each other.
 
 ## Done in 0.9.2
 - **Linux installs with a double click:** `WhiskerMix.flatpak`. Every release build is installed and opened on a clean machine first. The Studio 87 Gear Updater can install it by itself.

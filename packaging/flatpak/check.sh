@@ -15,6 +15,13 @@ flatpak install --user -y --noninteractive --reinstall "$f" > i.log 2>&1 || { ca
 flatpak info --user $id
 miss=$(flatpak run --command=sh $id -c 'ldd /app/bin/WhiskerMix' | grep "not found" | tr -s '\t\n' ' ')
 [ -z "$miss" ] || fail "missing libraries: $miss"
+# a stand-in for the Digiface (34 channels) and a screen's sound output
+mkdir -p ~/.config/pipewire/pipewire.conf.d; cat > ~/.config/pipewire/pipewire.conf.d/standin.conf <<C
+context.objects = [
+ { factory = adapter args = { factory.name = support.null-audio-sink node.name = "alsa_output.usb-RME_Digiface_USB-00.pro-output-0" node.description = "Digiface USB Pro" media.class = Audio/Sink audio.position = [ $(seq -s, -f 'AUX%g' 0 33) ] priority.session = 1000 } }
+ { factory = adapter args = { factory.name = support.null-audio-sink node.name = "alsa_output.pci-0.hdmi-stereo" node.description = "HDMI" media.class = Audio/Sink audio.position = [ FL FR ] priority.session = 1500 } }
+]
+C
 pipewire > pw.log 2>&1 & sleep 2; [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] || fail "no PipeWire to test against: $(tail -n 2 pw.log | tr '\n' ' ')"
 wireplumber > wp.log 2>&1 & sleep 3      # as on every desktop: it is what lets a sandboxed app into PipeWire
 Xvfb :77 -screen 0 1400x1100x24 & sleep 2; export DISPLAY=:77
@@ -22,5 +29,10 @@ flatpak run $id > x.log 2>&1 & sleep 12
 xwininfo -root -tree | grep -i whiskermix || { cat x.log; fail "no window: $(tail -n 3 x.log | tr '\n' ' ')"; }
 import -window root window.png; c=$(identify -format %k window.png); echo "colours on screen: $c"; [ "$c" -gt 3000 ] || fail "the window looks empty ($c colours)"
 timeout 5 pw-cli ls Node > nodes.txt 2>&1; grep -q whiskermix nodes.txt || { cat x.log nodes.txt wp.log; fail "the app is not connected to PipeWire"; }
+# from inside the sandbox: its devices are there, connected to the interface and the screen, and programs play into it
+pw-link -l > links.txt; pw-metadata > meta.txt
+for l in "whiskermix:Main L|playback_AUX0" "whiskermix:PH L|playback_AUX32" "whiskermix-computer:monitor_FL|whiskermix:PB ADAT 1/2" "whiskermix:HDMI L|hdmi-stereo:playback_FL"; do
+  grep -F -A4 -- "${l%%|*}" links.txt | grep -F -- '|->' | grep -qF -- "${l##*|}" || { cat links.txt x.log wp.log; fail "not connected: $l"; }; done
+grep "default.audio.sink" meta.txt | grep -q whiskermix-computer || { cat meta.txt; fail "the computer's sound does not go to WhiskerMix"; }
 cat x.log; flatpak kill $id
-echo "::notice::installed without a store, opened, and connected to PipeWire"
+echo "::notice::installed without a store, opened, and connected the computer, the interface and HDMI"

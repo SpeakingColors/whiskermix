@@ -82,12 +82,14 @@ public:
         midi.page.onChanged = [this] { saveHub(); };
         settingsView.onChanged = [this] { mixerView.refreshAll(); routing.repaint(); };
         settingsView.audioStatus = [this] { return audioStatus ? audioStatus() : juce::String(); };
-        settingsView.hwStatus = [this] { const juce::String t = digifaceStatus ? juce::String(digifaceStatus()) : juce::String("not in this build"); return t.contains(": ") ? t.fromFirstOccurrenceOf(": ", false, false) : t; };
+        settingsView.computerSound = [this] { return computerSound ? computerSound() : juce::String(); };
+        settingsView.hwStatus = [this] { if (mixerStatus) return mixerStatus(); const juce::String t = digifaceStatus ? juce::String(digifaceStatus()) : juce::String("not in this build"); return t.contains(": ") ? t.fromFirstOccurrenceOf(": ", false, false) : t; };
         settingsView.loopStatus = [this] { return loopStatus ? loopStatus() : juce::String(); };
         settingsView.loopList = [this] { return loopList ? loopList() : juce::StringArray{"Windows default output"}; };
         settingsView.deviceList = [this] { return deviceList ? deviceList() : juce::StringArray{"Digiface USB"}; };
         settingsView.onSettingsChanged = [this] { if (applyAudio) applyAudio(); applyClock(); applyPrefs(); mixerView.refreshAll(); savePrefs(); if (onStartup) onStartup(); if (onTheme) { autosave(); onTheme(int(wm::mixer::settings().getOpt("theme", 0) + 0.5f) + 10 * int(wm::mixer::settings().getOpt("textSize", 1) + 0.5f)); } };
-        settingsView.clockStatus = [this] { return clockNote; };
+        settingsView.onDevice = [this](int i) { if (onDevice) onDevice(i); };
+        settingsView.clockStatus = [this] { const juce::String now = juce::String(wmalsa::digifaceClockState()); return clockNote.isEmpty() ? now : now.isEmpty() ? clockNote : now + " | " + clockNote; };
         mixerView.onOpenFx = [this] { fxSub = 0; if (openPage) openPage(4); else tabs.setCurrentTabIndex(1); };
         routing.onPrefs = [this] { savePrefs(); }; routing.devices = [this] { return audioDevices ? audioDevices() : std::vector<MockRoutingView::Dev>{}; };
         routing.onBeforeEdit = [this] { undo.push(current()); }; routing.onEdited = [this] { eng.sync(); mixerView.refreshValues(); };
@@ -283,6 +285,21 @@ public:
     std::function<std::vector<MockRoutingView::Dev>()> audioDevices;   // Routing page device list (set by the app when the build can list devices)
     std::function<bool(bool, int, float*, float*)> hwMeter;   // the Digiface's own meters (set by the app)
     void appPrograms(std::function<std::vector<std::string>()> f) { mixerView.appList = std::move(f); }   // Windows: programs whose sound can go to a strip
+    // Speaker C on the HDMI sound output. Does nothing when a third monitor is there already.
+    void addHdmiMonitor() {
+        auto& b = mx.state().buses; if (wm::mixer::monitorBuses(mx.state()).size() > 2) { savePrefs(); return; }
+        for (auto& x : b) if (x.controlRoom && x.crRole == 8) { savePrefs(); return; }
+        int i = -1; for (size_t k = 0; k < b.size(); ++k) if (b[k].hwFirst < 0 && (b[k].name == "System out" || b[k].name == "HDMI")) i = int(k);
+        if (i < 0) i = addOutputPair(-1);
+        if (i < 0) return;
+        auto& x = mx.state().buses[size_t(i)]; x.name = "HDMI"; x.controlRoom = true; x.crRole = 8; x.solo = false;
+        eng.sync(); mixerView.refreshAll(); settingsView.rebuild(); routing.repaint(); savePrefs(); autosave();
+    }
+    std::function<juce::String()> mixerStatus;      // Linux: the link to the Digiface's own mixer
+    std::function<juce::String()> computerSound;    // Linux: where the computer's sound arrives
+    std::function<void(int)> onDevice;              // Linux: interface chosen
+    void showSettingsAt(int s, int y) { settingsView.showSection(s); settingsView.scrollTo(y); }
+    void settingsPlace(int& s, int& y) const { s = settingsView.currentSection(); y = settingsView.scrollPos(); }
     std::function<juce::String()> audioStatus;      // what the audio device really opened
     std::function<void()> applyAudio;               // open the chosen audio interface / rate / buffer
     std::function<juce::StringArray()> deviceList;  // audio interfaces found
@@ -369,7 +386,7 @@ private:
         const int master = int(st.getOpt("clkMaster", 0) + 0.5f), hz = rates[juce::jlimit(0, 5, int(st.getOpt("rate", 1) + 0.5f))], port = 1 + juce::jlimit(0, 3, int(st.getOpt("clkPort", 0) + 0.5f));
         const int key = master * 10000000 + port * 1000000 + hz;
         if (lastClockKey < 0) { lastClockKey = key; return; }
-        if (key == lastClockKey) return;
+        if (key == lastClockKey && !settingsView.takeClockClick()) return;
         lastClockKey = key;
         const auto plan = wm::routing::planClock(wm::routing::masterFromOpt(float(master)), hz, port);
         if (!plan.ok) { clockNote = juce::String(plan.note); return; }
@@ -499,7 +516,7 @@ private:
         }
         tickLink(); tickWeb(); mixerView.setRefState(eng.refTrack.on.load());
         if (++ticks >= 1800) { ticks = 0; if (wm::mixer::settings().autosave) autosave(); }
-        if (ticks % 15 == 0) settingsView.repaint();
+        if (ticks % 15 == 0) { settingsView.devicesChanged(); settingsView.repaint(); }
         if (ticks % 15 == 0 && fxPage.isShowing()) {   // what the effects cost
             const float ms = wm::engine::chainLatencyMs(mx.state().channels[size_t(mixerView.selectedChannel)].chain);
             const juce::String t = juce::String(ms, 1) + " ms added by this channel's FX, mixer uses " + juce::String(eng.cpuLoad() * 100.0f, 1) + "% of a block"; if (t != fxPage.info.getText()) fxPage.info.setText(t, juce::dontSendNotification);

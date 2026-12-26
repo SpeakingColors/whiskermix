@@ -83,6 +83,9 @@ public:
         snaps_.publish();
     }
 
+    // Audio thread, right after processing: one side of a strip after its own EQ, dynamics and effects, before fader, pan and mute. nullptr = none.
+    // This is what the Digiface's playback channels get while the Digiface does the mixing.
+    const float* stripPreFader(int c, bool right) const { return c < 0 || size_t(c) >= nc_ ? nullptr : right ? srcpR_[size_t(c)] : srcp_[size_t(c)]; }
     // Audio thread. in[c] = nframes of channel c. out[2*b], out[2*b+1] = bus b left and right.
     void process(const float* const* in, float* const* out, int n) { processSnap(snaps_.acquire(), in, out, n); }
     // Like process(), with an own right input per strip: inR[c] is the right side of strip c when that strip is stereo (ignored for mono strips).

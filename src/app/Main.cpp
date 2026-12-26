@@ -7,6 +7,7 @@
 #include "JuceAudio.h"
 #else
 #include "../pipewire/PipeWireMixer.h"
+#include "../pipewire/PipeGraph.h"
 #endif
 #include "../mixer/StateJson.h"
 #include "../mixer/Layout.h"
@@ -86,13 +87,62 @@ public:
         adm.initialiseWithDefaultDevices(0, 4); // 0 inputs: never open the microphone by default
         adm.addAudioCallback(jaudio.get());
 #else
-        if (pw.start(*engine, ins, buses)) audio = std::thread([this] { pw.run(); });
+        if (pw.start(*engine, ins, buses)) { audio = std::thread([this] { pw.run(); }); graph.start(); }
 #endif
         // Digiface hardware mixer: bus 0 = Main (control room), bus 1 = Speaker B (iLoud Micro).
         digiface = std::make_unique<wmui::DigifaceLink>(*mixer, 0, (mixer->state().buses.size() >= 2 && mixer->state().buses[1].controlRoom) ? 1 : -1);
         digiface->setRouting(routing.get());   // hardware Main mix = channel fader + send to Main
+#ifndef WM_JUCE_AUDIO
+        graphTimer.onTick = [this] { tickGraph(); }; graphTimer.startTimer(100);
+#endif
         openWindow();
     }
+#ifndef WM_JUCE_AUDIO
+    static int bufferSize() { static const int b[] = {32, 64, 128, 256, 512, 1024, 2048}; return b[juce::jlimit(0, 6, int(wm::mixer::settings().getOpt("buf", 5) + 0.5f))]; }
+    static int sampleRate() { static const int r[] = {44100, 48000, 88200, 96000, 176400, 192000}; return r[juce::jlimit(0, 5, int(wm::mixer::settings().getOpt("rate", 1) + 0.5f))]; }
+    // Ten times a second: tells the patch bay what the mixer looks like and decides who mixes, the computer or the Digiface. The order matters
+    // when that changes: the sound before the faders may only reach the Digiface while its own mixer holds the faders.
+    void tickGraph() {
+        const auto& st = mixer->state(); auto& set = wm::mixer::settings();
+        const auto now = juce::Time::getMillisecondCounter(); const auto gs = graph.status();
+        const bool ask = set.getOpt("mixAt", 0) > 0.5f; if (!ask) { hwMix = wantHw = false; if (!gs.hardwareMix) digiface->setEnabled(false); } else digiface->setEnabled(true);
+        const bool want = ask && digiface->canMix() && gs.digiface;
+        if (want != wantHw) { wantHw = want; hwSince = now; }
+        hwMix = want && now - hwSince > 700;
+        wm::pw::PipeGraph::Config c; c.device = set.getStr("pwDev"); c.takeDefault = set.getOpt("pwTake", 1) > 0.5f; c.hardwareMix = hwMix;
+        if (set.opt.count("buf")) c.quantum = bufferSize();
+        if (set.opt.count("rate")) c.rate = sampleRate();
+        bool chat = false; for (const auto& ch : st.channels) { const bool s = ch.playback && ch.hwFirst < 0 && !chat; chat = chat || s; c.strips.push_back({ch.hwFirst, ch.stereoLinked, ch.playback, s ? 1 : 0}); }
+        const auto mons = wm::mixer::monitorBuses(st); int soft = 0, hdmi = -1, comp = 3;
+        for (int b = 0; b < int(st.buses.size()); ++b) {
+            const auto& bu = st.buses[size_t(b)]; int role = 0;
+            if (bu.hwFirst < 0) {
+                if (bu.followOf >= 0) role = bu.followOf == hdmi && comp < 5 ? ++comp : 0;
+                else if (std::find(mons.begin(), mons.end(), b) != mons.end()) { if (hdmi < 0) { hdmi = b; role = 3; } }
+                else if (soft < 2) role = ++soft;
+            }
+            c.buses.push_back({bu.hwFirst, bu.stereo, role});
+        }
+        graph.setConfig(c);
+        if (gs.hdmi && set.getOpt("hdmiC", 0) < 0.5f && now - startedAt > 4000 && addHdmi) { set.setOpt("hdmiC", 1.0f); addHdmi(); }   // a monitor output for the screen or receiver, made once
+        int d[4] = {-1, -1, -1, -1}; std::vector<float> g(st.channels.size(), 0.0f); const bool solo = mixer->anySolo(); const int mb = wm::mixer::crMainIndex(st);
+        for (int i = 0; i < int(st.channels.size()); ++i) {
+            const auto& ch = st.channels[size_t(i)]; if (!ch.playback) continue;
+            if (ch.hwFirst >= 0) { if (ch.hwFirst < 4) d[ch.hwFirst] = i * 2; if (ch.stereoLinked && ch.hwFirst + 1 < 4) d[ch.hwFirst + 1] = i * 2 + 1; }
+            else if (!ch.mute && (!solo || ch.solo) && mb >= 0 && routing->routed(i, mb)) g[size_t(i)] = wm::engine::dbToLin(ch.gainDb + routing->get(i, mb));
+        }
+        pw.setDirect(hwMix && gs.hardwareMix, d, g);
+    }
+    wm::pw::PipeGraph::Status s0() const { return graph.status(); }
+    juce::String soundStatus() const {
+        const auto s = graph.status(); if (!s.running) return "no PipeWire, no sound";
+        if (!s.deviceFound) return "no sound device found";
+        juce::String t(juce::CharPointer_UTF8(s.device.c_str()));
+        t << ": " << s.channelsIn << " in / " << s.channelsOut << " out"; if (pw.rate() > 0) t << ", " << juce::String(pw.rate() / 1000.0, 1) << " kHz, " << pw.quantum() << " smp";
+        if (s.missing > 0) t << ", " << s.missing << " not connected";
+        return t;
+    }
+#endif
     // Builds the window. Called at the start and again when the theme changes: the engine, the audio and the hardware link keep running.
     void openWindow() {
         window.reset();   // the old one first: it holds MIDI ports and sockets the new one needs
@@ -109,8 +159,19 @@ public:
             return std::string(seen ? "Digiface USB found (audio only)" : "Digiface USB not found");
         };
 #else
-    view->digifaceStatus = [this] { return digiface->status(); };
-        view->hwMeter = [this](bool bus, int i, float* p, float* r) { return digiface->meter(bus, i, p, r); };
+        view->digifaceStatus = [this]() -> std::string {
+            if (!digiface->enabled()) return !s0().deviceFound ? soundStatus().toStdString() : (s0().digiface ? "Digiface USB" : s0().device) + (pw.rate() > 0 ? ", " + juce::String(pw.rate() / 1000.0, pw.rate() % 1000 ? 1 : 0).toStdString() + " kHz" : "");
+            return digiface->status() + (digiface->canMix() ? "" : "; until then the computer mixes"); };
+        view->mixerStatus = [this] { return juce::String(digiface->status()).fromFirstOccurrenceOf(": ", false, false); };
+        view->hwMeter = [this](bool bus, int i, float* p, float* r) { return hwMix && digiface->meter(bus, i, p, r); };
+        view->deviceList = [this] { juce::StringArray l; l.add("Automatic (Digiface first)"); for (auto& d : graph.status().devices) l.add(juce::String(juce::CharPointer_UTF8(d.second.c_str()))); return l; };
+        view->onDevice = [this](int i) { const auto d = graph.status().devices; wm::mixer::settings().setStr("pwDev", i >= 0 && i < int(d.size()) ? d[size_t(i)].first : ""); };
+        view->audioStatus = [this] { return soundStatus(); };
+        view->computerSound = [this]() -> juce::String { const auto s = graph.status(); return s.defaultTaken ? "arrives on ADAT 1/2, Software playback" : "output: choose WhiskerMix Computer"; };
+        view->audioDevices = [this] {
+            std::vector<wmui::MockRoutingView::Dev> v; const auto s = graph.status();
+            for (auto& d : s.devices) { const bool on = d.first == s.nodeName; v.push_back({d.second, on ? std::to_string(s.channelsIn) + " in + " + std::to_string(s.channelsOut) + " out" : "out", on ? "in use" : "", on}); }
+            std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.enabled && !b.enabled; }); return v; };
 #endif
 #ifdef WM_JUCE_AUDIO
         // Audio interface choice (Settings > Devices): every device of every driver type, e.g. "Windows Audio: Digiface USB". Index 0 = system default, no input.
@@ -186,8 +247,9 @@ public:
 #endif
         window = std::make_unique<MainWindow>(view, !(hidden && wm::mixer::settings().getOpt("trayOn", 0) > 0.5f)); hidden = false;
         view->onStartup = [this] { applyTray(); }; applyTray();
-        view->onTheme = [this](int t) { if (t != themeNow) juce::MessageManager::callAsync([this] { openWindow(); if (page) page(5); }); };
-        page = view->openPage;
+        view->onTheme = [this](int t) { if (t != themeNow) juce::MessageManager::callAsync([this] { int sec = 0, y = 0; if (place) place(sec, y); openWindow(); if (page) page(5); if (section) section(sec, y); }); };
+        addHdmi = [view] { view->addHdmiMonitor(); };
+        page = view->openPage; section = [view](int s, int y) { view->showSettingsAt(s, y); }; place = [view](int& s, int& y) { view->settingsPlace(s, y); };
         view->onAlwaysOnTop = [this](bool v) { if (window) window->setAlwaysOnTop(v); };
         if (wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) window->setAlwaysOnTop(true);
         if (wm::mixer::settings().getOpt("noSaver", 0) > 0.5f) juce::Desktop::getInstance().setScreenSaverEnabled(false);
@@ -206,7 +268,8 @@ public:
         appTimer.stopTimer();
 #endif
 #else
-        pw.quit(); if (audio.joinable()) audio.join();
+        graphTimer.stopTimer(); { int none[4] = {-1, -1, -1, -1}; pw.setDirect(false, none, {}); }
+        graph.stop(); pw.quit(); if (audio.joinable()) audio.join();
 #endif
         digiface.reset(); window.reset();
 #ifdef _WIN32
@@ -214,7 +277,7 @@ public:
 #endif
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
 private:
-    std::unique_ptr<wmui::SodaLook> look; int themeNow = 0, startNow = -1; bool hidden = false; std::unique_ptr<wmui::Tray> tray; std::function<void(int)> page;   // shows a page of the window that is open now
+    std::unique_ptr<wmui::SodaLook> look; int themeNow = 0, startNow = -1; bool hidden = false; std::unique_ptr<wmui::Tray> tray; std::function<void(int)> page; std::function<void(int, int)> section; std::function<void()> addHdmi; juce::uint32 startedAt = juce::Time::getMillisecondCounter(); std::function<void(int&, int&)> place;   // shows a page of the window that is open now
     std::unique_ptr<wm::mixer::Mixer> mixer;
     std::unique_ptr<wm::mixer::RoutingMatrix> routing;
     std::unique_ptr<wm::engine::AudioEngine> engine;
@@ -228,7 +291,8 @@ private:
     juce::AudioDeviceManager adm; std::vector<std::pair<juce::String, juce::String>> devs; juce::String audioErr;
     std::unique_ptr<JuceAudio> jaudio;
 #else
-    wm::pw::PipeWireMixer pw;
+    wm::pw::PipeWireMixer pw; wm::pw::PipeGraph graph; bool wantHw = false, hwMix = false; juce::uint32 hwSince = 0;
+    struct GraphTimer : juce::Timer { std::function<void()> onTick; void timerCallback() override { if (onTick) onTick(); } } graphTimer;
     std::thread audio;
 #endif
     std::unique_ptr<MainWindow> window;

@@ -1,6 +1,6 @@
 // PipeWire adapter: exposes the engine as ONE filter node with mono inputs and stereo bus outputs.
-// Written against libpipewire-0.3 pw_filter API. NOT compiled or run yet (no PipeWire headers in the dev sandbox).
-// First build and test on Bazzite: see docs/FIRST_RUN.md.
+// PipeGraph connects its ports to the interface and to the WhiskerMix devices.
+#include <algorithm>
 #include <cstring>
 #include <pipewire/pipewire.h>
 #include <pipewire/filter.h>
@@ -29,6 +29,11 @@ struct PipeWireMixer::Impl {
     std::atomic<bool> connected{false};   // true only after the filter is connected to PipeWire; ports can be added only then
     std::string pendingName;
     bool pendingIsBus = false;
+    Port* hw[4] = {};                                       // direct outputs, see setDirect()
+    std::atomic<int> direct[4] = {{-1}, {-1}, {-1}, {-1}};   // strip * 2 + side
+    std::atomic<float> soft[engine::kMaxChannels] = {};
+    std::atomic<bool> directOn{false}; float ramp = 0.0f, softNow[engine::kMaxChannels] = {};
+    std::atomic<int> rate{0}, quantum{0};
 };
 
 static constexpr int kMaxQuantum = 8192;
@@ -55,7 +60,25 @@ static void onProcess(void* ud, spa_io_position* pos) {
         s->outBuf[o] = b ? b : gSink;
     }
     for (int o = no; o < int(engine::kMaxBuses) * 2; ++o) s->outBuf[o] = gSink;
+    if (const int r = int(pos->clock.rate.denom); r > 0 && r != s->rate.load(std::memory_order_relaxed)) { s->rate.store(r, std::memory_order_relaxed); s->eng->setSampleRate(float(r)); }
+    s->quantum.store(int(n), std::memory_order_relaxed);
     s->eng->processStereo(s->inBuf, s->inBufR, s->outBuf, int(n));
+    // Direct outputs: fade in over two seconds, so a first try on real speakers never starts with a bang; off is immediate.
+    const bool on = s->directOn.load(std::memory_order_relaxed); const float step = 1.0f / (2.0f * float(std::max(1, s->rate.load(std::memory_order_relaxed)))), r0 = on ? s->ramp : 0.0f;
+    for (int k = 0; k < 4; ++k) {
+        auto* o = static_cast<float*>(pw_filter_get_dsp_buffer(s->hw[k], n)); if (!o) continue;
+        std::memset(o, 0, size_t(n) * sizeof(float)); if (!on) continue;
+        const int d = s->direct[k].load(std::memory_order_relaxed);
+        if (const float* p = d >= 0 ? s->eng->stripPreFader(d / 2, d % 2 != 0) : nullptr) for (uint32_t i = 0; i < n; ++i) o[i] = p[i];
+        if (k < 2) for (int c = 0; c < ni; ++c) {   // strips without a Digiface channel (DISCORD) ride along on the first pair, with their own fader
+            const float g = s->soft[c].load(std::memory_order_relaxed); if (g == 0.0f && s->softNow[c] == 0.0f) continue;
+            const float* p = s->eng->stripPreFader(c, k == 1); if (!p) p = s->eng->stripPreFader(c, false);
+            const float a = s->softNow[c], inc = (g - a) / float(n); if (p) for (uint32_t i = 0; i < n; ++i) o[i] += p[i] * (a + inc * float(i));
+        }
+        for (uint32_t i = 0; i < n; ++i) o[i] *= std::min(1.0f, r0 + step * float(i));
+    }
+    for (int c = 0; c < ni; ++c) s->softNow[c] = s->soft[c].load(std::memory_order_relaxed);
+    s->ramp = on ? std::min(1.0f, r0 + step * float(n)) : 0.0f;
 }
 
 static const pw_filter_events kEvents = []{
@@ -95,6 +118,7 @@ bool PipeWireMixer::start(engine::AudioEngine& eng, const std::vector<std::strin
         PW_KEY_NODE_NAME, "whiskermix", PW_KEY_NODE_DESCRIPTION, nodeName.c_str(), nullptr);
     d_->filter = pw_filter_new_simple(pw_main_loop_get_loop(d_->loop), "whiskermix", props, &kEvents, d_);
     if (!d_->filter) return false;
+    for (int k = 0; k < 4; ++k) d_->hw[k] = addPort(d_, PW_DIRECTION_OUTPUT, "HW " + std::to_string(k + 1), "UNKNOWN");
     for (auto& n : inNames) addInputNow(d_, n);
     for (auto& n : busNames) addBusNow(d_, n);
     const bool ok = pw_filter_connect(d_->filter, PW_FILTER_FLAG_RT_PROCESS, nullptr, 0) >= 0;
@@ -119,6 +143,13 @@ void PipeWireMixer::addBus(const std::string& name) {
     pw_loop_invoke(pw_main_loop_get_loop(d_->loop), invokeAdd, 0, nullptr, 0, true, d_);
 }
 
+void PipeWireMixer::setDirect(bool on, const int (&strip)[4], const std::vector<float>& softGain) {
+    for (int k = 0; k < 4; ++k) d_->direct[k].store(strip[k], std::memory_order_relaxed);
+    for (size_t c = 0; c < engine::kMaxChannels; ++c) d_->soft[c].store(c < softGain.size() ? softGain[c] : 0.0f, std::memory_order_relaxed);
+    d_->directOn.store(on, std::memory_order_relaxed);
+}
+int PipeWireMixer::rate() const { return d_->rate.load(std::memory_order_relaxed); }
+int PipeWireMixer::quantum() const { return d_->quantum.load(std::memory_order_relaxed); }
 void PipeWireMixer::run() { pw_main_loop_run(d_->loop); }          // blocks; call from a worker thread
 void PipeWireMixer::quit() { if (d_->loop) pw_main_loop_quit(d_->loop); }
 void PipeWireMixer::stop() {

@@ -12,7 +12,7 @@ If no Digiface is found the app runs in dry run: every control works, the same m
 ## Install
 See INSTALL.txt in your system's folder.
 
-**Linux:** double click `WhiskerMix.flatpak`, or install it from the Studio 87 Gear Updater. Then give it access to the Digiface's own mixer, once: Settings, Devices, Digiface permission, **Copy command**, paste it in a terminal, type your password, unplug the Digiface and plug it back in. Without that step the audio works and the mixer inside the Digiface is left alone. Choose the Digiface's Pro Audio profile in the system's sound settings so every channel is its own port. The wm- tools named in this manual come with the script install (folder `without-flatpak`).
+**Linux:** double click `WhiskerMix.flatpak`, or install it from the Studio 87 Gear Updater. WhiskerMix connects itself to the Digiface, and while it is open the computer's sound arrives on the first Software playback strip (Settings, Devices: Interface, Computer sound plays through WhiskerMix). Other programs can also choose WhiskerMix 3/4 or WhiskerMix Chat as output, and WhiskerMix Stream or WhiskerMix Mic as microphone. Main starts very low: raise it slowly. Only for **Mixing happens in: Digiface** (experimental) it needs access to the Digiface's own mixer, once: Settings, Devices, Digiface permission, **Copy command**, paste it in a terminal, type your password, unplug the Digiface and plug it back in. With **Mixing happens in: Computer** (the default) nothing of this is needed. The Digiface is switched to the Pro Audio profile by itself, so every channel is its own port. The wm- tools named in this manual come with the script install (folder `without-flatpak`).
 
 ## Pages
 ### Mixer

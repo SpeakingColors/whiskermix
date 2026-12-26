@@ -18,16 +18,26 @@ public:
     // mainA / mainB: bus indices used as Main (control room) and Speaker B.
     DigifaceLink(wm::mixer::Mixer& m, int mainA, int mainB) : mx(m), sync(dry) {
         sync.setMainBuses(mainA, mainB);
-        tryOpen();
         startTimer(20);
     }
     ~DigifaceLink() override { stopTimer(); }
 
+    // Only while the Digiface is asked to do the mixing (Settings, Devices) is its own mixer opened at all. Otherwise nothing is read from it
+    // or written to it: it is a plain interface with 34 channels and WhiskerMix mixes in the computer.
+    void setEnabled(bool on) {
+        if (on == enabled_) return;
+        enabled_ = on;
+        if (on) { tryOpen(); return; }
+        sync.setTransport(dry); liveTr.reset(); seenMeters = false; meterAge = 1000; reason.clear();
+    }
+    bool enabled() const { return enabled_; }
+    bool canMix() const { return live() && routesOk && seenMeters; }   // the levels coming back prove that the mixer interface answers
     bool live() const { return liveTr != nullptr; }
     std::string status() const {
-        if (!live()) return "Digiface USB: dry run (" + reason + ")";
+        if (!enabled_) return "Digiface USB: not used, the computer mixes";
+        if (!live()) return "Digiface USB: " + reason;
         if (!routesOk) return "Digiface USB: volumes only (mixer interface busy)";
-        return sync.dropped() > 0 ? "Digiface USB: connected, " + std::to_string(sync.dropped()) + " routes too many" : "Digiface USB: connected";
+        return sync.dropped() > 0 ? "Digiface USB: connected, " + std::to_string(sync.dropped()) + " routes too many" : "Digiface USB: connected, the Digiface mixes";
     }
     // Levels measured by the Digiface itself for one strip. false = no live meters, or a strip without a hardware channel.
     bool meter(bool isBus, int idx, float* peak, float* rms) const {
@@ -63,15 +73,16 @@ private:
     }
     void timerCallback() override {
         ++tick;
-        if (!live() && tick % 150 == 0) {   // every 3 s
+        if (enabled_ && !live() && tick % 150 == 0) {   // every 3 s
 #ifndef WM_JUCE_AUDIO
             tryOpen();
 #endif
         }
+        if (!enabled_) return;
         sync.setMonitors(wm::mixer::monitorBuses(mx.state()), wm::mixer::monitorSelected(mx.state()));   // A, B, C, ... and the one that plays
         const int n = sync.sync(mx);
         if (live() && sync.failed()) {   // writes did not reach the device: after three bad rounds in a row let go of it and look for it again
-            if (++failStreak >= 3) { failStreak = 0; sync.setTransport(dry); sync.setRoutesEnabled(true); liveTr.reset(); reason = "connection lost, looking for the device again"; }
+            if (++failStreak >= 3) { failStreak = 0; sync.setTransport(dry); sync.setRoutesEnabled(true); liveTr.reset(); reason = "connection lost, looking for the device again"; seenMeters = false; }
         } else failStreak = 0;
         readMeters();
         count += n;
@@ -83,7 +94,7 @@ private:
         if (!live() || (meterFails >= 5 && tick % 50 != 0)) return;   // nothing came five times in a row: try once a second only
         uint8_t block[wm::digiface::MeterReader::kBlock]; bool any = false;
         for (int i = 0; i < 6; ++i) { if (!liveTr->bulkIn(block, int(sizeof block))) break; if (meters.feed(block, sizeof block) >= 0) any = true; }
-        if (any) { meterFails = 0; meterAge = 0; } else ++meterFails;
+        if (any) { meterFails = 0; meterAge = 0; seenMeters = true; } else ++meterFails;
     }
     struct NoTransport : wm::digiface::Transport { bool bulkOut(const std::vector<uint8_t>&) override { return true; } bool controlOut(const wm::digiface::ControlWrite&) override { return true; } };
     wm::mixer::Mixer& mx;
@@ -96,6 +107,7 @@ private:
 #endif
     wm::digiface::Sync sync;
     std::string reason;
+    bool enabled_ = false, seenMeters = false;
     int tick = 0, count = 0, perSecond = 0, failStreak = 0;
 };
 

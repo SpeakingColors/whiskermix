@@ -4,9 +4,9 @@ WhiskerMix for Linux
    If a double click does nothing, open a terminal in this folder and run:  flatpak install --user WhiskerMix.flatpak
    The first install may fetch one shared package (the Freedesktop runtime) if your computer does not have it yet.
 2. Start "WhiskerMix" from your menu.
-3. Once, so WhiskerMix may work the mixer inside the Digiface: Settings, Devices, Digiface permission, Copy command.
+   It connects itself to the Digiface, and the computer's sound plays into it while it is open. Main starts very low.
+3. Optional, only for the experimental "Mixing happens in: Digiface": Settings, Devices, Digiface permission, Copy command.
    Paste it in a terminal, type your password, then unplug the Digiface and plug it back in.
-4. In your system's sound settings choose the "Pro Audio" profile for the Digiface, so every channel is its own port.
 
 Uninstall: remove WhiskerMix in your app store (Bazaar, Discover), or run
    flatpak uninstall --user --delete-data io.github.speakingcolors.WhiskerMix

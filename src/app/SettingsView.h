@@ -122,10 +122,14 @@ public:
     std::function<void()> onChanged;           // channel layout changed
     std::function<void()> onSettingsChanged;   // preferences changed
     std::function<juce::String()> audioStatus;       // what the audio device really opened (set by the app)
+    bool takeClockClick() { const bool c = clockClick; clockClick = false; return c; }   // a click on Clock master, also on the choice that is lit
+    std::function<juce::String()> computerSound;     // Linux: where the computer's sound arrives
     std::function<juce::String()> loopStatus, hwStatus;   // hwStatus: what the Digiface link says
     std::function<juce::String()> tmStatus, webStatus;   // the link to TotalMix; address and code of the phone remote
     std::function<juce::String()> clockStatus;   // result of the last clock change (Devices card)
     std::function<juce::StringArray()> loopList;     // outputs whose sound can be captured as computer audio (Windows)
+    std::function<void(int)> onDevice;               // Linux: interface chosen, -1 = automatic, else its place in deviceList without the first line
+    void devicesChanged() { for (auto& c : cards) for (auto& r : c.rows) if (r->s.key == "iface" && deviceList && deviceList() != r->s.opts) r->fill(deviceList()); }
     std::function<juce::StringArray()> deviceList;   // audio interfaces the build can open (set by the app)
     SettingsView(wm::mixer::Mixer& m, wm::mixer::RoutingMatrix& r) : mx(m), table(m, r) {
         table.onChanged = [this] { if (onChanged) onChanged(); };
@@ -147,6 +151,7 @@ public:
     void rebuild() { table.rebuild(); rebuildDrops(); resized(); }
     void refresh() { table.refresh(); resized(); }
     void showSection(int i) { gotoSection(i); }
+    int currentSection() const { return section; } int scrollPos() const { return vp.getViewPositionY(); } void scrollTo(int y) { vp.setViewPosition(0, y); }
     void syncSettings() { for (auto& c : cards) for (auto& r : c.rows) r->sync(); }
     void paint(juce::Graphics& g) override {
         g.fillAll(col::bg);
@@ -189,7 +194,7 @@ private:
         }
         void paint(juce::Graphics& g) override {
             g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(mock::fs(14.5f))); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
-            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
+            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "pwNote" && owner->computerSound) ? owner->computerSound() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
             if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(juce::Font(mock::fs(13.0f))); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
         }
         void resized() override {
@@ -244,7 +249,7 @@ private:
         cards.emplace_back(); auto& c = cards.back(); c.title = title;
         for (auto& sp : specs) {
 #if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
-            if (sp.key == "iface" || sp.key == "devStatus" || sp.key == "loopSrc" || sp.key == "loopStatus") continue;   // PipeWire does this on Linux: these rows would be empty
+            if (sp.key == "loopSrc" || sp.key == "loopStatus") continue;   // Windows only
 #endif
             c.rows.push_back(std::make_unique<OptRow>(sp, this)); inner.addAndMakeVisible(*c.rows.back()); }
     }
@@ -252,7 +257,7 @@ private:
     static OptSpec S(const char* l, const char* k, int d, juce::StringArray o, const char* tip = "") { OptSpec s{OptSpec::Seg, l, k, float(d), o}; s.tip = tip; return s; }
     static OptSpec D(const char* l, const char* k, int d, juce::StringArray o, const char* tip = "") { OptSpec s{OptSpec::Drop, l, k, float(d), o}; s.tip = tip; return s; }
     static OptSpec L(const char* l, const char* k, float d, float lo, float hi, float st, const char* suf, const char* tip = "") { OptSpec s{OptSpec::Slider, l, k, d, {}, lo, hi, st, suf}; s.tip = tip; return s; }
-    bool accessCopied = false;
+    bool accessCopied = false, clockClick = false;
     // One line that installs the same rule as packaging/udev/70-whiskermix-digiface.rules (tests/udev_command.sh compares them).
     static juce::String usbRuleCommand() {
         return R"CMD(printf '%s\n' 'SUBSYSTEM=="usb", ATTR{idVendor}=="2a39", ATTR{idProduct}=="3fa0", TAG+="uaccess"' 'SUBSYSTEM=="usb", ATTR{idVendor}=="2a39", ATTR{idProduct}=="3f8c", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-whiskermix-digiface.rules && sudo udevadm control --reload-rules && sudo udevadm trigger)CMD";
@@ -300,7 +305,21 @@ private:
             real(T("Open the autosave at start", "onstart", true, "Come back to where you left off"), [&st] { return st.loadAutosaveOnStart ? 1.0f : 0.0f; }, [&st](float v) { st.loadAutosaveOnStart = v > 0.5f; })});
         OptSpec hw{OptSpec::Note, "Hardware mixer control", "hwNote"}; hw.hint = "";
         OptSpec dv{OptSpec::Note, "Opened", "devStatus"};
-        addCard("Devices", {D("Interface", "iface", 0, {"System default"}, "Pick the audio interface WhiskerMix opens (inputs included)"), dv, D("Computer audio from", "loopSrc", 0, {"Windows default output"}, "Windows: captures what is played to this output and feeds the COMPUTER strip. Choose an output WhiskerMix does not play to"), OptSpec{OptSpec::Note, "Capture", "loopStatus"}, S("Sample rate", "rate", 1, {"44.1", "48", "88.2", "96", "176.4", "192"}, "ADAT channels per direction: 32 at 44.1/48, 16 at 88.2/96, 8 at 176.4/192 (Digiface USB, ADAT)"), S("Clock master", "clkMaster", 0, {"Digiface USB", "Pulse 16"}, "Only one unit may lead. Changing this sets the Digiface clock source (Linux, through the kernel driver's Sync Source control) and, when the Pulse is connected on its page, the Pulse clock source and rate"), S("Pulse on Digiface input", "clkPort", 0, {"1", "2", "3", "4"}, "Which optical input of the Digiface the Pulse is plugged into; the Digiface follows this input when the Pulse leads"), OptSpec{OptSpec::Note, "Clock", "clkStatus"}, S("Buffer (samples)", "buf", 5, {"32", "64", "128", "256", "512", "1024", "2048"}, "Same list as the RME driver: 32 to 2048 samples"), hw});
+        OptSpec ckm = S("Clock master", "clkMaster", 0, {"Digiface USB", "Pulse 16"}, "Only one unit may lead. Click again to send it again. Changing this sets the Digiface clock source (Linux, through the kernel driver's Sync Source control) and, when the Pulse is connected on its page, the Pulse clock source and rate");
+        ckm.set = [this](float v) { wm::mixer::settings().setOpt("clkMaster", v); clockClick = true; };
+        OptSpec ifc = D("Interface", "iface", 0, {"System default"}, "Pick the audio interface WhiskerMix opens (inputs included)");
+#if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
+        ifc.tip = "Where Main and the other outputs play, and where the inputs come from. Automatic takes the Digiface when it is plugged in";
+        ifc.get = [this] { const auto n = juce::String(juce::CharPointer_UTF8(wm::mixer::settings().getStr("pwDevName").c_str())); if (n.isEmpty() || !deviceList) return 0.0f; const int i = deviceList().indexOf(n); return float(juce::jmax(0, i)); };
+        ifc.set = [this](float v) { const auto l = deviceList ? deviceList() : juce::StringArray(); const int i = int(v + 0.5f); if (onDevice) onDevice(i - 1); wm::mixer::settings().setStr("pwDevName", i > 0 && i < l.size() ? l[i].toStdString() : ""); };
+#endif
+        addCard("Devices", {ifc, dv, D("Computer audio from", "loopSrc", 0, {"Windows default output"}, "Windows: captures what is played to this output and feeds the COMPUTER strip. Choose an output WhiskerMix does not play to"), OptSpec{OptSpec::Note, "Capture", "loopStatus"}, S("Sample rate", "rate", 1, {"44.1", "48", "88.2", "96", "176.4", "192"}, "ADAT channels per direction: 32 at 44.1/48, 16 at 88.2/96, 8 at 176.4/192 (Digiface USB, ADAT)"), ckm, S("Pulse on Digiface input", "clkPort", 0, {"1", "2", "3", "4"}, "Which optical input of the Digiface the Pulse is plugged into; the Digiface follows this input when the Pulse leads"), OptSpec{OptSpec::Note, "Clock", "clkStatus"}, S("Buffer (samples)", "buf", 5, {"32", "64", "128", "256", "512", "1024", "2048"}, "Same list as the RME driver: 32 to 2048 samples"), hw});
+#if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
+        { std::vector<OptSpec> more = {T("Computer sound plays through WhiskerMix", "pwTake", true, "While WhiskerMix is open, the system's sound output is WhiskerMix Computer: browser, games and players arrive on the first Software playback strip. Closing WhiskerMix puts your own output back. Off: choose WhiskerMix Computer yourself in the system's sound settings"),
+            OptSpec{OptSpec::Note, "Computer sound", "pwNote"},
+            S("Mixing happens in", "mixAt", 0, {"Computer", "Digiface"}, "Computer: every effect works on every channel; inputs take the way through the computer, so you hear them a little later (see Buffer). Digiface (experimental): its own mixer does it without delay, as TotalMix does; effects then only work on the computer's sound. Needs the permission below. On the first real Digiface the levels came back but the volumes did not follow yet. Turn the speakers down first")};
+          for (size_t k = 0; k < more.size(); ++k) { cards.back().rows.insert(cards.back().rows.begin() + long(2 + k), std::make_unique<OptRow>(more[k], this)); inner.addAndMakeVisible(*cards.back().rows[2 + k]); } }
+#endif
 #if JUCE_LINUX
         // A Flatpak cannot give itself access to a USB device, and the app never asks for administrator rights: the user pastes one line, once.
         OptSpec ac = real(S("Digiface permission (once)", "dfAccess", 1, {"Copy command"}, "Linux only lets WhiskerMix work the Digiface's own mixer after a small USB rule is installed, once. Click to copy the command, paste it in a terminal, type your password, then unplug the Digiface and plug it back in. Lit = copied"),

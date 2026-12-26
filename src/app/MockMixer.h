@@ -30,7 +30,7 @@ inline float dbFromTop(float t) {
     for (int i = 0; i < 6; ++i) if (t <= y[i + 1]) return d[i] + (d[i + 1] - d[i]) * (t - y[i]) / (y[i + 1] - y[i]);
     return -60.0f;
 }
-inline juce::String dbText(float db, int dp = 1) { return db <= -59.9f ? juce::String(juce::CharPointer_UTF8("-\xE2\x88\x9E")) : juce::String(db, dp); }
+inline juce::String dbText(float db, int dp = 1) { return db <= -59.9f ? juce::String(juce::CharPointer_UTF8("-\xE2\x88\x9E")) : dp > 0 ? juce::String(db, dp) : juce::String(juce::roundToInt(db)); }
 }  // namespace mx_
 
 // Wrench drawn as a vector path (no emoji font needed): open-jaw head at the top right, handle to the bottom left.
@@ -967,7 +967,7 @@ private:
                 const bool surround = hw == 996;   // "System out 5.1": three software buses (FL/FR, FC/LFE, SL/SR)
                 const bool software = hw == 998;   // "System out": a software-only bus
                 int bi = -1;
-                if (software) { for (size_t i = 0; i < b.size(); ++i) if (b[i].hwFirst < 0 && b[i].name == "System out") bi = int(i); }
+                if (software) { for (size_t i = 0; i < b.size(); ++i) if (b[i].hwFirst < 0 && (b[i].name == "System out" || b[i].name == "HDMI")) bi = int(i); }
                 else for (size_t i = 0; i < b.size(); ++i) if (b[i].hwFirst == hw && b[i].stereo) bi = int(i);
                 if (!surround && !software && bi < 0 && !wm::mixer::hwPairFree(mx.state(), hw)) { refreshAll(); return; }   // never two buses on one hardware channel
                 if (surround) { for (size_t i = 0; i < b.size(); ++i) if (b[i].name == wm::mixer::kSurroundNames[0]) bi = int(i); if (bi < 0 && addSurroundOutput) bi = addSurroundOutput(); }
