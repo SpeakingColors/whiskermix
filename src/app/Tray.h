@@ -36,14 +36,14 @@ inline void setAutoStart(int mode) {
     if (mode == 0) { f.deleteFile(); return; }
     f.getParentDirectory().createDirectory();
     f.replaceWithText("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict><key>Label</key><string>io.github.speakingcolors.whiskermix</string>"
-        "<key>ProgramArguments</key><array><string>" + exe.replace("&", "&amp;").replace("<", "&lt;") + "</string>" + (mode == 2 ? "<string>--tray</string>" : "") + "</array><key>RunAtLoad</key><true/></dict></plist>\n");
+        "<key>ProgramArguments</key><array><string>" + exe.replace("&", "&amp;").replace("<", "&lt;") + "</string>" + (mode == 2 ? "<string>--tray</string>" : "") + "</array><key>RunAtLoad</key><true/></dict></plist>\n", false, false, "\n");
 #else
     const auto f = juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile(".config/autostart/whiskermix.desktop");
     if (mode == 0) { f.deleteFile(); return; }
     f.getParentDirectory().createDirectory();
     // Inside a Flatpak the program's own path means nothing to the desktop: it has to be started through Flatpak.
     const auto id = juce::SystemStats::getEnvironmentVariable("FLATPAK_ID", {});
-    f.replaceWithText("[Desktop Entry]\nType=Application\nName=WhiskerMix\nIcon=" + (id.isEmpty() ? juce::String("whiskermix") : id) + "\nExec=" + (id.isEmpty() ? "\"" + exe + "\"" : "flatpak run " + id) + (mode == 2 ? " --tray" : "") + "\n");
+    f.replaceWithText("[Desktop Entry]\nType=Application\nName=WhiskerMix\nIcon=" + (id.isEmpty() ? juce::String("whiskermix") : id) + "\nExec=" + (id.isEmpty() ? "\"" + exe + "\"" : "flatpak run " + id) + (mode == 2 ? " --tray" : "") + "\n", false, false, "\n");   // plain line ends: with Windows ones the desktop may not start it
 #endif
 }
 }  // namespace wmui
