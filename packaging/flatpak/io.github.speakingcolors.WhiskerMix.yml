@@ -7,6 +7,7 @@
 #   pipewire-0     audio
 #   wireplumber    the channel-name rules WhiskerMix writes
 #   network        phone remote, OSC and the web page on your own network; all off until switched on, nothing is sent out
+#   StatusNotifierWatcher   the cat head in the system tray
 #   music, documents, downloads, drives (read only)   workspaces, layouts and the reference track
 #   xdg-config/autostart   Start with the computer
 #   xdg-run/whiskermix   the command pipe that tools/wm-monitor on the host writes to
@@ -22,6 +23,7 @@ finish-args:
   - --share=ipc
   - --share=network
   - --device=all
+  - --talk-name=org.kde.StatusNotifierWatcher
   - --filesystem=xdg-run/pipewire-0
   - --filesystem=xdg-config/wireplumber:create
   - --filesystem=xdg-config/autostart:create

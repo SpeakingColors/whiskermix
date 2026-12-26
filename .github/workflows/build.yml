@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ pkg-config libpipewire-0.3-dev libusb-1.0-0-dev libasound2-dev \
+          sudo apt-get install -y cmake ninja-build g++ pkg-config libpipewire-0.3-dev libglib2.0-dev libusb-1.0-0-dev libasound2-dev \
             libx11-dev libxinerama-dev libxext-dev libxrandr-dev libxcursor-dev libfreetype-dev libfontconfig1-dev libgl-dev
       - run: git clone --depth 1 --branch 8.0.16-security https://github.com/juce-framework/JUCE.git third_party/JUCE
       - shell: bash
@@ -79,7 +79,7 @@ jobs:
       - if: matrix.name == 'linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ pkg-config libpipewire-0.3-dev libusb-1.0-0-dev libasound2-dev \
+          sudo apt-get install -y cmake ninja-build g++ pkg-config libpipewire-0.3-dev libglib2.0-dev libusb-1.0-0-dev libasound2-dev \
             libx11-dev libxinerama-dev libxext-dev libxrandr-dev libxcursor-dev libfreetype-dev libfontconfig1-dev libgl-dev
       - run: git clone --depth 1 --branch 8.0.16-security https://github.com/juce-framework/JUCE.git third_party/JUCE
       - shell: bash

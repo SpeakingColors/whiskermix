@@ -4,7 +4,7 @@
 f=$(realpath "$1"); id=io.github.speakingcolors.WhiskerMix
 fail() { echo "::error::$*"; exit 1; }
 if [ -z "$IN_BUS" ]; then
-  sudo apt-get update -q; sudo apt-get install -yq flatpak xvfb x11-utils dbus-user-session dbus-x11 imagemagick pipewire pipewire-bin wireplumber >/dev/null || fail "tools"
+  sudo apt-get update -q; sudo apt-get install -yq flatpak xvfb x11-utils dbus-user-session dbus-x11 imagemagick pipewire pipewire-bin wireplumber python3-gi python3-pil >/dev/null || fail "tools"
   export IN_BUS=1 XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
   sudo mkdir -p "$XDG_RUNTIME_DIR"; sudo chown "$(id -u)" "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
   exec dbus-run-session -- bash "$0" "$f"
@@ -40,5 +40,6 @@ cat "$a"; grep -qx "Exec=flatpak run $id --tray" "$a" || fail "the start entry d
 flatpak kill $id; sleep 2; $(sed -n 's/^Exec=//p' "$a") > boot.log 2>&1 & sleep 10
 flatpak ps --columns=application | grep -q $id || { cat boot.log; fail "did not start the way the desktop starts it"; }
 pw-link -l | grep -A1 -F "whiskermix:Main L" | grep -qF playback_AUX0 || fail "started hidden, but the sound is not connected"
-cat x.log; flatpak kill $id
+/usr/bin/python3 "$(dirname "$0")/../../tests/tray_host.py" tray.png open > tray.log 2>&1 || { cat tray.log; fail "system tray: $(tail -n 1 tray.log)"; }
+cat tray.log; cat x.log; flatpak kill $id
 echo "::notice::installed without a store, opened, and connected the computer, the interface and HDMI"

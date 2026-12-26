@@ -17,6 +17,12 @@
 #include "MockFrame.h"
 #include "Tray.h"
 #include "OneCopy.h"
+#if defined(__linux__) && !defined(WM_JUCE_AUDIO)
+#include "StatusItem.h"
+using TrayIcon = wmui::StatusItem;
+#else
+using TrayIcon = wmui::Tray;
+#endif
 #include "DigifaceLink.h"
 #include "WasapiLoopback.h"
 #include "AppCapture.h"
@@ -284,7 +290,7 @@ public:
     // The cat head in the system tray and the start at login follow their two settings.
     void applyTray() {
         const bool on = wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f;
-        if (on && !tray) { tray = std::make_unique<wmui::Tray>(); tray->onShow = [this] { showWindow(); }; tray->onQuit = [this] { systemRequestedQuit(); }; } else if (!on) tray.reset();
+        if (on && !tray) { tray = std::make_unique<TrayIcon>(); tray->onShow = [this] { showWindow(); }; tray->onQuit = [this] { systemRequestedQuit(); }; } else if (!on) tray.reset();
         const int want = wm::mixer::settings().getOpt("autoStart", wmui::kStayOn) > 0.5f ? (on ? 2 : 1) : 0; if (want != startNow) { if (startNow >= 0 || want > 0) wmui::setAutoStart(want); startNow = want; }
     }
     void shutdown() override {
@@ -305,7 +311,7 @@ public:
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr); }
 private:
     wmctl::OneCopy only;
-    std::unique_ptr<wmui::SodaLook> look; int themeNow = 0, startNow = -1; bool hidden = false; std::unique_ptr<wmui::Tray> tray; std::function<void(int)> page; std::function<void(int, int)> section; std::function<void()> addHdmi; juce::uint32 startedAt = juce::Time::getMillisecondCounter(); std::function<void(int&, int&)> place;   // shows a page of the window that is open now
+    std::unique_ptr<wmui::SodaLook> look; int themeNow = 0, startNow = -1; bool hidden = false; std::unique_ptr<TrayIcon> tray; std::function<void(int)> page; std::function<void(int, int)> section; std::function<void()> addHdmi; juce::uint32 startedAt = juce::Time::getMillisecondCounter(); std::function<void(int&, int&)> place;   // shows a page of the window that is open now
     std::unique_ptr<wm::mixer::Mixer> mixer;
     std::unique_ptr<wm::mixer::RoutingMatrix> routing;
     std::unique_ptr<wm::engine::AudioEngine> engine;

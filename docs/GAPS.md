@@ -7,6 +7,7 @@ Checked on 2026-12-26 (v0.9.6) against the RME Digiface USB User's Guide (TotalM
 ## Done in 0.9.6
 - **Clock master stays set.** After a restart or a replug WhiskerMix gives the Digiface the clock source you chose, so two clocks cannot come back by themselves.
 - Starting with the computer is now checked inside the real Flatpak; its start entry had Windows line ends, which could keep it from starting.
+- **System tray on Linux:** the real cat head, a tooltip and a menu (Open, Quit). It was a dark square.
 - The first click on Clock master after the start counts too (it was ignored before).
 - **Confirmed on real hardware (Bazzite):** with the Digiface on its own clock and the Pulse on Master the sound dropped out for about a second every few seconds; with Clock master on Pulse 16 it plays.
 
