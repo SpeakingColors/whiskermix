@@ -85,6 +85,7 @@ public:
         midi.page.onChanged = [this] { saveHub(); };
         settingsView.onChanged = [this] { mixerView.refreshAll(); routing.repaint(); };
         settingsView.audioStatus = [this] { return audioStatus ? audioStatus() : juce::String(); };
+        settingsView.saveStatus = [this] { return savedNote; };
         settingsView.gapStatus = [this] { return gapStatus ? gapStatus() : juce::String(); };
         settingsView.computerSound = [this] { return computerSound ? computerSound() : juce::String(); };
         settingsView.hwStatus = [this] { if (mixerStatus) return mixerStatus(); const juce::String t = digifaceStatus ? juce::String(digifaceStatus()) : juce::String("not in this build"); return t.contains(": ") ? t.fromFirstOccurrenceOf(": ", false, false) : t; };
@@ -198,9 +199,7 @@ public:
         m.addItem(4, "Enable OSC control", true, st.getOpt("rcOsc", 0) > 0.5f);
         m.addSeparator();
         m.addItem(10, "Preferences..."); m.addItem(11, "Settings..."); m.addItem(12, "Channel layout..."); m.addItem(13, "Key commands and remote...");
-        static const char* rn[] = {"Straight playback with all to Main Out", "Straight playback", "Clear all submixes", nullptr, "Clear all channel effects", "Set output volumes", "Reset channel names", nullptr,
-                                   "Set all channels mono", "Set all channels stereo", "Set inputs mono / outputs stereo", nullptr, "Total reset (I/O names)", "Load the Studio 87 example layout"};
-        for (int i = 0; i < 14; ++i) { if (!rn[i]) reset.addSeparator(); else reset.addItem(100 + i, rn[i]); }
+        fillResetMenu(reset, nullptr);
         m.addSubMenu("Reset mix", reset);
         m.addItem(20, "Operational mode..."); m.addSeparator(); m.addItem(21, "Keyboard shortcuts...");
         m.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(anchor), [this, safe = juce::Component::SafePointer<AppView>(this)](int r) {
@@ -225,6 +224,15 @@ public:
             else if (r == 20) operationalMode();
         });
     }
+    void fillResetMenu(juce::PopupMenu& m, std::function<std::function<void()>(int)> act) {   // the gear menu uses the numbers, the menu bar the actions
+        static const char* rn[] = {"Straight playback with all to Main Out", "Straight playback", "Clear all submixes", nullptr, "Clear all channel effects", "Set output volumes", "Reset channel names", nullptr,
+                                   "Set all channels mono", "Set all channels stereo", "Set inputs mono / outputs stereo", nullptr, "Total reset (I/O names)", "Load the Studio 87 example layout"};
+        for (int i = 0; i < 14; ++i) { if (!rn[i]) m.addSeparator(); else { juce::PopupMenu::Item it(rn[i]); it.itemID = 100 + i; if (act) it.action = act(i); m.addItem(std::move(it)); } }
+    }
+    void toggleOption(const char* k) { auto& s = wm::mixer::settings(); s.setOpt(k, s.getOpt(k, 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
+    void menuRecall(const std::string& n) { recallSnap(n); wsName = juce::String(n); }
+    void menuStore() { if (mixerView.onStoreSnap) mixerView.onStoreSnap(); }
+    void monitorCommand(const std::string& word) { wm::mixer::ParsedMonitorCmd pc; if (wm::mixer::parseMonitorCmd(word, pc) && wm::mixer::applyMonitorCmd(mx.state(), pc.cmd)) { eng.sync(); mixerView.refreshValues(); } }
     void operationalMode() {
         const bool daw = wm::mixer::settings().getOpt("opMode", 0) > 0.5f;
         juce::AlertWindow::showAsync(juce::MessageBoxOptions().withIconType(juce::MessageBoxIconType::QuestionIcon).withTitle("Operational mode")
@@ -564,8 +572,8 @@ private:
         auto f = dataDir().getChildFile("settings.json"); if (f.existsAsFile()) wm::mixer::settings().fromJson(f.loadFileAsString().toStdString());
         auto h = dataDir().getChildFile("midi.json"); if (h.existsAsFile()) hub.fromJson(h.loadFileAsString().toStdString());
     }
-    void savePrefs() { dataDir().getChildFile("settings.json").replaceWithText(juce::String(wm::mixer::settings().toJson())); }
-    void saveHub() { dataDir().getChildFile("midi.json").replaceWithText(juce::String(hub.toJson())); }
+    void savePrefs() { const juce::String t(wm::mixer::settings().toJson()); dataDir().getChildFile("settings.json").replaceWithText(t); SafeCopy::write("settings.json", t); }
+    void saveHub() { const juce::String t(hub.toJson()); dataDir().getChildFile("midi.json").replaceWithText(t); SafeCopy::write("midi.json", t); }
     void applyPrefs() {
         if (wm::mixer::settings().tooltips) { if (!tipWin) tipWin = std::make_unique<juce::TooltipWindow>(this, 1000); }
         else tipWin.reset();
@@ -586,13 +594,14 @@ private:
     }
     void writeSnap(const juce::String& n) {
         mx.store(n.toStdString(), rt);
-        snapDir().getChildFile(n + ".json").replaceWithText(juce::String(wm::mixer::toJson(mx.state(), rt)));
+        snapDir().getChildFile(n + ".json").replaceWithText(juce::String(wm::mixer::toJson(mx.state(), rt))); SafeCopy::snapshots();
     }
     void editSnap(int what, const std::string& name, const std::string& to) {
         const auto file = snapDir().getChildFile(juce::String(name) + ".json");
         if (what == 1) writeSnap(juce::String(name));
         else if (what == 2) { const auto n = cleanName(juce::String(to)); if (n.isNotEmpty() && mx.renameSnapshot(name, n.toStdString())) file.moveFileTo(snapDir().getChildFile(n + ".json")); }
         else if (what == 3 && mx.eraseSnapshot(name)) file.deleteFile();
+        SafeCopy::snapshots();
         refreshSnaps("");
     }
     void recallSnap(const std::string& name) {
@@ -617,17 +626,26 @@ private:
         }
         mx.state() = keep; refreshSnaps("");
     }
-    void autosave() { saved = wm::mixer::toJson(mx.state(), rt); dataDir().getChildFile("autosave.wmix").replaceWithText(juce::String(saved)); }
+    void autosave() {
+        saved = wm::mixer::toJson(mx.state(), rt); const juce::String t(saved); const bool a = dataDir().getChildFile("autosave.wmix").replaceWithText(t), b = SafeCopy::write("autosave.wmix", t);
+        savedNote = !a && !b ? juce::String("NOT saved: WhiskerMix cannot write to ") + dataDir().getFullPathName() : juce::String("saved at ") + juce::Time::getCurrentTime().toString(false, true, true, true) + (a && b ? ", with a second copy" : ", one copy only");
+    }
     // Not before the autosave was read: a window that closes at once must not write the start layout over your mix.
     void saveIfChanged() { if (loaded && wm::mixer::toJson(mx.state(), rt) != saved) autosave(); }
     void loadAutosave() {
         if (!wm::mixer::settings().loadAutosaveOnStart) return;
-        auto f = dataDir().getChildFile("autosave.wmix"); if (!f.existsAsFile()) return;
+        // The second copy is there for a file that cannot be read. That file is kept beside it, never written over by the start layout.
+        const auto f = dataDir().getChildFile("autosave.wmix"), second = SafeCopy::folder().getChildFile("autosave.wmix");
+        const bool ok = readMix(f); startNote("mix: " + juce::String(f.existsAsFile() ? juce::String(f.getSize()) + " bytes, " + (ok ? "read" : "could not be read") : juce::String("no file")));
+        if (ok || !f.existsAsFile()) { savedNote = ok ? "opened where you left it" : "nothing saved yet"; return; }
+        f.copyFileTo(dataDir().getChildFile("autosave-damaged.wmix")); const bool two = readMix(second); startNote(juce::String("second copy: ") + (two ? "read" : "not usable")); savedNote = two ? "opened from the second copy" : "the saved mix could not be read; kept as autosave-damaged.wmix";
+    }
+    bool readMix(const juce::File& f) {
+        if (!f.existsAsFile()) return false;
         wm::mixer::State s = mx.state(); wm::mixer::RoutingMatrix keep = rt;
-        if (wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) {
-            apply({s, rt});   // apply() adds the audio ports of channels and buses the file brings in
-            eng.sync(); midi.refresh();
-        } else rt = keep;
+        if (!wm::mixer::fromJson(f.loadFileAsString().toStdString(), s, rt)) { rt = keep; return false; }
+        apply({s, rt});   // apply() adds the audio ports of channels and buses the file brings in
+        eng.sync(); midi.refresh(); return true;
     }
     void save() {
         chooser = std::make_unique<juce::FileChooser>("Save workspace", juce::File(), "*.wmix");
@@ -757,7 +775,7 @@ private:
     int fxSub = 0;   // FX tab part: 0 channel FX, 1 reverb and echo
     int portsIn = 0, portsBus = 0;   // how many channel and bus port sets were asked for so far
     int lastClockKey = -1; juce::String clockNote;   // clock master setting last applied, and what happened
-    std::string saved; bool loaded = false;   // the autosave as it is on disk; true once it was read at start
+    std::string saved; juce::String savedNote; bool loaded = false;   // the autosave as it is on disk; true once it was read at start
     wmctl::ControlFifo control;   // command pipe for keyboard shortcuts (see docs/MANUAL.md, Monitor outputs)
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; MockMixerView mixerView; MockRoutingView routing; ReverbView reverb; wm::engine::AudioEngine& eng;
     wm::mixer::MidiHub hub; MidiView midi; PulseView pulse; PulseHost pulseHost{pulse, pulseVp}; juce::Viewport pulseVp; SettingsView settingsView; std::unique_ptr<juce::TooltipWindow> tipWin; int ticks = 0;

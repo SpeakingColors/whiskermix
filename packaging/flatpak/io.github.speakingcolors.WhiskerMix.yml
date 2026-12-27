@@ -24,9 +24,11 @@ finish-args:
   - --share=network
   - --device=all
   - --talk-name=org.kde.StatusNotifierWatcher
+  - --talk-name=com.canonical.AppMenu.Registrar   # File, Edit, View in the top bar of KDE
   - --filesystem=xdg-run/pipewire-0
   - --filesystem=xdg-config/wireplumber:create
   - --filesystem=xdg-config/autostart:create
+  - --filesystem=xdg-config/WhiskerMix:create     # a second copy of your mix, outside the app folder
   - --filesystem=xdg-documents
   - --filesystem=xdg-download
   - --filesystem=xdg-music:ro

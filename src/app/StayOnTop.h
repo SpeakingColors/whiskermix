@@ -4,4 +4,5 @@
 namespace wmui {
 inline bool& dialogOpen() { static bool b = false; return b; }   // a file window of the system is open: it is not ours, and would hide behind a window that stays on top
 bool stayOnTop(void* nativeWindow, bool on);   // false = could not ask
+bool menuProperties(void* nativeWindow, const char* busName, const char* path);   // tells KWin where the menu of this window is on D-Bus
 }

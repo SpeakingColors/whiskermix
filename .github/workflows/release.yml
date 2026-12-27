@@ -194,7 +194,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="**New in 0.9.8**
+          notes="**New in 0.9.9**
+          - Your mix has a second copy, outside the app's own folder. If the first is missing after an update or a new install, or cannot be read, WhiskerMix opens the second. Settings, General shows when the mix was saved.
+          - File, Edit, View, Mixer and Help menus: in KDE's top bar (the Global Menu widget) and in the Mac menu bar. The window itself looks the same. Tested with a stand-in for the KDE bar and the menus were not looked at on a real Mac.
+
+          **New in 0.9.8**
           - Linux: a DAW that plays straight to the Digiface (Bitwig, for example) goes through WhiskerMix too. What it sends to channels 1 and 2 arrives on the first Software playback strip, so Main, dim, mute and the volume keys work on it. Its other channels stay direct. Tested with a stand-in Digiface and DAW, not yet with Bitwig. Switch: Settings, Devices.
           - Stay on top: a button in the header keeps the window above your DAW.
           - Enter confirms a new name, Esc cancels.

@@ -67,6 +67,8 @@ public:
     bool boxWas = false;
     void timerCallback() override { topStep(); refreshQuick(); auto t = juce::String(juce::CharPointer_UTF8("\xF0\x9F\x92\xBE Workspace: ")) + app.workspaceName() + juce::String(juce::CharPointer_UTF8(" \xE2\x96\xBE")); if (t != wsB.getButtonText()) wsB.setButtonText(t); }
     void refreshQuick() { for (int i = 0; i < quick.size(); ++i) quick[i]->setToggleState(i == app.currentSlot(), juce::dontSendNotification); undoB.setEnabled(app.canUndo()); redoB.setEnabled(app.canRedo()); topB.setToggleState(wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f, juce::dontSendNotification); }
+    int currentPage() const { return page; }
+    int percent() const { return pct; }
     void setPercent(int p) { if (p != pct) { pct = p; sizeB.setButtonText(juce::String(juce::CharPointer_UTF8("\xE2\xA4\xA1 ")) + juce::String(p) + "%"); } }
     void paint(juce::Graphics& g) override {
         using namespace mock;

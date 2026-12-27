@@ -125,6 +125,7 @@ public:
     std::function<void()> onSettingsChanged;   // preferences changed
     std::function<juce::String()> audioStatus;       // what the audio device really opened (set by the app)
     bool takeClockClick() { const bool c = clockClick; clockClick = false; return c; }   // a click on Clock master, also on the choice that is lit
+    std::function<juce::String()> saveStatus;        // when the mix was written to disk
     std::function<juce::String()> gapStatus;         // Linux: did the computer deliver the sound in time
     std::function<juce::String()> computerSound;     // Linux: where the computer's sound arrives
     std::function<juce::String()> loopStatus, hwStatus;   // hwStatus: what the Digiface link says
@@ -197,7 +198,7 @@ private:
         }
         void paint(juce::Graphics& g) override {
             g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(mock::fs(14.5f))); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
-            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "gapNote" && owner->gapStatus) ? owner->gapStatus() : (s.key == "pwNote" && owner->computerSound) ? owner->computerSound() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
+            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "saveNote" && owner->saveStatus) ? owner->saveStatus() : (s.key == "gapNote" && owner->gapStatus) ? owner->gapStatus() : (s.key == "pwNote" && owner->computerSound) ? owner->computerSound() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
             if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(juce::Font(mock::fs(13.0f))); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
         }
         void resized() override {
@@ -301,7 +302,7 @@ private:
             T("Start with the computer", "autoStart", wmui::kStayOn > 0.5f, "Opens WhiskerMix when you log in; with the option above it starts hidden in the tray"),
             S("Theme", "theme", 0, {"Dark", "Darker", "Light", "High contrast"}, "The colours of the window. The window is built again when you change it; sound and hardware keep running, the Pulse and TotalMix links reconnect"),
             T("Disable mouse wheel operation", "noWheel", false, "The mouse wheel does not move faders and knobs (scrolling the page still works)"),
-            real(T("Save changes as you work", "auto", true, "Every fader, name and setting is saved within a second, and WhiskerMix opens where you left it. Off: only when you quit"), [&st] { return st.autosave ? 1.0f : 0.0f; }, [&st](float v) { st.autosave = v > 0.5f; }),
+            real(T("Save changes as you work", "auto", true, "Every fader, name and setting is saved within a second, and WhiskerMix opens where you left it. Off: only when you quit"), [&st] { return st.autosave ? 1.0f : 0.0f; }, [&st](float v) { st.autosave = v > 0.5f; }), OptSpec{OptSpec::Note, "Your mix", "saveNote"},
             real(T("Info bubbles on hover", "tips", true, "Show a short explanation when the mouse rests on a control"), [&st] { return st.tooltips ? 1.0f : 0.0f; }, [&st](float v) { st.tooltips = v > 0.5f; })});
         addCard("Snapshots and workspaces", {T("Snapshots keep the monitor volumes", "snapKeepMain", false, "Recalling a snapshot does not change how loud the monitors (Main out A, B, C, ...) are"),
             T("Load groups with snapshot", "snapGroups", false, "Off (as in TotalMix): recalling a snapshot keeps the current groups. On: the snapshot's groups are loaded too"),

@@ -15,11 +15,13 @@
 #include "../mixer/Layout.h"
 #include "AppView.h"
 #include "MockFrame.h"
+#include "AppMenu.h"
 #include "Tray.h"
 #include "OneCopy.h"
 #if defined(__linux__) && !defined(WM_JUCE_AUDIO)
 #include "StatusItem.h"
 #include "StayOnTop.h"
+#include "GlobalMenu.h"
 using TrayIcon = wmui::StatusItem;
 #else
 using TrayIcon = wmui::Tray;
@@ -31,7 +33,7 @@ using TrayIcon = wmui::Tray;
 class MainWindow : public juce::DocumentWindow, private juce::Timer {
 public:
     // content = the app view; the window shows it inside the mockup frame (wood cheeks, logo, tabs), scaled with the aspect kept.
-    MainWindow(wmui::AppView* app, bool show) : DocumentWindow("WhiskerMix", wmui::mock::outer, allButtons) {
+    MainWindow(wmui::AppView* app, wm::mixer::Mixer& m, bool show) : DocumentWindow("WhiskerMix", wmui::mock::outer, allButtons) {
         setUsingNativeTitleBar(true);
         setIcon(juce::ImageFileFormat::loadFrom(BinaryData::whiskermixicon256_png, BinaryData::whiskermixicon256_pngSize));
         auto* host = new wmui::ScaledHost(*app);
@@ -44,9 +46,21 @@ public:
         setContentComponentSize(wmui::mock::kW, wmui::mock::kH);
         centreWithSize(getWidth(), getHeight());
         const auto last = wm::mixer::settings().getStr("win"); if (!last.empty()) restoreWindowStateFromString(juce::String(last));   // size and place of the last time
+        menus = std::make_unique<wmui::AppMenu>(*app, m, wmui::AppMenu::Hooks{[host] { return host->frame.currentPage(); }, [host] { return host->frame.percent(); }, [this](int p) { setPercent(p); }, [this] { closeButtonPressed(); }});
+#if JUCE_MAC
+        juce::MenuBarModel::setMacMainMenu(menus.get());
+#elif defined(__linux__) && !defined(WM_JUCE_AUDIO)
+        global = std::make_unique<wmui::GlobalMenu>(*menus); global->window = this;
+#endif
         setVisible(show); startTimer(2000);
     }
-    ~MainWindow() override { timerCallback(); clearContentComponent(); }
+    ~MainWindow() override {
+#if JUCE_MAC
+        juce::MenuBarModel::setMacMainMenu(nullptr);
+#elif defined(__linux__) && !defined(WM_JUCE_AUDIO)
+        global.reset();
+#endif
+        menus.reset(); timerCallback(); clearContentComponent(); }
     void timerCallback() override {   // remembers size and place, also when the computer is switched off with WhiskerMix open
         if (isMinimised() || !isVisible()) return;
         const auto w = getWindowStateAsString().toStdString(); if (w != wm::mixer::settings().getStr("win")) { wm::mixer::settings().setStr("win", w); owned->keepPrefs(); }
@@ -87,6 +101,10 @@ private:
             else { b.setHeight(juce::roundToInt((b.getWidth() - fw) / ratio) + fh); if (top) b.setY(b0 - b.getHeight()); if (left) b.setX(r0 - b.getWidth()); }
         }
     };
+    std::unique_ptr<wmui::AppMenu> menus;   // File, Edit, View, Mixer, Help in the desktop's menu bar
+#if defined(__linux__) && !defined(WM_JUCE_AUDIO)
+    std::unique_ptr<wmui::GlobalMenu> global;
+#endif
     Shape constrainer; std::unique_ptr<wmui::AppView> owned;
 };
 
@@ -110,6 +128,7 @@ public:
     void initialise(const juce::String& args) override {
         if (!only.first(JUCE_APPLICATION_VERSION_STRING)) { quit(); return; }
         hidden = args.contains("--tray");
+        { const auto back = wmui::SafeCopy::restoreMissing(); wmui::startNote("WhiskerMix " + juce::String(JUCE_APPLICATION_VERSION_STRING) + (std::getenv("FLATPAK_ID") ? ", Flatpak" : "") + (back.isNotEmpty() ? ", back from the second copy: " + back : juce::String())); }
         // Starts from the studio layout (hardware inputs, software playback, hardware outputs, control room).
         auto built = wm::mixer::buildFromLayout(wm::mixer::defaultLayout());   // I/O names; your own names come from the autosave or a workspace
         mixer = std::make_unique<wm::mixer::Mixer>(built.mixer);
@@ -284,7 +303,7 @@ public:
 #ifdef WM_JUCE_AUDIO
         if (view->applyAudio) view->applyAudio();
 #endif
-        window = std::make_unique<MainWindow>(view, !(hidden && wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f)); hidden = false;
+        window = std::make_unique<MainWindow>(view, *mixer, !(hidden && wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f)); hidden = false;
         view->onStartup = [this] { applyTray(); }; applyTray();
         view->onTheme = [this](int t) { if (t != themeNow) juce::MessageManager::callAsync([this] { int sec = 0, y = 0; if (place) place(sec, y); openWindow(); if (page) page(5); if (section) section(sec, y); }); };
 #ifndef WM_JUCE_AUDIO
