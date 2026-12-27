@@ -15,11 +15,12 @@ inline juce::File dataFolder() {
 }
 
 // A second copy of the mix, the settings and the snapshots, so an update, a new install or a damaged file never costs a mix. In a Flatpak it lies
-// in the real ~/.config/WhiskerMix, outside the app's own folder: removing the app with its data does not take it along.
+// in the real ~/.config/WhiskerMix-safe-copy (never ~/.config/WhiskerMix: with a permission for that name Flatpak puts it over the app's own
+// WhiskerMix folder, and the mix that was there is out of sight), outside the app's own folder: removing the app with its data does not take it along.
 struct SafeCopy {
     static juce::File folder() {
 #if JUCE_LINUX
-        if (std::getenv("FLATPAK_ID") != nullptr) return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("WhiskerMix").getChildFile("safe-copy");
+        if (std::getenv("FLATPAK_ID") != nullptr) return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("WhiskerMix-safe-copy");
 #endif
         return dataFolder().getChildFile("safe-copy");
     }

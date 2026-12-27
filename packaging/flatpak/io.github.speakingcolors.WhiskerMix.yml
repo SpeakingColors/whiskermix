@@ -28,7 +28,7 @@ finish-args:
   - --filesystem=xdg-run/pipewire-0
   - --filesystem=xdg-config/wireplumber:create
   - --filesystem=xdg-config/autostart:create
-  - --filesystem=xdg-config/WhiskerMix:create     # a second copy of your mix, outside the app folder
+  - --filesystem=xdg-config/WhiskerMix-safe-copy:create     # not xdg-config/WhiskerMix, that would hide the app folder; a second copy of your mix, outside the app folder
   - --filesystem=xdg-documents
   - --filesystem=xdg-download
   - --filesystem=xdg-music:ro

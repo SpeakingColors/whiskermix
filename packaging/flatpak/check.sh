@@ -49,7 +49,7 @@ echo "faders after a restart: $(grep -o '"name":"Main","volume":[-0-9.]*' "$m")"
 # an update puts the new version over the old one while it runs; and even with the app's own folder gone the mix must come back
 flatpak install --user -y --noninteractive --reinstall "$f" > i2.log 2>&1 || fail "update: $(tail -n 3 i2.log)"; flatpak kill $id; sleep 2; flatpak run $id > x2.log 2>&1 & sleep 10
 grep -q '"name":"Main","volume":-17.500' "$m" || fail "the faders do not come back after an update"
-flatpak kill $id; sleep 2; [ -f ~/.config/WhiskerMix/safe-copy/autosave.wmix ] || fail "no second copy of the mix"; rm -rf ~/.var/app/$id; flatpak run $id > x3.log 2>&1 & sleep 10
+flatpak kill $id; sleep 2; [ -f ~/.config/WhiskerMix-safe-copy/autosave.wmix ] || fail "no second copy of the mix"; rm -rf ~/.var/app/$id; flatpak run $id > x3.log 2>&1 & sleep 10
 grep -q '"name":"Main","volume":-17.500' "$m" || fail "the faders do not come back after the app was removed with its data"; cat ~/.var/app/$id/config/WhiskerMix/start.log
 /usr/bin/python3 "$(dirname "$0")/../../tests/tray_host.py" tray.png open > tray.log 2>&1 || { cat tray.log; fail "system tray: $(tail -n 1 tray.log)"; }
 cat tray.log; cat x.log; flatpak kill $id
