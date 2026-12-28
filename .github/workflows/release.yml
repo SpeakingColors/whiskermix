@@ -194,7 +194,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="**New in 0.9.9**
+          notes="**New in 0.9.10**
+          - Linux: the window keeps its shape. It could end up stretched, with empty space above and below the mixer, and came back that way at every start.
+
+          **New in 0.9.9**
           - Your mix has a second copy, outside the app's own folder. If the first is missing after an update or a new install, or cannot be read, WhiskerMix opens the second. Settings, General shows when the mix was saved.
           - File, Edit, View, Mixer and Help menus: in KDE's top bar (the Global Menu widget) and in the Mac menu bar. The window itself looks the same. Tested with a stand-in for the KDE bar and the menus were not looked at on a real Mac.
 

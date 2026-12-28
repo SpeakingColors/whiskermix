@@ -1,8 +1,11 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-26 (v0.9.9) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.10) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.10
+- **The window keeps its shape on Linux.** Resizing or snapping could stretch it, with empty space above and below the mixer, and since 0.9.7 the stretched size was remembered. KDE is now told the shape, a stretched size is put right, also a remembered one. Checked with KDE's window manager: `tests/window_shape.sh`.
 
 ## Done in 0.9.9
 - **A second copy of the mix**, the settings and the snapshots, outside the Flatpak's own folder; used when the first is missing or cannot be read (that file is kept as autosave-damaged.wmix). `start.log` in the data folder says what each start found. The release check now updates over a running copy and also removes the app folder.

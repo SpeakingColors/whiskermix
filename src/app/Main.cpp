@@ -46,6 +46,10 @@ public:
         setContentComponentSize(wmui::mock::kW, wmui::mock::kH);
         centreWithSize(getWidth(), getHeight());
         const auto last = wm::mixer::settings().getStr("win"); if (!last.empty()) restoreWindowStateFromString(juce::String(last));   // size and place of the last time
+#if defined(__linux__) && !defined(WM_JUCE_AUDIO)
+        if (!isFullScreen()) shapeNow();   // a stretched window that was remembered comes back in its own shape
+        shaping = true; shapeSoon();
+#endif
         menus = std::make_unique<wmui::AppMenu>(*app, m, wmui::AppMenu::Hooks{[host] { return host->frame.currentPage(); }, [host] { return host->frame.percent(); }, [this](int p) { setPercent(p); }, [this] { closeButtonPressed(); }});
 #if JUCE_MAC
         juce::MenuBarModel::setMacMainMenu(menus.get());
@@ -80,7 +84,41 @@ public:
     }
     // The window manager forgets it when a window is hidden, so it is asked again each time the window shows.
     void topSoon() { if (wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) juce::Timer::callAfterDelay(400, [safe = juce::Component::SafePointer<MainWindow>(this)] { if (safe && safe->isVisible() && wm::mixer::settings().getOpt("alwaysTop", 0) > 0.5f) safe->keepOnTop(true); }); }
-    void visibilityChanged() override { juce::DocumentWindow::visibilityChanged(); if (isVisible()) topSoon(); }
+    void visibilityChanged() override {
+        juce::DocumentWindow::visibilityChanged(); if (isVisible()) topSoon();
+#if defined(__linux__) && !defined(WM_JUCE_AUDIO)
+        shapeSoon();
+        juce::Timer::callAfterDelay(2500, [safe = juce::Component::SafePointer<MainWindow>(this)] { if (safe) safe->shapeSoon(); });   // JUCE writes its hints once more when it learns the size of the title bar
+#endif
+    }
+#if defined(__linux__) && !defined(WM_JUCE_AUDIO)
+    // On Linux the window manager resizes the window and never asks the Shape below, so a resize or a snap to a screen edge could stretch it
+    // (empty space above and below the mixer). It is told the shape, and what still comes out stretched is put right once it stands still.
+    void resized() override { juce::DocumentWindow::resized(); shapeSoon(); }
+    void shapeSoon() {
+        if (!shaping) return;
+        const int n = ++shapeCount;
+        juce::Timer::callAfterDelay(400, [safe = juce::Component::SafePointer<MainWindow>(this), n] {
+            if (!safe || n != safe->shapeCount || !safe->isVisible() || safe->isMinimised()) return;
+            auto* p = safe->getPeer(); if (!p) return;
+            wmui::keepShape(p->getNativeHandle(), wmui::mock::kW, wmui::mock::kH);
+            if (safe->isFullScreen() || wmui::filledByDesktop(p->getNativeHandle())) return;
+            const auto now = safe->getBounds(); if (now == safe->refused) return;   // the desktop insists on this size (a tile): no tug of war
+            if (safe->shapeNow()) safe->refused = now;
+        });
+    }
+    // One side was pulled: the other follows, up to the size of the screen. Both changed, or a remembered size: the largest right shape inside it.
+    bool shapeNow() {   // true = it was wrong
+        const int w = getWidth(), h = getHeight(); const double sw = double(w) / wmui::mock::kW, sh = double(h) / wmui::mock::kH; double s = juce::jmin(sw, sh);
+        if (goodW > 0 && std::abs(w - goodW) <= 2 && std::abs(h - goodH) > 2) s = sh; else if (goodH > 0 && std::abs(h - goodH) <= 2 && std::abs(w - goodW) > 2) s = sw;
+        if (const auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getBounds())) {
+            juce::BorderSize<int> b; if (auto* p = getPeer()) b = p->getFrameSize(); const auto a = b.subtractedFrom(d->userArea);
+            s = juce::jmin(s, juce::jmax(0.5, double(a.getWidth()) / wmui::mock::kW), juce::jmax(0.5, double(a.getHeight()) / wmui::mock::kH)); }
+        const int nw = juce::roundToInt(s * wmui::mock::kW), nh = juce::roundToInt(s * wmui::mock::kH);
+        goodW = nw; goodH = nh; if (std::abs(nw - w) <= 2 && std::abs(nh - h) <= 2) return false;
+        setSize(nw, nh); return true;
+    }
+#endif
     void closeButtonPressed() override { if (wm::mixer::settings().getOpt("trayOn", wmui::kStayOn) > 0.5f) {
             if (wm::mixer::settings().getOpt("closeTold", 0) > 0.5f) { setVisible(false); return; }
             wm::mixer::settings().setOpt("closeTold", 1.0f); owned->keepPrefs();
@@ -104,6 +142,7 @@ private:
     std::unique_ptr<wmui::AppMenu> menus;   // File, Edit, View, Mixer, Help in the desktop's menu bar
 #if defined(__linux__) && !defined(WM_JUCE_AUDIO)
     std::unique_ptr<wmui::GlobalMenu> global;
+    bool shaping = false; int shapeCount = 0, goodW = 0, goodH = 0; juce::Rectangle<int> refused;
 #endif
     Shape constrainer; std::unique_ptr<wmui::AppView> owned;
 };
