@@ -194,7 +194,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="**New in 0.9.12** (Linux)
+          notes="**New in 0.9.13**
+          - Linux: resizing the window no longer leaves a black strip at the side, and the mixer follows while you drag.
+
+          **New in 0.9.12** (Linux)
           - Speaker C plays real 5.1 through a Dolby Digital output such as TV_AC3 from Bazzite, and reconnects by itself when that output goes or comes back.
           - The computer output has six channels while C is 5.1, so games and films can send real 5.1. Volume, mute, dim and meters act on all six. A and B get a clean stereo mix.
           - Stereo on C also plays from the rear speakers, 3 dB lower. Switch: Settings, Devices.

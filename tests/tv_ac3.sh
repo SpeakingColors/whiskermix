@@ -36,5 +36,5 @@ for i in 1 2 3; do tv_off; sleep 3; is "gone: nothing on A or B" "$(a2) $(b2)" "
 kill $P; sleep 1
 echo "-- DAWs"
 daw; send c; is "DAW on the Digiface, on C" "$(c6)" "-57 -57 -60 -60 - -"; send a; is "DAW on A" "$(a2)" "-57 -57"; send b; is "DAW on B" "$(b2)" "-43 -43"; kill $DP; sleep 1
-pw-jack jd jackdaw Digiface 60 >/dev/null 2>&1 & sleep 3; send c; is "JACK DAW on C" "$(c6)" "-57 -57 -60 -60 - -"; send a; is "JACK DAW on A" "$(a2)" "-57 -57"; pkill jd; sleep 1
+pw-jack jd jackdaw "Digiface.*playback" 60 >/dev/null 2>&1 & sleep 3; send c; is "JACK DAW on C" "$(c6)" "-57 -57 -60 -60 - -"; send a; is "JACK DAW on A" "$(a2)" "-57 -57"; pkill jd; sleep 1
 pw-cat -p --target whiskermix-daw --channel-map "$aux" "$T/daw.wav" & P=$!; sleep 3; send c; is "WhiskerMix DAW on C" "$(c6)" "-57 -57 -60 -60 - -"; send a; kill $P; sleep 1

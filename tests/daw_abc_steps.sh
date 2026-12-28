@@ -5,7 +5,7 @@ ok 0 0 0 0 "nothing plays"
 pw-cat -p "$T/st.wav" & P=$!; sleep 2; abc "computer sound"; kill $P
 daw; abc "DAW, PipeWire"; straight daw
 pw-metadata 0 default.configured.audio.sink >/dev/null; kill $DP; sleep 1
-pw-jack jd jackdaw Digiface 60 >/dev/null 2>&1 & J=$!; sleep 3; abc "DAW, JACK"; straight jackdaw; pkill jd; sleep 1
+pw-jack jd jackdaw "Digiface.*playback" 60 >/dev/null 2>&1 & J=$!; sleep 3; abc "DAW, JACK"; straight jackdaw; pkill jd; sleep 1
 # the DAW device: out on 1 and 2 through the mixer, 13 and 14 straight out, the interface's inputs come in
 pw-cat -p --target whiskermix-daw --channel-map "$aux" -P '{ node.name=dawdev }' "$T/daw.wav" & P=$!; sleep 3; abc "WhiskerMix DAW"
 [ "$(ways "^whiskermix-daw:monitor_AUX12.*$D:playback_AUX12 " | wc -l)" = 1 ] && echo "ok    channel 13 of the DAW device goes straight out" || { echo "FAIL  channel 13 of the DAW device"; bad=1; }

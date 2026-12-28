@@ -21,6 +21,7 @@
 #if defined(__linux__) && !defined(WM_JUCE_AUDIO)
 #include "StatusItem.h"
 #include "StayOnTop.h"
+#include "WindowShape.h"
 #include "GlobalMenu.h"
 using TrayIcon = wmui::StatusItem;
 #else
@@ -67,6 +68,9 @@ public:
         menus.reset(); timerCallback(); clearContentComponent(); }
     void timerCallback() override {   // remembers size and place, also when the computer is switched off with WhiskerMix open
         if (isMinimised() || !isVisible()) return;
+#if defined(__linux__) && !defined(WM_JUCE_AUDIO)
+        if (auto* p = getPeer()) if (wmui::followWindow(*p)) return;
+#endif
         const auto w = getWindowStateAsString().toStdString(); if (w != wm::mixer::settings().getStr("win")) { wm::mixer::settings().setStr("win", w); owned->keepPrefs(); }
     }
     // A size in percent, never bigger than the screen; 0 = as big as fits.
@@ -97,16 +101,17 @@ public:
     void resized() override { juce::DocumentWindow::resized(); shapeSoon(); }
     void shapeSoon() {
         if (!shaping) return;
+        if (auto* p = getPeer()) wmui::keepShape(*p, wmui::mock::kW, wmui::mock::kH);
         const int n = ++shapeCount;
-        juce::Timer::callAfterDelay(400, [safe = juce::Component::SafePointer<MainWindow>(this), n] {
+        juce::Timer::callAfterDelay(900, [safe = juce::Component::SafePointer<MainWindow>(this), n] {
             if (!safe || n != safe->shapeCount || !safe->isVisible() || safe->isMinimised()) return;
-            auto* p = safe->getPeer(); if (!p) return;
-            wmui::keepShape(p->getNativeHandle(), wmui::mock::kW, wmui::mock::kH);
+            auto* p = safe->getPeer(); if (!p || wmui::followWindow(*p)) return;   // out of step: first take over the real size
             if (safe->isFullScreen() || wmui::filledByDesktop(p->getNativeHandle())) return;
-            const auto now = safe->getBounds(); if (now == safe->refused) return;   // the desktop insists on this size (a tile): no tug of war
-            if (safe->shapeNow()) safe->refused = now;
+            const auto now = safe->getBounds(); if (now.withZeroOrigin() == safe->refused.withZeroOrigin()) return;   // the desktop insists on this size (a tile): no tug of war
+            if (safe->shapeNow()) { safe->refused = now; safe->followSoon(300); }
         });
     }
+    void followSoon(int ms) { juce::Timer::callAfterDelay(ms, [safe = juce::Component::SafePointer<MainWindow>(this)] { if (safe && safe->isVisible() && !safe->isMinimised()) if (auto* p = safe->getPeer()) wmui::followWindow(*p); }); }
     // One side was pulled: the other follows, up to the size of the screen. Both changed, or a remembered size: the largest right shape inside it.
     bool shapeNow() {   // true = it was wrong
         const int w = getWidth(), h = getHeight(); const double sw = double(w) / wmui::mock::kW, sh = double(h) / wmui::mock::kH; double s = juce::jmin(sw, sh);

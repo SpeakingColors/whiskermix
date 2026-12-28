@@ -1,6 +1,5 @@
 #include "StayOnTop.h"
 #include <X11/Xlib.h>
-#include <X11/Xutil.h>
 #include <cstdint>
 #include <cstring>
 #include <dlfcn.h>
@@ -14,16 +13,6 @@ bool stayOnTop(void* nativeWindow, bool on) {
     XEvent e{}; e.xclient.type = ClientMessage; e.xclient.window = Window(reinterpret_cast<uintptr_t>(nativeWindow)); e.xclient.message_type = atom(d, "_NET_WM_STATE", False); e.xclient.format = 32;
     e.xclient.data.l[0] = on ? 1 : 0; e.xclient.data.l[1] = long(atom(d, "_NET_WM_STATE_ABOVE", False)); e.xclient.data.l[3] = 1;   // add or remove; from a normal program
     const bool ok = send(d, DefaultRootWindow(d), False, SubstructureRedirectMask | SubstructureNotifyMask, &e) != 0; close(d); return ok;   // closing sends it off
-}
-bool keepShape(void* nativeWindow, int w, int h) {
-    static void* lib = dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL); if (!lib || !nativeWindow) return false;
-    const auto open = reinterpret_cast<decltype(&XOpenDisplay)>(dlsym(lib, "XOpenDisplay")); const auto get = reinterpret_cast<decltype(&XGetWMNormalHints)>(dlsym(lib, "XGetWMNormalHints"));
-    const auto set = reinterpret_cast<decltype(&XSetWMNormalHints)>(dlsym(lib, "XSetWMNormalHints")); const auto close = reinterpret_cast<decltype(&XCloseDisplay)>(dlsym(lib, "XCloseDisplay"));
-    if (!open || !get || !set || !close) return false;
-    Display* d = open(nullptr); if (!d) return false;
-    const auto win = Window(reinterpret_cast<uintptr_t>(nativeWindow)); XSizeHints n{}; long given = 0; if (!get(d, win, &n, &given)) n = XSizeHints{};
-    if (!(n.flags & PAspect) || n.min_aspect.x != w || n.min_aspect.y != h) { n.flags |= PAspect; n.min_aspect.x = n.max_aspect.x = w; n.min_aspect.y = n.max_aspect.y = h; set(d, win, &n); }
-    close(d); return true;
 }
 bool filledByDesktop(void* nativeWindow) {
     static void* lib = dlopen("libX11.so.6", RTLD_LAZY | RTLD_LOCAL); if (!lib || !nativeWindow) return false;

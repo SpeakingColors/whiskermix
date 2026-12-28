@@ -1,8 +1,11 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-26 (v0.9.12) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.13) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.13
+- **No black strip after resizing (Linux).** 0.9.10 to 0.9.12 asked for a size in the middle of a drag; KDE turns that down, and JUCE then ignored every later size report. The proportions are now part of every size hint, WhiskerMix does not resize itself during a drag, and the drawing takes over the size the window really has. Checked with KWin on X11 (drags with pauses, `tests/window_drag.sh`) and on Wayland with 150% scaling (sizes set by the desktop, maximised, half screen).
 
 ## Done in 0.9.12
 - **Speaker C on Bazzite's Dolby Digital output (TV_AC3)**, automatic, with reconnecting; the HDMI card profile stays off while it is there. Checked with a stand-in: each channel alone, volume, mute, dim, going away and coming back with sound playing (`tests/tv_ac3.sh`, `tv_ac3_late.sh`).
