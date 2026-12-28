@@ -363,9 +363,11 @@ public:
         fixClock = [view] { view->restoreClock(); };
 #endif
         addHdmi = [view] { view->addHdmiMonitor(); }; surround51 = [view] { view->ensureSurround(); };
+#ifndef WM_JUCE_AUDIO
         view->screenList = [this] { std::vector<std::pair<std::string, std::string>> v = graph.status().screens; return v; };
         view->soundReport = [this] { return reportText(); };
         view->screenStatus = [this] { return screenText(); };
+#endif
         page = view->openPage; section = [view](int s, int y) { view->showSettingsAt(s, y); }; place = [view](int& s, int& y) { view->settingsPlace(s, y); };
         view->onShowWindow = [this] { showWindow(); };
         view->onAlwaysOnTop = [this](bool v) { if (window) window->keepOnTop(v); };
