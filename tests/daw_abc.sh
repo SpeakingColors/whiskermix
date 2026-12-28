@@ -4,12 +4,16 @@
 [ -n "$IN_BUS" ] || { export IN_BUS=1; exec dbus-run-session -- bash "$0" "$@"; }
 app=$(realpath "$1"); here=$(dirname "$(realpath "$0")"); T=$(mktemp -d); export XDG_RUNTIME_DIR=$T HOME=$T DISPLAY=:79; chmod 700 "$T"; bad=0; mkdir -p "$T/.config/WhiskerMix"
 D=alsa_output.usb-RME_Digiface_USB-00.pro-output-0; H1=alsa_output.pci-0000_03_00.1.hdmi-stereo; H2=alsa_output.pci-0000_0e_00.1.hdmi-stereo-extra1
-Xvfb :79 -screen 0 1400x1100x24 >/dev/null 2>&1 & pipewire >"$T/pw.log" 2>&1 & sleep 1; wireplumber >"$T/wp.log" 2>&1 & pipewire-pulse >"$T/pp.log" 2>&1 & sleep 2
+Xvfb :79 -screen 0 1400x1100x24 >/dev/null 2>&1 & [ -n "$AC3" ] && { mkdir -p "$T/.config/pipewire/pipewire-pulse.conf.d"; printf 'stream.properties = {\n  channelmix.upmix = true\n  channelmix.upmix-method = simple\n}\n' > "$T/.config/pipewire/pipewire-pulse.conf.d/99-stereo-everywhere.conf"; }
+pipewire >"$T/pw.log" 2>&1 & sleep 1; wireplumber >"$T/wp.log" 2>&1 & pipewire-pulse >"$T/pp.log" 2>&1 & sleep 2
 aux=$(seq -s, -f 'AUX%g' 0 33)
 node() { pw-cli create-node adapter "{ factory.name=support.null-audio-sink node.name=$1 node.description=\"$2\" media.class=$3 audio.position=[ $4 ] object.linger=true $5 }" >/dev/null; }
 node $D "Digiface USB Pro" Audio/Sink "$aux" "device.id=900 priority.session=1000"; node alsa_input.usb-RME_Digiface_USB-00.pro-input-0 "Digiface USB Pro" Audio/Source/Virtual "$aux" "device.id=900 priority.session=1000"
+tv_on() { TV=$(pactl load-module module-null-sink sink_name=TV_AC3 channels=6 channel_map=front-left,front-right,rear-left,rear-right,front-center,lfe sink_properties=device.description=TV_Surround_5.1); pactl set-default-sink TV_AC3; }   # what Bazzite's ac3-surround service does
+tv_off() { pactl unload-module "$TV"; }
+[ -n "$AC3" ] && { ONE_HDMI=1; H2=TV_AC3; tv_on; }
 [ -n "$ONE_HDMI" ] || node $H1 "HDMI 1" Audio/Sink "${HPOS:-FL,FR}" "device.id=901 priority.session=700"
-node $H2 "HDMI 2 (receiver)" Audio/Sink "${HPOS:-FL,FR}" "device.id=902 priority.session=1500"; sleep 1
+[ -n "$AC3" ] || node $H2 "HDMI 2 (receiver)" Audio/Sink "${HPOS:-FL,FR}" "device.id=902 priority.session=1500"; sleep 1
 [ -n "$HDEF" ] && pw-metadata 0 default.configured.audio.sink "{\"name\":\"$H2\"}" Spa:String:JSON >/dev/null
 python3 - "$T" <<'P'
 import sys,wave,math,array

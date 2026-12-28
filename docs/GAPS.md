@@ -1,8 +1,13 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-26 (v0.9.11) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.12) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.12
+- **Speaker C on Bazzite's Dolby Digital output (TV_AC3)**, automatic, with reconnecting; the HDMI card profile stays off while it is there. Checked with a stand-in: each channel alone, volume, mute, dim, going away and coming back with sound playing (`tests/tv_ac3.sh`, `tv_ac3_late.sh`).
+- **Stereo and 5.1 programs are told apart** by the number of channels they really send, so a system that copies stereo to the rear speakers does not make A and B louder.
+- Not tried: the real TV_AC3 and its encoder, a real game or film player, Bitwig and Live themselves.
 
 ## Done in 0.9.11
 - **Speaker C plays on the right HDMI output.** With more than one it took the first in the list; now the one the system used before, else the highest ranked, or your choice in Settings, Devices.

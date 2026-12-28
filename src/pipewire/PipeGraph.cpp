@@ -9,6 +9,7 @@
 #include <mutex>
 #include <pipewire/extensions/metadata.h>
 #include <pipewire/pipewire.h>
+#include <spa/param/audio/format.h>
 #include <spa/param/param.h>
 #include <spa/param/profile.h>
 #include <spa/pod/builder.h>
@@ -17,7 +18,7 @@
 
 namespace wm::pw {
 namespace {
-struct Node { std::string name, desc, cls, nick, serial; uint32_t device = 0; int priority = 0; };
+struct Node { std::string name, desc, cls, nick, serial; uint32_t device = 0; int priority = 0; int64_t since = 0; int retakes = 0; };
 struct Port { uint32_t node = 0; int index = 0; bool out = false; std::string name, channel; };
 struct Virtual { const char *name, *desc, *cls; };
 const Virtual kVirtual[] = {{"whiskermix-computer", "WhiskerMix Computer", "Audio/Sink"}, {"whiskermix-computer-2", "WhiskerMix 3/4", "Audio/Sink"}, {"whiskermix-chat", "WhiskerMix Chat", "Audio/Sink"},
@@ -35,6 +36,9 @@ struct PipeGraph::Impl {
     std::map<Link, std::unique_ptr<Obj>> mine; std::map<Link, int> failed; std::map<std::string, std::unique_ptr<Obj>> made;
     struct Dev { Impl* o = nullptr; uint32_t id = 0; pw_device* proxy = nullptr; spa_hook hook{}; int pro = -1; std::string current; bool asked = false, digi = false; std::map<std::string, int> profiles; std::string back, tried; };   // back = the profile to put back after 5.1
     std::map<uint32_t, std::unique_ptr<Dev>> devs;
+    // A program that plays: how many channels its own sound has. Its ports do not say, they follow the output it plays to.
+    struct Stream { Impl* o = nullptr; pw_node* proxy = nullptr; spa_hook hook{}; int channels = 0, moves = 0; bool asked = false; };
+    std::map<uint32_t, std::unique_ptr<Stream>> streams;
     struct Meta { Impl* o = nullptr; uint32_t id = 0; pw_metadata* proxy = nullptr; spa_hook hook{}; bool isDefault = false; };
     std::unique_ptr<Meta> defaults, settings;
     std::string configured, current, before; bool wasTake = false, haveBefore = false; std::string taken; int setQ = 0, setR = 0;
@@ -75,11 +79,25 @@ struct PipeGraph::Impl {
         auto* pod = static_cast<spa_pod*>(spa_pod_builder_add_object(&b, SPA_TYPE_OBJECT_ParamProfile, SPA_PARAM_Profile, SPA_PARAM_PROFILE_index, SPA_POD_Int(index), SPA_PARAM_PROFILE_save, SPA_POD_Bool(keep)));
         pw_device_set_param(x->proxy, SPA_PARAM_Profile, 0, pod);
     }
+    static void onStreamInfo(void* u, const pw_node_info* i) {
+        auto* x = static_cast<Stream*>(u); if (x->asked || !(i->change_mask & PW_NODE_CHANGE_MASK_PARAMS)) return;
+        for (uint32_t k = 0; k < i->n_params; ++k) if (i->params[k].id == SPA_PARAM_EnumFormat && (i->params[k].flags & SPA_PARAM_INFO_READ)) { x->asked = true; uint32_t id = SPA_PARAM_EnumFormat; pw_node_subscribe_params(x->proxy, &id, 1); }
+    }
+    static void onStreamParam(void* u, int, uint32_t id, uint32_t index, uint32_t, const spa_pod* p) {
+        auto* x = static_cast<Stream*>(u); int ch = 0;
+        if (id != SPA_PARAM_EnumFormat || index != 0 || !p || spa_pod_parse_object(p, SPA_TYPE_OBJECT_Format, nullptr, SPA_FORMAT_AUDIO_channels, SPA_POD_OPT_Int(&ch)) < 0 || ch <= 0) return;
+        if (ch != x->channels) { x->channels = ch; x->moves = 0; x->o->poke(); }
+    }
     static void onGlobal(void* u, uint32_t id, uint32_t, const char* type, uint32_t, const spa_dict* pr) {
         auto* o = static_cast<Impl*>(u);
         if (!std::strcmp(type, PW_TYPE_INTERFACE_Node)) {
             Node n; n.name = get(pr, PW_KEY_NODE_NAME); n.desc = get(pr, PW_KEY_NODE_DESCRIPTION); if (n.desc.empty()) n.desc = get(pr, PW_KEY_NODE_NICK); if (n.desc.empty()) n.desc = n.name;
-            n.nick = get(pr, PW_KEY_NODE_NICK); n.serial = get(pr, PW_KEY_OBJECT_SERIAL); n.priority = std::atoi(get(pr, PW_KEY_PRIORITY_SESSION).c_str()); n.cls = get(pr, PW_KEY_MEDIA_CLASS); n.device = uint32_t(std::atoi(get(pr, PW_KEY_DEVICE_ID).c_str())); o->nodes[id] = n;
+            n.nick = get(pr, PW_KEY_NODE_NICK); n.serial = get(pr, PW_KEY_OBJECT_SERIAL); n.priority = std::atoi(get(pr, PW_KEY_PRIORITY_SESSION).c_str()); n.cls = get(pr, PW_KEY_MEDIA_CLASS); n.device = uint32_t(std::atoi(get(pr, PW_KEY_DEVICE_ID).c_str())); n.since = nowMs(); o->nodes[id] = n;
+            if (n.cls == "Stream/Output/Audio" && !ours(n.name)) {
+                static const pw_node_events ev = []{ pw_node_events e{}; e.version = PW_VERSION_NODE_EVENTS; e.info = onStreamInfo; e.param = onStreamParam; return e; }();
+                auto x = std::make_unique<Stream>(); x->o = o; x->proxy = static_cast<pw_node*>(pw_registry_bind(o->reg, id, type, PW_VERSION_NODE, 0));
+                if (x->proxy) { pw_node_add_listener(x->proxy, &x->hook, &ev, x.get()); o->streams[id] = std::move(x); }
+            }
         } else if (!std::strcmp(type, PW_TYPE_INTERFACE_Port)) {
             Port p; p.node = uint32_t(std::atoi(get(pr, PW_KEY_NODE_ID).c_str())); p.index = std::atoi(get(pr, PW_KEY_PORT_ID).c_str()); p.out = get(pr, PW_KEY_PORT_DIRECTION) == "out";
             p.name = get(pr, PW_KEY_PORT_NAME); p.channel = get(pr, PW_KEY_AUDIO_CHANNEL);
@@ -105,6 +123,8 @@ struct PipeGraph::Impl {
     }
     static void onGone(void* u, uint32_t id) {
         auto* o = static_cast<Impl*>(u); o->nodes.erase(id); o->ports.erase(id); o->links.erase(id); o->dropped.erase(id);
+        for (auto it = o->failed.begin(); it != o->failed.end();) if (it->first.first == id || it->first.second == id) it = o->failed.erase(it); else ++it;   // numbers are used again: a new port starts clean
+        auto sm = o->streams.find(id); if (sm != o->streams.end()) { spa_hook_remove(&sm->second->hook); pw_proxy_destroy(reinterpret_cast<pw_proxy*>(sm->second->proxy)); o->streams.erase(sm); }
         auto d = o->devs.find(id); if (d != o->devs.end()) { spa_hook_remove(&d->second->hook); pw_proxy_destroy(reinterpret_cast<pw_proxy*>(d->second->proxy)); o->devs.erase(d); }
         for (auto* x : {&o->defaults, &o->settings}) if (*x && (*x)->id == id) { spa_hook_remove(&(*x)->hook); pw_proxy_destroy(reinterpret_cast<pw_proxy*>((*x)->proxy)); if ((*x)->isDefault) o->taken.clear(); x->reset(); }
         o->poke();
@@ -202,7 +222,7 @@ struct PipeGraph::Impl {
             if (b) made[name] = std::move(b);
         };
         for (const auto& v : kVirtual) make(v.name, v.desc, v.cls, "FL,FR");
-        if (c.surround) make(kSurround, "WhiskerMix 5.1 (games and films)", "Audio/Sink", "FL,FR,RL,RR,FC,LFE"); else if (made.count(kSurround)) { drop(made[kSurround]); made.erase(kSurround); }
+        if (c.surround) make(kSurround, "WhiskerMix Computer 5.1", "Audio/Sink", "FL,FR,RL,RR,FC,LFE"); else if (made.count(kSurround)) { drop(made[kSurround]); made.erase(kSurround); }
         // 2. the interface
         uint32_t dev = 0; bool chosen = false; Status s; s.running = true;
         for (auto& n : nodes) if (n.second.cls == "Audio/Sink" && !ours(n.second.name)) s.devices.push_back({n.second.name, n.second.desc});
@@ -234,16 +254,18 @@ struct PipeGraph::Impl {
         for (auto& n : nodes) if (n.second.cls == "Audio/Sink" && n.first != dev && !ours(n.second.name)) { scr.push_back({n.second.name, n.second.desc + " " + n.second.nick, n.second.priority}); scrId.push_back(n.first); s.screens.push_back({n.second.name, n.second.nick.empty() || hasText(n.second.desc, n.second.nick.c_str()) ? n.second.desc : n.second.nick + ", " + n.second.desc}); }
         const int hd = pickScreen(scr, c.screen, {ours(before) ? "" : before, ours(configured) ? "" : configured});
         if (hd >= 0) {
-            const uint32_t id = scrId[size_t(hd)]; s.hdmi = true; s.screen = nodes[id].name; s.screenName = s.screens[size_t(hd)].second;
+            const uint32_t id = scrId[size_t(hd)]; s.hdmi = true; s.screen = nodes[id].name; s.screenName = s.screens[size_t(hd)].second; s.encoder = isEncoder(scr[size_t(hd)]);
             for (const char* ch : {"FL", "FR", "FC", "LFE"}) p.hdmi.push_back(channel(id, false, ch));
             const unsigned sl = channel(id, false, "SL"); p.hdmi.push_back(sl ? sl : channel(id, false, "RL")); const unsigned sr = channel(id, false, "SR"); p.hdmi.push_back(sr ? sr : channel(id, false, "RR"));
             if (!p.hdmi[0]) { const auto raw = list(id, false); static const int at[6] = {0, 1, 4, 5, 2, 3}; for (int k = 0; k < 6; ++k) p.hdmi[size_t(k)] = at[k] < int(raw.size()) ? raw[size_t(at[k])] : 0; }   // Pro Audio profile: no names, HDMI's own order (FL FR RL RR FC LFE)
             for (auto x : p.hdmi) s.screenChannels += x != 0;
         }
-        for (auto& x : devs) if (!x.second->digi) {   // the card behind it: 5.1 while that is on, its own profile afterwards
+        bool encoder = false; for (auto& x : scr) encoder = encoder || isEncoder(x);
+        for (auto& x : devs) if (encoder) { x.second->back.clear(); x.second->tried.clear(); }   // the encoder holds the socket: the card's profile is not ours to touch, not even to put it back
+        else if (!x.second->digi) {   // the card behind it: 5.1 while that is on, its own profile afterwards
             auto& d = *x.second; const bool here = hd >= 0 && nodes[scrId[size_t(hd)]].device == x.first; const auto want51 = surroundProfile(d.current);
-            if (c.surround && here && !want51.empty() && d.profiles.count(want51) && d.tried != want51) { d.tried = want51; d.back = d.current; setProfile(&d, d.profiles[want51], false); }
-            else if (!c.surround) restoreProfile(d);
+            if (c.cardSurround && here && !want51.empty() && d.profiles.count(want51) && d.tried != want51) { d.tried = want51; d.back = d.current; setProfile(&d, d.profiles[want51], false); }
+            else if (!c.cardSurround) restoreProfile(d);
         }
         // 3. connections: the microphone of an interface nobody chose stays closed
         auto want = planLinks(c.strips, c.buses, p, digi, digi || chosen, c.hardwareMix && digi);
@@ -262,14 +284,28 @@ struct PipeGraph::Impl {
         const std::set<unsigned> di(p.devIn.begin(), p.devIn.end());
         for (auto& l : links) if (di.count(l.second.second)) { auto o = ports.find(l.second.first); if (o != ports.end() && o->second.node != mix && !ours(nodes[o->second.node].name)) ++s.foreign; }
         s.hardwareMix = c.hardwareMix && digi;
+        // stereo programs on the 5.1 output go to the stereo one and the other way round. Otherwise a system that copies stereo to the rear speakers
+        // hands the mixer six channels that look like a film, and A and B would play the copies on top
+        if (c.surround && defaults) {
+            const uint32_t two = nodeId(kComputer), six = nodeId(kSurround);
+            for (auto& x : streams) if (x.second->channels > 0 && two && six) {
+                const uint32_t from = x.second->channels <= 2 ? six : two, to = x.second->channels <= 2 ? two : six; bool wrong = false;
+                for (auto& l : links) { const auto a = ports.find(l.second.first), b = ports.find(l.second.second); wrong = wrong || (a != ports.end() && b != ports.end() && a->second.node == x.first && b->second.node == from); }
+                if (wrong && x.second->moves < 20 && nowMs() - lastMove[x.first] > 500) { lastMove[x.first] = nowMs(); ++x.second->moves; pw_metadata_set_property(defaults->proxy, x.first, "target.object", "Spa:Id", nodes[to].serial.c_str()); }
+                s.stereoApart += x.second->channels <= 2;
+            }
+        }
         // 4. the system's output
         const bool take = c.takeDefault && dev && (digi || chosen) && nodeId(kComputer) && mix;
         if (take != wasTake) { wasTake = take; if (!take && !taken.empty()) giveBack(); }
-        const std::string mineIs = c.surround && c.surroundDefault && s.screenChannels >= 6 && nodeId(kSurround) ? kSurround : kComputer;
+        const std::string mineIs = c.surround && nodeId(kSurround) ? kSurround : kComputer;
         if (take && taken != mineIs && defaults) {
             if (!haveBefore) { before = ours(configured) ? "" : configured; haveBefore = true; }
             if (taken.empty() || configured.empty() || ours(configured)) setMeta(defaults.get(), "default.configured.audio.sink", "Spa:String:JSON", "{\"name\":\"" + mineIs + "\"}");   // an output you chose yourself meanwhile stays
             taken = mineIs;
+        } else if (take && defaults && !configured.empty() && !ours(configured)) {   // an encoder that comes back makes itself the system's output: that was not you. A choice you make later stays
+            const auto n = nodes.find(nodeId(configured));
+            if (n != nodes.end() && isEncoder({n->second.name, n->second.desc, 0}) && nowMs() - n->second.since < 15000 && n->second.retakes < 5) { ++n->second.retakes; before = configured; setMeta(defaults.get(), "default.configured.audio.sink", "Spa:String:JSON", "{\"name\":\"" + mineIs + "\"}"); }
         }
         s.defaultTaken = current == kComputer || current == kSurround;
         // 5. block size and rate, only when you chose them
@@ -282,7 +318,7 @@ struct PipeGraph::Impl {
         taken.clear(); haveBefore = false;
     }
     static void restoreProfile(Dev& d) { if (d.back.empty()) { d.tried.clear(); return; } const auto it = d.profiles.find(d.back); if (it != d.profiles.end() && d.current == d.tried) setProfile(&d, it->second, false); d.back.clear(); d.tried.clear(); }
-    std::string dawMade;
+    std::string dawMade; std::map<uint32_t, int64_t> lastMove;
     // ---- the report
     struct Look { std::string* text = nullptr; pw_proxy* proxy = nullptr; spa_hook hook{}; };
     static void onNodeInfo(void* u, const pw_node_info* i) {
@@ -320,7 +356,8 @@ void PipeGraph::stop() {
     pw_thread_loop_unlock(d.loop); pw_thread_loop_stop(d.loop);
     for (auto& x : d.mine) Impl::drop(x.second);
     for (auto& x : d.made) Impl::drop(x.second);
-    d.caught.clear(); d.dropped.clear();
+    for (auto& x : d.streams) { spa_hook_remove(&x.second->hook); pw_proxy_destroy(reinterpret_cast<pw_proxy*>(x.second->proxy)); }
+    d.streams.clear(); d.lastMove.clear(); d.caught.clear(); d.dropped.clear();
     d.mine.clear(); d.made.clear(); d.dawMade.clear();
     for (auto& x : d.devs) { spa_hook_remove(&x.second->hook); pw_proxy_destroy(reinterpret_cast<pw_proxy*>(x.second->proxy)); }
     d.devs.clear();
@@ -354,7 +391,7 @@ std::string PipeGraph::report() {
     for (auto& n : d.nodes) if (n.second.cls == "Audio/Sink") o += "  " + n.second.name + " | " + n.second.desc + " | " + n.second.nick + " | rank " + std::to_string(n.second.priority) + " | " + std::to_string(d.list(n.first, false).size()) + " channels\n";
     for (auto& x : d.devs) o += "Card profile: " + x.second->current + "\n";
     o += "System output: " + d.current + " (set: " + d.configured + ")\nCaught channels: " + std::to_string(s.caught) + ", insisting: " + std::to_string(s.insists) + ", DAW device in use: " + (s.dawDevice ? "yes" : "no") + "\nPrograms:\n";
-    for (auto& t : said) { const auto& n = d.nodes[t.first]; if (n.cls.compare(0, 5, "Video") && n.cls.compare(0, 4, "Midi")) o += "  " + n.name + " | " + (n.cls.empty() ? "no class (JACK or filter)" : n.cls) + " | " + t.second + "\n"; }
+    for (auto& t : said) { const auto& n = d.nodes[t.first]; if (n.cls.compare(0, 5, "Video") && n.cls.compare(0, 4, "Midi")) o += "  " + n.name + " | " + (n.cls.empty() ? "no class (JACK or filter)" : n.cls) + " | " + t.second + (d.streams.count(t.first) ? ", own channels " + std::to_string(d.streams[t.first]->channels) : "") + "\n"; }
     o += "Connections:\n";
     std::map<std::string, int> ways; auto who = [&](unsigned id) { const auto q = d.ports.find(id); if (q == d.ports.end()) return std::string("?"); const auto& n = d.nodes[q->second.node]; return n.name + (n.name == "whiskermix" ? ":" + q->second.name : ""); };
     for (auto& l : d.links) ++ways[who(l.second.first) + " -> " + who(l.second.second)];

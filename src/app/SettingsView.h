@@ -119,6 +119,9 @@ struct OptSpec {
     std::function<float()> get; std::function<void(float)> set;   // set for options the app really honours; otherwise stored under x_<key>
 };
 
+// 5.1 on speaker C: switched on, or automatic and an output with six channels was seen.
+inline bool surroundOn() { const auto& s = wm::mixer::settings(); const float m = s.getOpt("c51m", 0); return m < 1.5f && (m > 0.5f || s.getOpt("c51seen", 0) > 0.5f); }
+
 class SettingsView : public juce::Component {
 public:
     std::function<void()> onChanged;           // channel layout changed
@@ -341,8 +344,8 @@ private:
             T("A DAW on the Digiface goes through WhiskerMix too", "pwCatch", true, "A program that plays straight to the interface, such as Bitwig with the Digiface as its device: what it sends to channels 1 and 2 arrives on the first Software playback strip, so its volume, Main and the volume keys work on it. Its other channels stay direct (an effect unit on 13/14 keeps working). When WhiskerMix closes or you switch this off, that program is silent until it opens its sound device again, so the speakers never jump to full level"),
             OptSpec{OptSpec::Note, "Computer sound", "pwNote"}, OptSpec{OptSpec::Note, "Sound gaps in the computer", "gapNote"},
             screenRow, OptSpec{OptSpec::Note, "Speaker C now", "screenNote"},
-            T("Speaker C in 5.1", "c51", false, "For a receiver on HDMI. Puts the HDMI output in 5.1 and adds the device WhiskerMix 5.1 with three strips: front, centre with sub, surround. On speakers A and B the same sound is folded down to left and right"),
-            T("Games and films play in 5.1 while C plays", "c51take", true, "With speaker C in 5.1 and selected, programs that start then find a 5.1 output (Steam games, film players). Select C before you start the game. Dolby and DTS are decoded by the player, not passed on as they are"),
+            S("Speaker C in 5.1", "c51m", 0, {"Automatic", "HDMI card", "Off"}, "Automatic: as soon as the output of speaker C has six channels, for example TV_AC3 (Bazzite's Dolby Digital output for the TV). HDMI card: also switches the graphics card's own HDMI output to 5.1, for a receiver that takes six plain channels; never while TV_AC3 is there. With 5.1 the system's sound output is WhiskerMix Computer 5.1, so games and films find six channels. A and B play it folded to left and right"),
+            T("Stereo on C also from the rear speakers", "c51rear", true, "Music, YouTube and your DAW play on speaker C from the front and, 3 dB lower, from the rear. Games and films in 5.1 are not touched. A and B never get the copies"),
             reportRow,
             S("Mixing happens in", "mixAt", 0, {"Computer", "Digiface"}, "Computer: every effect works on every channel; inputs take the way through the computer, so you hear them a little later (see Buffer). Digiface (experimental): its own mixer does it without delay, as TotalMix does; effects then only work on the computer's sound. Needs the permission below. On the first real Digiface the levels came back but the volumes did not follow yet. Turn the speakers down first")};
           for (size_t k = 0; k < more.size(); ++k) { cards.back().rows.insert(cards.back().rows.begin() + long(2 + k), std::make_unique<OptRow>(more[k], this)); inner.addAndMakeVisible(*cards.back().rows[2 + k]); } }

@@ -206,7 +206,8 @@ public:
         if (want != wantHw) { wantHw = want; hwSince = now; }
         hwMix = want && now - hwSince > 700;
         wm::pw::PipeGraph::Config c; c.device = set.getStr("pwDev"); c.takeDefault = set.getOpt("pwTake", 1) > 0.5f; c.catchDirect = set.getOpt("pwCatch", 1) > 0.5f; c.hardwareMix = hwMix;
-        c.screen = set.getStr("pwScreen"); c.surround = set.getOpt("c51", 0) > 0.5f; c.surroundDefault = c.surround && set.getOpt("c51take", 1) > 0.5f; if (c.surround && surround51) surround51();
+        c.screen = set.getStr("pwScreen"); if (gs.screenChannels >= 6 && set.getOpt("c51seen", 0) < 0.5f) set.setOpt("c51seen", 1.0f);   // stays on while the encoder is away for a moment
+        c.surround = wmui::surroundOn(); c.cardSurround = set.getOpt("c51m", 0) > 0.5f && set.getOpt("c51m", 0) < 1.5f; if (c.surround && surround51) surround51();
         if (set.opt.count("buf")) c.quantum = bufferSize();
         if (set.opt.count("rate")) c.rate = sampleRate();
         bool chat = false; for (const auto& ch : st.channels) { const bool s = ch.playback && ch.hwFirst < 0 && !ch.surround && !chat; chat = chat || s; c.strips.push_back({ch.hwFirst, ch.stereoLinked, ch.playback, s ? 1 : ch.surround ? ch.surround + 1 : 0}); }
@@ -220,8 +221,7 @@ public:
             }
             c.buses.push_back({bu.hwFirst, bu.stereo, role});
         }
-        c.surroundDefault = c.surroundDefault && hdmi >= 0 && !mons.empty() && mons[size_t(wm::mixer::monitorSelected(st))] == hdmi;
-        engine->setSurroundOut(c.surround && gs.screenChannels >= 6);
+        engine->setSurroundOut(c.surround && gs.screenChannels >= 6); engine->setRearCopy(set.getOpt("c51rear", 1) > 0.5f);
         graph.setConfig(c);
         if (gs.hdmi && set.getOpt("hdmiC", 0) < 0.5f && now - startedAt > 4000 && addHdmi) { set.setOpt("hdmiC", 1.0f); addHdmi(); }   // a monitor output for the screen or receiver, made once
         int d[4] = {-1, -1, -1, -1}; std::vector<float> g(st.channels.size(), 0.0f); const bool solo = mixer->anySolo(); const int mb = wm::mixer::crMainIndex(st);
@@ -234,12 +234,12 @@ public:
     }
     juce::String screenText() const {
         const auto s = graph.status(); if (s.screen.empty()) return "no HDMI output found";
-        const bool on = wm::mixer::settings().getOpt("c51", 0) > 0.5f;
-        return juce::String(juce::CharPointer_UTF8(s.screenName.c_str())) + (!on ? "" : s.screenChannels >= 6 ? ", 5.1" : ", offers stereo only: 5.1 is folded to left and right");
+        const bool on = wmui::surroundOn();
+        return juce::String(juce::CharPointer_UTF8(s.screenName.c_str())) + (!on ? "" : s.screenChannels >= 6 ? (s.encoder ? ", 5.1 as Dolby Digital" : ", 5.1") : ", offers stereo only: 5.1 is folded to left and right");
     }
     juce::String reportText() {
         const auto& set = wm::mixer::settings(); const auto& st = mixer->state(); const auto mons = wm::mixer::monitorBuses(st); std::string o = "WhiskerMix " JUCE_APPLICATION_VERSION_STRING;
-        o += std::string(std::getenv("FLATPAK_ID") ? ", Flatpak" : "") + "\nSettings: DAW through WhiskerMix " + (set.getOpt("pwCatch", 1) > 0.5f ? "on" : "off") + ", computer sound " + (set.getOpt("pwTake", 1) > 0.5f ? "on" : "off") + ", 5.1 " + (set.getOpt("c51", 0) > 0.5f ? "on" : "off") + ", clock master " + (set.getOpt("clkMaster", 0) > 0.5f ? "Pulse 16" : "Digiface") + ", sound gaps " + std::to_string(pw.gaps()) + "\nMonitors:";
+        o += std::string(std::getenv("FLATPAK_ID") ? ", Flatpak" : "") + "\nSettings: DAW through WhiskerMix " + (set.getOpt("pwCatch", 1) > 0.5f ? "on" : "off") + ", computer sound " + (set.getOpt("pwTake", 1) > 0.5f ? "on" : "off") + ", 5.1 " + (wmui::surroundOn() ? "on" : "off") + ", stereo to the rear " + (set.getOpt("c51rear", 1) > 0.5f ? "on" : "off") + ", clock master " + (set.getOpt("clkMaster", 0) > 0.5f ? "Pulse 16" : "Digiface") + ", sound gaps " + std::to_string(pw.gaps()) + "\nMonitors:";
         for (size_t k = 0; k < mons.size(); ++k) { const auto& b = st.buses[size_t(mons[k])]; char t[160]; std::snprintf(t, sizeof t, "\n  %c%s %s, %s, %d.%d dB%s, level %d dBFS", char('A' + k), int(k) == wm::mixer::monitorSelected(st) ? " (plays)" : "", b.name.substr(0, 60).c_str(), b.hwFirst < 0 ? "HDMI or software" : ("output " + std::to_string(b.hwFirst + 1)).c_str(), int(b.volumeDb), std::abs(int(b.volumeDb * 10)) % 10, b.mute ? ", muted" : "", int(engine->outputPeakDb(mons[k] * 2))); o += t; }
         return juce::String(juce::CharPointer_UTF8((o + "\n" + graph.report()).c_str()));
     }
@@ -278,7 +278,7 @@ public:
         view->onDevice = [this](int i) { const auto d = graph.status().devices; wm::mixer::settings().setStr("pwDev", i >= 0 && i < int(d.size()) ? d[size_t(i)].first : ""); };
         view->audioStatus = [this] { return soundStatus(); };
         view->gapStatus = [this]() -> juce::String { const int n = pw.gaps(); return n == 0 ? juce::String("none since the start") : juce::String(n) + ", last at " + juce::Time(pw.lastGap() * 1000).toString(false, true, true, true); };
-        view->computerSound = [this]() -> juce::String { const auto s = graph.status(); return juce::String(s.defaultTaken ? "arrives on ADAT 1/2, Software playback" : "output: choose WhiskerMix Computer") + (s.insists > 0 ? "; a DAW insists on the Digiface itself: choose WhiskerMix DAW in it" : s.dawDevice ? "; a DAW on WhiskerMix DAW" : s.caught > 0 ? "; a DAW on the interface too" : ""); };
+        view->computerSound = [this]() -> juce::String { const auto s = graph.status(); return juce::String(s.defaultTaken ? (wmui::surroundOn() ? "stereo on ADAT 1/2, 5.1 on the 5.1 strips" : "arrives on ADAT 1/2, Software playback") : "output: choose WhiskerMix Computer") + (s.insists > 0 ? "; a DAW insists on the Digiface itself: choose WhiskerMix DAW in it" : s.dawDevice ? "; a DAW on WhiskerMix DAW" : s.caught > 0 ? "; a DAW on the interface too" : ""); };
         view->audioDevices = [this] {
             std::vector<wmui::MockRoutingView::Dev> v; const auto s = graph.status();
             for (auto& d : s.devices) { const bool on = d.first == s.nodeName; v.push_back({d.second, on ? std::to_string(s.channelsIn) + " in + " + std::to_string(s.channelsOut) + " out" : "out", on ? "in use" : "", on}); }

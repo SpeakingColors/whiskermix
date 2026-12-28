@@ -194,7 +194,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="**New in 0.9.11** (Linux)
+          notes="**New in 0.9.12** (Linux)
+          - Speaker C plays real 5.1 through a Dolby Digital output such as TV_AC3 from Bazzite, and reconnects by itself when that output goes or comes back.
+          - The computer output has six channels while C is 5.1, so games and films can send real 5.1. Volume, mute, dim and meters act on all six. A and B get a clean stereo mix.
+          - Stereo on C also plays from the rear speakers, 3 dB lower. Switch: Settings, Devices.
+          - Tested with a stand-in for TV_AC3, not on a real TV, receiver, game or DAW.
+
+          **New in 0.9.11** (Linux)
           - Speaker C (HDMI) plays on the right output when there is more than one. Settings, Devices, Speaker C plays on lets you pick it.
           - 5.1 on speaker C for games and films: switch on Speaker C in 5.1. Speakers A and B get the same sound folded down to left and right.
           - A new device for DAWs, WhiskerMix DAW, with the inputs of your interface. A DAW that stays on the Digiface is still led through WhiskerMix, and more stubbornly.

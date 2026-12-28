@@ -212,6 +212,7 @@ public:
         // Pass 2: routing. A channel with "stereoLinked" is the left of a pair with the next channel (the right one
         // follows the left one's fader, mute, solo, pan (balance), width and M/S settings).
         int src[kMaxBuses]; for (size_t b = 0; b < nb; ++b) src[b] = wm::mixer::mixSource(st, int(b));   // monitors B, C, ... play the Main mix
+        bool folded[kMaxBuses] = {};   // outputs that play a 5.1 sound folded to left and right: six loud channels in two can pass full scale, so the safety limiter stands by
         bool skip = false;
         for (size_t c = 0; c < nc; ++c) {
             if (skip) { skip = false; continue; }
@@ -245,8 +246,10 @@ public:
             for (size_t b = 0; b < nb; ++b) {
                 // 5.1: the centre, sub and surround strips play on their own pair of a 5.1 monitor, with the send of the Main mix, and are folded into left and right everywhere else
                 const int part = ch.surround > 1 ? wm::mixer::surroundPart(st, int(b)) : -1;
+                const bool rear = ch.surround == 0 && rearCopy_.load(std::memory_order_relaxed) && surroundOut_.load(std::memory_order_relaxed) && !st.fn.dawMode && st.buses[b].followOf >= 0
+                    && wm::mixer::surroundPart(st, int(b)) == 2 && wm::mixer::isMonitorBus(st, int(b)) && !rt.routed(int(c), int(b));   // ordinary stereo also plays from the surround speakers, 3 dB lower
                 const bool real51 = part >= 0 && pair && surroundOut_.load(std::memory_order_relaxed) && !st.fn.dawMode && wm::mixer::isMonitorBus(st, int(b));
-                const int q = real51 ? src[wm::mixer::busReference(st, int(b))] : src[b];
+                const int q = real51 || rear ? src[wm::mixer::busReference(st, int(b))] : src[b];
                 const bool rtd = rt.routed(int(c), q);
                 float sdb = wm::mixer::monitorSendDb(st, int(c), int(b), rtd, rtd ? rt.get(int(c), q) : -120.0f);
                 if (soloedOut && wm::mixer::soloAppliesTo(st, q)) sdb = -120.0f;   // talkback, listenback, external input, "Main fed by"
@@ -263,9 +266,11 @@ public:
                     if (!rt.cross(int(c), q, RM::LL)) tl = 0.0f;
                     if (!rt.cross(int(c), q, RM::RR)) tr = 0.0f;
                 }
+                if (rear) { tl *= 0.70794578f; tr *= 0.70794578f; xlr *= 0.70794578f; xrl *= 0.70794578f; }
                 if (real51) { const float on = part == ch.surround - 1 ? 1.0f : 0.0f; tl *= on; tr *= on; xlr = xrl = 0.0f; }
                 else if (ch.surround == 2 && pair && !daw) { tl *= 0.70710678f; xlr = tl; tr = xrl = 0.0f; }   // centre to both sides at -3 dB, no sub
                 else if (ch.surround == 3 && pair && !daw) { tl *= 0.70710678f; tr *= 0.70710678f; }
+                if (ch.surround > 0 && !real51 && (tl != 0.0f || tr != 0.0f || xlr != 0.0f)) folded[b] = true;
                 if (daw) { xlr = xrl = 0.0f; const int sd = wm::mixer::dawRoute(st, int(c), q); tl = (sd & 1) ? 1.0f : 0.0f; tr = (sd & 2) ? 1.0f : 0.0f; }   // straight through, 0 dB
                 float& gl = cur_[(c * kMaxBuses + b) * 2];
                 float& gr = cur_[(c * kMaxBuses + b) * 2 + 1];
@@ -355,7 +360,7 @@ public:
             }
             if (bus.roomEqOn && !isSub[b]) { roomL_[b].process(bus.room, sr_, out[b * 2], out[b * 2], n); roomR_[b].process(bus.room, sr_, out[b * 2 + 1], out[b * 2 + 1], n); }
             {   // volume, speaker trim and polarity, then the safety limiter (stereo linked, instant attack, 50 ms release, -0.3 dBFS)
-                const float tl = dbToLin(std::min(12.0f, std::max(-12.0f, bus.trimDb)));
+                const float tl = dbToLin(std::min(12.0f, std::max(-12.0f, rbus.trimDb)));
                 const float vl = v * tl * (bus.polL ? -1.0f : 1.0f), vr = v * tl * (bus.polR ? -1.0f : 1.0f);
                 float *L = out[b * 2], *R = out[b * 2 + 1];
                 for (int i = 0; i < n; ++i) { L[i] *= vl; R[i] *= vr; }
@@ -367,7 +372,7 @@ public:
                     for (int i = 0; i < n; ++i) { subSum_[size_t(i)] += (xl.low(L[i]) + xr.low(R[i])) * sg; L[i] = xl.high(L[i]); R[i] = xr.high(R[i]); }
                 }
                 float g = limGain_[b];
-                if (bus.limiter) {
+                if (rbus.limiter || folded[b]) {
                     const float rel = 1.0f - std::exp(-1.0f / (0.05f * sr_));
                     for (int i = 0; i < n; ++i) {
                         const float pk = std::max(std::fabs(L[i]), std::fabs(R[i])), t = pk > kLimCeil ? kLimCeil / pk : 1.0f;
@@ -414,8 +419,10 @@ public:
 
     // True while the 5.1 monitor really has six channels behind it; otherwise it is played as stereo.
     void setSurroundOut(bool on) { surroundOut_.store(on, std::memory_order_relaxed); }
+    bool surroundOut() const { return surroundOut_.load(std::memory_order_relaxed); }
+    void setRearCopy(bool on) { rearCopy_.store(on, std::memory_order_relaxed); }   // stereo on a 5.1 monitor also from the surround speakers
 private:
-    std::atomic<bool> postFxMeters_{false}, surroundOut_{false};
+    std::atomic<bool> postFxMeters_{false}, surroundOut_{false}, rearCopy_{true};
     static float toDb(float v) { return v < 1e-6f ? -120.0f : 20.0f * std::log10(v); }
     mixer::Mixer& mx_;
     mixer::RoutingMatrix& rt_;

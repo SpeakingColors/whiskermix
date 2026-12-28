@@ -32,6 +32,7 @@ int main() {
     assert(pickScreen(v, "", {}) == 1 && pickScreen(v, "", {"", v[0].name}) == 0 && pickScreen(v, "", {v[2].name}) == 1);   // highest rank; what the system used; never the line output by itself
     assert(pickScreen(v, v[2].name, {}) == 2 && pickScreen(v, "gone", {v[0].name}) == 0 && pickScreen({v[2]}, "", {}) == -1 && pickScreen({v[3]}, "", {}) == 0);   // but you may choose it
     assert(pickScreen(v, "alsa_output.pci-2.hdmi-surround-extra1", {}) == 1 && screenKey("a.hdmi-surround71-extra1") == "a.hdmi-stereo-extra1");   // the same socket in 5.1
+    { std::vector<Screen> e = {v[0], {"TV_AC3", "TV_Surround_5.1", 0}, v[2]}; assert(pickScreen(e, "", {v[0].name}) == 1 && pickScreen(e, v[0].name, {}) == 1 && pickScreen(e, v[2].name, {}) == 2 && pickScreen({v[0], v[2]}, "TV_AC3", {}) == 0); }   // the encoder first; the HDMI output while it is gone
     assert(surroundProfile("output:hdmi-stereo-extra1+input:analog-stereo") == "output:hdmi-surround-extra1+input:analog-stereo" && surroundProfile("pro-audio").empty());
     assert(withoutSerials("usb-RME_Digiface_USB__12345678_-00.pro-output-0 0000:03") == "usb-RME_Digiface_USB__#_-00.pro-output-0 0000:03");
     {   // 5.1 strips and the DAW device

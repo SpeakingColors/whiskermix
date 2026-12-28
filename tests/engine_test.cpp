@@ -301,6 +301,15 @@ int main() {
             const bool whole = mon == 2 && six == 1;
             for (int o = 0; o < 10; ++o) { const float want = whole ? (o == 4 + src ? 0.5f : 0.0f) : (o == mon * 2 ? l : o == mon * 2 + 1 ? rr : 0.0f); CHECK(near(o6[size_t(o)][255], want, 0.005f)); }
         }
+        // ordinary stereo on the 5.1 monitor: front as it is, rear 3 dB lower, nothing on centre and sub; switch it off and the rear is silent; A never gets it
+        w.set(0, 0, mixer::kNoRoute); s.channels[0].surround = 0; w.set(0, 0, 0.0f); s.channels[2].mute = s.channels[4].mute = true;
+        for (int rear = 0; rear < 2; ++rear) for (int mon = 0; mon < 3; mon += 2) {
+            z.setRearCopy(rear == 1); mixer::selectMonitor(s, mon); std::vector<std::vector<float>> i6(6, std::vector<float>(256, 0.0f)), o6(10, std::vector<float>(256)); std::fill(i6[0].begin(), i6[0].end(), 0.5f); std::fill(i6[1].begin(), i6[1].end(), 0.25f);
+            run(z, i6, o6, 200); for (int o = 0; o < 10; ++o) { float want = o == mon * 2 ? 0.5f : o == mon * 2 + 1 ? 0.25f : 0.0f; if (mon == 2 && six == 1 && rear == 1 && o >= 8) want = (o == 8 ? 0.5f : 0.25f) * 0.70794578f; CHECK(near(o6[size_t(o)][255], want, 0.005f)); }
+        }
+        // six loud channels folded into two at 0 dB: never over full scale. A quiet one is not touched
+        s.channels[0].surround = 1; s.channels[2].mute = s.channels[4].mute = false; mixer::selectMonitor(s, 0);
+        for (float lv : {1.0f, 0.25f}) { std::vector<std::vector<float>> i6(6, std::vector<float>(256, lv)), o6(10, std::vector<float>(256)); run(z, i6, o6, 400); CHECK(lv > 0.5f ? o6[0][255] <= 0.967f && o6[0][255] > 0.9f : near(o6[0][255], 0.25f * 2.41421f, 0.01f)); }
         const auto t = mixer::toJson(s, w); mixer::State back; mixer::RoutingMatrix wb; CHECK(mixer::fromJson(t, back, wb) && back.channels[4].surround == 3 && back.buses[3].followOf == 2);
     }
     if (!fails) std::puts("engine_test: all passed");

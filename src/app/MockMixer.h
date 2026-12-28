@@ -67,7 +67,8 @@ public:
     std::function<void(float)> onChange; std::function<void()> onShiftClick; float db = 0.0f; bool dragging = false; bool ganged = false;
     // Meter per side (TotalMix 19.3): the bar is the RMS level, the yellow line the peak, the white line the held peak, red on top = over.
     struct Side { float rms = -60.0f, peak = -60.0f, hold = -60.0f; bool ovr = false; bool operator!=(const Side& o) const { return rms != o.rms || peak != o.peak || hold != o.hold || ovr != o.ovr; } };
-    Side m[2];
+    Side m[2]; float six[6] = {-60, -60, -60, -60, -60, -60}; bool has6 = false;   // a 5.1 output: a thin bar each for front left, front right, centre, sub, rear left, rear right
+    void meters6(const float* v) { bool ch = has6 != (v != nullptr); has6 = v != nullptr; if (v) for (int k = 0; k < 6; ++k) { const float x = juce::jlimit(-60.0f, 6.0f, v[k]); if (std::fabs(x - six[k]) > 0.2f) { six[k] = x; ch = true; } } if (ch) repaint(); }
     void set(float v) { db = juce::jlimit(-60.0f, 6.0f, v); repaint(); }
     void meters(Side l, Side r) {
         for (auto* x : {&l, &r}) { x->rms = juce::jlimit(-60.0f, 6.0f, x->rms); x->peak = juce::jlimit(-60.0f, 6.0f, x->peak); x->hold = juce::jlimit(-60.0f, 6.0f, x->hold); }
@@ -78,7 +79,11 @@ public:
         // each label sits at the middle of the thumb and at the meter height for its value
         g.setFont(mx_::f(7.0f)); g.setColour(mx_::mute);
         for (auto& s : sc) g.drawText(juce::CharPointer_UTF8(s.t), 0, int(std::lround(mx_::thumbTop(s.db) + 11.0f - 4.5f)), 19, 9, juce::Justification::centredRight, false);
-        for (int k = 0; k < 2; ++k) {
+        for (int k = 0; has6 && k < 6; ++k) {
+            auto box = juce::Rectangle<float>(20.6f + 2.1f * float(k), 11.0f, 1.7f, 109.0f); g.setColour(mx_::slot); g.fillRect(box);
+            if (six[k] > -59.9f) { g.setColour(six[k] > -0.1f ? mock::tc(0xffff2a2a) : six[k] > -9.0f ? mock::tc(0xffa43dff) : mock::tc(0xff6cc9f5)); g.fillRect(box.withTop(juce::jmax(box.getY(), mx_::thumbTop(six[k]) + 11.0f))); }
+        }
+        for (int k = 0; !has6 && k < 2; ++k) {
             auto box = juce::Rectangle<float>(21.0f + 6.0f * float(k), 11.0f, 5.0f, 109.0f);
             g.setColour(mx_::slot); g.fillRect(box);
             const Side& sd = m[k]; float top = mx_::thumbTop(sd.rms) + 11.0f;
@@ -217,6 +222,7 @@ public:
     juce::Colour colour() { return isBus ? (bus().colour > 0 ? stripColour(bus().colour) : mock::tc(0xff6a6f7a)) : stripColour(ch().colour); }
     // Meter values from the engine (dB, overs since the last call). The number above the fader shows the held peak, or the RMS level
     // in RMS mode (View options), and OVR after an over; it is updated twice per second, as in TotalMix (19.3).
+    void setMeter6(const float* v) { fader.meters6(v); }
     void setMeter(const float peak[2], const float rms[2], const int overs[2], double nowSec, float holdSec, bool rmsMode, bool rms3) {
         MockFader::Side sd[2];
         for (int k = 0; k < 2; ++k) {
@@ -481,6 +487,7 @@ public:
     std::function<void(int, const std::string&, const std::string&)> onSnapEdit;   // 1 overwrite, 2 rename to, 3 delete
     std::function<void()> onPrefs;          // save the preferences
     void syncNoiseButton() { crNoise.setToggleState(testNoiseOn && testNoiseOn(), juce::dontSendNotification); }
+    std::function<bool()> surroundLive;       // speaker C really plays six channels
     std::function<int()> addSurroundOutput;   // creates a 5.1 output (three software buses); returns the front bus index or -1
     std::function<int(int)> addOutputPair;   // creates the output strip for a hardware pair that has none; returns its bus index or -1
     std::function<void()> onOpenFx, onUndo, onRedo, onOpenRouting, onOpenReverb, onStructure;
@@ -571,6 +578,13 @@ private:
             }
             float hp[2], hr[2];   // live Digiface: its own meters see the sound that never passes through the computer
             if (hwMeter && hwMeter(s->isBus, s->idx, hp, hr)) for (int k = 0; k < 2; ++k) { pk[k] = juce::jmax(pk[k], hp[k]); rms[k] = juce::jmax(rms[k], hr[k]); if (hp[k] >= -0.0001f) ov[k] = juce::jmax(ov[k], 1); }
+            float v6[6]; bool is6 = false;
+            if (s->isBus && surroundLive && surroundLive()) {   // speaker C in 5.1: all six channels in one strip
+                int part[3] = {s->idx, -1, -1}; for (int b = 0; b < int(mx.state().buses.size()); ++b) if (b != s->idx && wm::mixer::busReference(mx.state(), b) == s->idx) { const int q = wm::mixer::surroundPart(mx.state(), b); if (q == 1 || q == 2) part[q] = b; }
+                is6 = part[1] >= 0 && part[2] >= 0;
+                if (is6) for (int k = 0; k < 6; ++k) { const int o = part[k / 2] * 2 + k % 2; v6[k] = meterIsRms ? eng.outputRmsDb(o) + (rms3 ? wm::engine::kRms3Db : 0.0f) : eng.outputPeakDb(o); pk[k % 2] = juce::jmax(pk[k % 2], eng.outputPeakDb(o)); rms[k % 2] = juce::jmax(rms[k % 2], eng.outputRmsDb(o)); if (k > 1) ov[k % 2] = juce::jmax(ov[k % 2], eng.takeOutputOvers(o)); }
+            }
+            s->setMeter6(is6 ? v6 : nullptr);
             s->setMeter(pk, rms, ov, now, holdSec, meterIsRms, rms3);
         }
         loudPanel.tick(); lockPane.setVisible(prefs.getOpt("lockUi", 0) > 0.5f);

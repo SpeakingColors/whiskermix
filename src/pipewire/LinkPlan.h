@@ -10,7 +10,7 @@
 
 namespace wm::pw {
 
-struct StripIn { int hw = -1; bool stereo = false, playback = false; int soft = 0; };   // soft 1 = plays what the "WhiskerMix Chat" device gets, 2 / 3 / 4 = the "WhiskerMix 5.1" device: front, centre and sub, surround
+struct StripIn { int hw = -1; bool stereo = false, playback = false; int soft = 0; };   // soft 1 = plays what the "WhiskerMix Chat" device gets, 2 / 3 / 4 = the "WhiskerMix Computer 5.1" device: front, centre and sub, surround
 struct BusOut { int hw = -1; bool stereo = true; int role = 0; };   // role 1 = Stream, 2 = Mic, 3 / 4 / 5 = the HDMI output: front, centre and sub, surround
 inline bool operator==(const StripIn& a, const StripIn& b) { return a.hw == b.hw && a.stereo == b.stereo && a.playback == b.playback && a.soft == b.soft; }
 inline bool operator==(const BusOut& a, const BusOut& b) { return a.hw == b.hw && a.stereo == b.stereo && a.role == b.role; }
@@ -23,7 +23,7 @@ struct Ports {
     std::vector<unsigned> computer, computer2, chat;   // what programs play to the WhiskerMix devices (left, right)
     std::vector<unsigned> stream, mic;              // the WhiskerMix devices programs record from (left, right)
     std::vector<unsigned> hdmi;                     // FL FR FC LFE SL SR, 0 = not there
-    std::vector<unsigned> surround;                 // what programs play to "WhiskerMix 5.1": FL FR FC LFE SL SR
+    std::vector<unsigned> surround;                 // what programs play to "WhiskerMix Computer 5.1": FL FR FC LFE SL SR
     std::vector<unsigned> dawOut, dawIn;            // "WhiskerMix DAW": what a DAW plays to it, and where its recording channels are filled; empty = nobody uses it
 };
 
@@ -79,13 +79,19 @@ inline std::string nameInJson(const std::string& j) {
 
 // ---- the HDMI output (speaker C)
 struct Screen { std::string name, text; int priority = 0; };   // text = description and nickname (often the name of the TV or receiver)
-inline bool isScreen(const Screen& s) { return hasText(s.name + " " + s.text, "hdmi") || hasText(s.name + " " + s.text, "displayport"); }
+// A 5.1 output that encodes to Dolby Digital for a TV or receiver that takes only two plain channels (Bazzite's "ujust setup-ac3-surround"
+// makes one, TV_AC3). It needs the HDMI socket for itself: while it is there the graphics card's own profile must stay off.
+inline bool isEncoder(const Screen& s) { return hasText(s.name + " " + s.text, "ac3") || hasText(s.name + " " + s.text, "a52"); }
+inline bool isScreen(const Screen& s) { return isEncoder(s) || hasText(s.name + " " + s.text, "hdmi") || hasText(s.name + " " + s.text, "displayport"); }
 inline std::string swapText(std::string s, const char* a, const char* b) { const auto p = s.find(a); if (p != std::string::npos) s.replace(p, std::string(a).size(), b); return s; }
 // The same socket keeps this key when its card goes from stereo to 5.1 and gets another node name.
 inline std::string screenKey(const std::string& n) { return swapText(swapText(n, "hdmi-surround71", "hdmi-stereo"), "hdmi-surround", "hdmi-stereo"); }
-// Which one speaker C plays on: the one you chose, else the one the system played on before WhiskerMix, else the one the system ranks highest. -1 = none.
+// Which one speaker C plays on: an encoder when there is one (unless you chose something that is no screen), the one you chose, else the one the system played on before WhiskerMix, else the one the system ranks highest. -1 = none.
 inline int pickScreen(const std::vector<Screen>& v, const std::string& chosen, const std::vector<std::string>& before) {
-    if (!chosen.empty()) for (size_t i = 0; i < v.size(); ++i) if (screenKey(v[i].name) == screenKey(chosen)) return int(i);
+    int enc = -1, own = -1;
+    for (size_t i = 0; i < v.size(); ++i) { if (enc < 0 && isEncoder(v[i])) enc = int(i); if (!chosen.empty() && own < 0 && screenKey(v[i].name) == screenKey(chosen)) own = int(i); }
+    if (own >= 0 && (enc < 0 || !isScreen(v[size_t(own)]) || isEncoder(v[size_t(own)]))) return own;
+    if (enc >= 0) return enc;
     for (const auto& b : before) if (!b.empty()) for (size_t i = 0; i < v.size(); ++i) if (isScreen(v[i]) && screenKey(v[i].name) == screenKey(b)) return int(i);
     int best = -1; for (size_t i = 0; i < v.size(); ++i) if (isScreen(v[i]) && (best < 0 || v[i].priority > v[size_t(best)].priority)) best = int(i);
     return best;
