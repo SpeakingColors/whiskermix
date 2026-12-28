@@ -128,6 +128,19 @@ public:
     std::function<juce::String()> saveStatus;        // when the mix was written to disk
     std::function<juce::String()> gapStatus;         // Linux: did the computer deliver the sound in time
     std::function<juce::String()> computerSound;     // Linux: where the computer's sound arrives
+    std::function<juce::String()> screenStatus, soundReport;   // Linux: what speaker C plays on; what plays where, to paste
+    std::function<std::vector<std::pair<std::string, std::string>>()> screenList;   // Linux: outputs for speaker C (node name, text)
+    // The list follows what is plugged in. The choice is kept by name, so it survives a TV that is off for a while.
+    void refreshScreens() {
+        if (!screenList) return; auto v = screenList(); const auto want = wm::mixer::settings().getStr("pwScreen"); bool there = want.empty(); for (auto& x : v) there = there || sameScreen(x.first, want);
+        if (!there) v.push_back({want, wm::mixer::settings().getStr("pwScreenText") + " (not there now)"});
+        if (v == screens && screensShown) return;
+        screens = v; screensShown = true;
+        juce::StringArray l{"Automatic"}; for (auto& x : screens) l.add(juce::String(juce::CharPointer_UTF8(x.second.c_str())));
+        for (auto& c : cards) for (auto& r : c.rows) if (r->s.key == "screenC") r->fill(l);
+    }
+    static bool sameScreen(const std::string& a, const std::string& b) { auto k = [](const std::string& n) { return juce::String(n).replace("hdmi-surround71", "hdmi-stereo").replace("hdmi-surround", "hdmi-stereo"); }; return k(a) == k(b); }
+    std::vector<std::pair<std::string, std::string>> screens; bool screensShown = false;
     std::function<juce::String()> loopStatus, hwStatus;   // hwStatus: what the Digiface link says
     std::function<juce::String()> tmStatus, webStatus;   // the link to TotalMix; address and code of the phone remote
     std::function<juce::String()> clockStatus;   // result of the last clock change (Devices card)
@@ -198,7 +211,7 @@ private:
         }
         void paint(juce::Graphics& g) override {
             g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(mock::fs(14.5f))); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
-            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "saveNote" && owner->saveStatus) ? owner->saveStatus() : (s.key == "gapNote" && owner->gapStatus) ? owner->gapStatus() : (s.key == "pwNote" && owner->computerSound) ? owner->computerSound() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
+            const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "saveNote" && owner->saveStatus) ? owner->saveStatus() : (s.key == "screenNote" && owner->screenStatus) ? owner->screenStatus() : (s.key == "gapNote" && owner->gapStatus) ? owner->gapStatus() : (s.key == "pwNote" && owner->computerSound) ? owner->computerSound() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
             if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(juce::Font(mock::fs(13.0f))); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
         }
         void resized() override {
@@ -261,7 +274,7 @@ private:
     static OptSpec S(const char* l, const char* k, int d, juce::StringArray o, const char* tip = "") { OptSpec s{OptSpec::Seg, l, k, float(d), o}; s.tip = tip; return s; }
     static OptSpec D(const char* l, const char* k, int d, juce::StringArray o, const char* tip = "") { OptSpec s{OptSpec::Drop, l, k, float(d), o}; s.tip = tip; return s; }
     static OptSpec L(const char* l, const char* k, float d, float lo, float hi, float st, const char* suf, const char* tip = "") { OptSpec s{OptSpec::Slider, l, k, d, {}, lo, hi, st, suf}; s.tip = tip; return s; }
-    bool accessCopied = false, clockClick = false;
+    bool accessCopied = false, reportCopied = false, clockClick = false;
     // One line that installs the same rule as packaging/udev/70-whiskermix-digiface.rules (tests/udev_command.sh compares them).
     static juce::String usbRuleCommand() {
         return R"CMD(printf '%s\n' 'SUBSYSTEM=="usb", ATTR{idVendor}=="2a39", ATTR{idProduct}=="3fa0", TAG+="uaccess"' 'SUBSYSTEM=="usb", ATTR{idVendor}=="2a39", ATTR{idProduct}=="3f8c", TAG+="uaccess"' | sudo tee /etc/udev/rules.d/70-whiskermix-digiface.rules && sudo udevadm control --reload-rules && sudo udevadm trigger)CMD";
@@ -319,9 +332,18 @@ private:
 #endif
         addCard("Devices", {ifc, dv, D("Computer audio from", "loopSrc", 0, {"Windows default output"}, "Windows: captures what is played to this output and feeds the COMPUTER strip. Choose an output WhiskerMix does not play to"), OptSpec{OptSpec::Note, "Capture", "loopStatus"}, S("Sample rate", "rate", 1, {"44.1", "48", "88.2", "96", "176.4", "192"}, "ADAT channels per direction: 32 at 44.1/48, 16 at 88.2/96, 8 at 176.4/192 (Digiface USB, ADAT)"), ckm, S("Pulse on Digiface input", "clkPort", 0, {"1", "2", "3", "4"}, "Which optical input of the Digiface the Pulse is plugged into; the Digiface follows this input when the Pulse leads"), OptSpec{OptSpec::Note, "Clock", "clkStatus"}, S("Buffer (samples)", "buf", 5, {"32", "64", "128", "256", "512", "1024", "2048"}, "Same list as the RME driver: 32 to 2048 samples"), hw});
 #if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
+        OptSpec screenRow = D("Speaker C plays on", "screenC", 0, {"Automatic"}, "The HDMI output for speaker C. Automatic takes the one your system used before, else the one it ranks first. With more than one HDMI output, pick your TV or receiver here");
+        screenRow.get = [this] { const auto n = wm::mixer::settings().getStr("pwScreen"); if (n.empty()) return 0.0f; for (size_t i = 0; i < screens.size(); ++i) if (sameScreen(screens[i].first, n)) return float(i + 1); return 0.0f; };
+        screenRow.set = [this](float v) { const int i = int(v + 0.5f) - 1; const bool on = i >= 0 && i < int(screens.size()); wm::mixer::settings().setStr("pwScreen", on ? screens[size_t(i)].first : ""); wm::mixer::settings().setStr("pwScreenText", on ? screens[size_t(i)].second : ""); };
+        OptSpec reportRow = real(S("Sound report", "sndReport", 1, {"Copy"}, "Copies a text that says what plays where: devices, programs, connections, settings. Paste it where you ask for help. No serial numbers, nothing is sent anywhere. Lit = copied"),
+            [this] { return reportCopied ? 0.0f : 1.0f; }, [this](float) { if (soundReport) { juce::SystemClipboard::copyTextToClipboard(soundReport()); reportCopied = true; } });
         { std::vector<OptSpec> more = {T("Computer sound plays through WhiskerMix", "pwTake", true, "While WhiskerMix is open, the system's sound output is WhiskerMix Computer: browser, games and players arrive on the first Software playback strip. Closing WhiskerMix puts your own output back. Off: choose WhiskerMix Computer yourself in the system's sound settings"),
             T("A DAW on the Digiface goes through WhiskerMix too", "pwCatch", true, "A program that plays straight to the interface, such as Bitwig with the Digiface as its device: what it sends to channels 1 and 2 arrives on the first Software playback strip, so its volume, Main and the volume keys work on it. Its other channels stay direct (an effect unit on 13/14 keeps working). When WhiskerMix closes or you switch this off, that program is silent until it opens its sound device again, so the speakers never jump to full level"),
             OptSpec{OptSpec::Note, "Computer sound", "pwNote"}, OptSpec{OptSpec::Note, "Sound gaps in the computer", "gapNote"},
+            screenRow, OptSpec{OptSpec::Note, "Speaker C now", "screenNote"},
+            T("Speaker C in 5.1", "c51", false, "For a receiver on HDMI. Puts the HDMI output in 5.1 and adds the device WhiskerMix 5.1 with three strips: front, centre with sub, surround. On speakers A and B the same sound is folded down to left and right"),
+            T("Games and films play in 5.1 while C plays", "c51take", true, "With speaker C in 5.1 and selected, programs that start then find a 5.1 output (Steam games, film players). Select C before you start the game. Dolby and DTS are decoded by the player, not passed on as they are"),
+            reportRow,
             S("Mixing happens in", "mixAt", 0, {"Computer", "Digiface"}, "Computer: every effect works on every channel; inputs take the way through the computer, so you hear them a little later (see Buffer). Digiface (experimental): its own mixer does it without delay, as TotalMix does; effects then only work on the computer's sound. Needs the permission below. On the first real Digiface the levels came back but the volumes did not follow yet. Turn the speakers down first")};
           for (size_t k = 0; k < more.size(); ++k) { cards.back().rows.insert(cards.back().rows.begin() + long(2 + k), std::make_unique<OptRow>(more[k], this)); inner.addAndMakeVisible(*cards.back().rows[2 + k]); } }
 #endif
@@ -360,7 +382,8 @@ private:
     }
     void rebuildDrops() {
         juce::StringArray in{"None"}; for (auto& c : mx.state().channels) if (!c.playback) in.add(juce::String(c.name));
-        for (auto& c : cards) for (auto& r : c.rows) if (r->s.kind == OptSpec::Drop) { if (r->s.key == "iface") { if (deviceList) r->fill(deviceList()); } else if (r->s.key == "loopSrc") { if (loopList) r->fill(loopList()); } else r->fill(in); }
+        const juce::ScopeGuard after{[this] { refreshScreens(); }};
+        for (auto& c : cards) for (auto& r : c.rows) if (r->s.kind == OptSpec::Drop) { if (r->s.key == "iface") { if (deviceList) r->fill(deviceList()); } else if (r->s.key == "screenC") { screensShown = false; } else if (r->s.key == "loopSrc") { if (loopList) r->fill(loopList()); } else r->fill(in); }
     }
     void exportSettings() {
         chooser = std::make_unique<juce::FileChooser>("Export settings", juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("whiskermix-settings.json"), "*.json");

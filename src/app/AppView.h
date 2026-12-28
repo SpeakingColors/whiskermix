@@ -86,6 +86,9 @@ public:
         settingsView.onChanged = [this] { mixerView.refreshAll(); routing.repaint(); };
         settingsView.audioStatus = [this] { return audioStatus ? audioStatus() : juce::String(); };
         settingsView.saveStatus = [this] { return savedNote; };
+        settingsView.screenStatus = [this] { return screenStatus ? screenStatus() : juce::String(); };
+        settingsView.screenList = [this] { return screenList ? screenList() : std::vector<std::pair<std::string, std::string>>(); };
+        settingsView.soundReport = [this] { return soundReport ? soundReport() : juce::String(); };
         settingsView.gapStatus = [this] { return gapStatus ? gapStatus() : juce::String(); };
         settingsView.computerSound = [this] { return computerSound ? computerSound() : juce::String(); };
         settingsView.hwStatus = [this] { if (mixerStatus) return mixerStatus(); const juce::String t = digifaceStatus ? juce::String(digifaceStatus()) : juce::String("not in this build"); return t.contains(": ") ? t.fromFirstOccurrenceOf(": ", false, false) : t; };
@@ -309,6 +312,30 @@ public:
         auto& x = mx.state().buses[size_t(i)]; x.name = "HDMI"; x.controlRoom = true; x.crRole = 8; x.solo = false;
         eng.sync(); mixerView.refreshAll(); settingsView.rebuild(); routing.repaint(); savePrefs(); autosave();
     }
+    std::function<std::vector<std::pair<std::string, std::string>>()> screenList;   // Linux: outputs speaker C can play on (node name, text)
+    std::function<juce::String()> screenStatus, soundReport;
+    // 5.1 on speaker C: the HDMI monitor gets its centre + sub and surround pairs, and "WhiskerMix 5.1" three strips. Makes only what is missing.
+    void ensureSurround() {
+        if (!loaded) return;   // never before your mix was read
+        auto& st = mx.state(); int f = -1; for (int b : wm::mixer::monitorBuses(st)) if (st.buses[size_t(b)].hwFirst < 0) { f = b; break; }
+        if (f < 0) return;
+        bool made = false; int have = int(wm::mixer::surroundCompanions(st, f).size());
+        if (have < 2 && int(st.buses.size()) + 2 - have > int(wm::engine::kMaxBuses)) return;
+        for (; have < 2; ++have) { mx.addBus(have ? "C surround" : "C centre / sub", -1, true, f); auto& b = mx.state().buses.back(); b.hidden = true; rt.addOutput(); made = true; }
+        const int main = wm::mixer::crMainIndex(mx.state()); static const char* const names[3] = {"5.1 FRONT", "5.1 CENTRE/SUB", "5.1 SURROUND"};
+        for (int k = 1; k <= 3; ++k) {
+            bool there = false; for (auto& c : mx.state().channels) if (c.surround == k) { there = true; if (c.hidden && !shown51) { c.hidden = false; made = true; } }
+            if (there || mx.state().channels.size() >= wm::engine::kMaxChannels) continue;
+            mx.addChannel(); rt.addInput(); auto& c = mx.state().channels.back(); c.name = names[k - 1]; c.playback = true; c.stereoLinked = true; c.surround = k; c.hwFirst = -1; c.gainDb = 0.0f; c.colour = 0;
+            const int i = int(mx.state().channels.size()) - 1; for (int b = 0; b < rt.outputs(); ++b) rt.set(i, b, wm::mixer::kNoRoute);
+            if (main >= 0) rt.set(i, main, 0.0f);
+            made = true;
+        }
+        shown51 = true;
+        if (made) { ensurePorts(); eng.sync(); mixerView.refreshAll(); settingsView.rebuild(); routing.repaint(); autosave(); }
+    }
+    void surroundOff() { shown51 = false; for (auto& c : mx.state().channels) if (c.surround) c.hidden = true; eng.sync(); mixerView.refreshAll(); autosave(); }
+    bool shown51 = wm::mixer::settings().getOpt("c51", 0) > 0.5f;   // strips you hid yourself stay hidden
     std::function<juce::String()> mixerStatus;      // Linux: the link to the Digiface's own mixer
     std::function<juce::String()> gapStatus;        // Linux: did the computer deliver the sound in time
     std::function<juce::String()> computerSound;    // Linux: where the computer's sound arrives
@@ -476,6 +503,7 @@ private:
                 if (popup && shows) showVolumePopup();
             };
             for (const auto& line : control.poll()) { if (line == "show") { if (onShowWindow) onShowWindow(); } else if (line == "quit") juce::JUCEApplicationBase::getInstance()->systemRequestedQuit(); else run(line); }
+            if (keyScan % 50 == 25) { settingsView.refreshScreens(); if (loaded && shown51 && wm::mixer::settings().getOpt("c51", 0) < 0.5f) surroundOff(); }
             if (keyScan++ % 150 == 0) keys.openDevices();   // every five seconds: find keyboards that appeared
             const bool desktopVolKeys = wm::mixer::settings().getOpt("rcVolKeys", 0) > 0.5f;   // Settings: volume keys belong to the desktop
             for (const auto& line : keys.poll()) {

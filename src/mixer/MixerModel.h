@@ -35,6 +35,7 @@ struct Channel {
     bool narrow = false;        // narrow strip (TotalMix 19.3)
     int hwFirst = -1;           // Digiface hardware channel of this strip (0-based; stereo strips use hwFirst and hwFirst+1); -1 = not on the hardware
     bool playback = false;      // software playback strip (true) or hardware input (false)
+    int surround = 0;           // 5.1 from games and films: 1 = front, 2 = centre (left side) and sub (right side), 3 = surround left and right; 0 = an ordinary strip
     wm::engine::FxParams fx;
     wm::engine::FxChainParams chain;   // Reverb, Echo, Chorus, Phaser, Flanger, M/S, MB Comp, Limiter, Purr Trio, Opto (each on/off + 4 knobs)
 };
@@ -382,6 +383,12 @@ template <class S> inline void sanitizeBusGroups(S& st) {
         if (f < 0 || f >= int(st.buses.size()) || f == int(i) || st.buses[size_t(f)].followOf >= 0) st.buses[i].followOf = -1;
     }
     for (size_t i = 0; i < st.buses.size(); ++i) if (st.buses[i].followOf >= 0) { st.buses[i].controlRoom = false; st.buses[i].crRole = 0; st.buses[i].solo = false; }
+}
+// Which pair of a 5.1 monitor bus b is: 0 = the front, 1 = centre and sub, 2 = surround, -1 = not part of one. Does not allocate.
+template <class S> inline int surroundPart(const S& st, int b) {
+    const int f = busReference(st, b); int k = 0, part = b == f ? 0 : -1;
+    for (int i = 0; i < int(st.buses.size()); ++i) if (i != f && busReference(st, i) == f) { ++k; if (i == b) part = k; }
+    return k >= 2 && part <= 2 ? part : -1;
 }
 // pw-link commands that connect the three pairs of a 5.1 monitor to the six ports of a sink. sinkPorts = the sink's ports in the order
 // FL, FR, FC, LFE, surround left, surround right, as full port names (read them with `pw-link -i`); they are not guessed here.

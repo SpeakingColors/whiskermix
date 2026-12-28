@@ -134,7 +134,7 @@ inline std::string toJson(const State& st) {
             for (int q = 0; q < 4; ++q) o += ",\"cx" + std::to_string(k) + "p" + std::to_string(q) + "\":" + num(c.chain.s[k].p[q], 4);
         }
         o += ",\"colour\":" + std::to_string(c.colour) + ",\"width\":" + num(c.width, 3) + ",\"ms\":" + b01(c.midSide) + ",\"fxSend\":" + num(c.fxSendDb, 2) + ",\"cue\":" + b01(c.cue)
-           + ",\"trim\":" + b01(c.trim) + ",\"mfo\":" + b01(c.mainFeedOff) + ",\"hide\":" + b01(c.hidden) + ",\"nar\":" + b01(c.narrow) + ",\"hw\":" + std::to_string(c.hwFirst) + ",\"pb\":" + b01(c.playback) + ",\"emoji\":\"" + jsonEscape(c.emoji) + "\"}";
+           + ",\"trim\":" + b01(c.trim) + ",\"mfo\":" + b01(c.mainFeedOff) + ",\"hide\":" + b01(c.hidden) + ",\"nar\":" + b01(c.narrow) + ",\"hw\":" + std::to_string(c.hwFirst) + ",\"pb\":" + b01(c.playback) + (c.surround ? ",\"sur\":" + std::to_string(c.surround) : std::string()) + ",\"emoji\":\"" + jsonEscape(c.emoji) + "\"}";
     }
     o += "],\"buses\":[";
     for (size_t i = 0; i < st.buses.size(); ++i) {
@@ -230,7 +230,7 @@ inline bool fromJson(const std::string& s, State& st) {
         boolField(s, p, e, "link", c.stereoLinked);
         intField(s, p, e, "colour", c.colour, 0, 8); numField(s, p, e, "width", c.width, 0, 2); boolField(s, p, e, "ms", c.midSide);
         numField(s, p, e, "fxSend", c.fxSendDb, -60, 6); boolField(s, p, e, "cue", c.cue); boolField(s, p, e, "trim", c.trim); boolField(s, p, e, "mfo", c.mainFeedOff); boolField(s, p, e, "hide", c.hidden); boolField(s, p, e, "nar", c.narrow);
-        intField(s, p, e, "hw", c.hwFirst, -1, 33); boolField(s, p, e, "pb", c.playback);
+        intField(s, p, e, "hw", c.hwFirst, -1, 33); boolField(s, p, e, "pb", c.playback); intField(s, p, e, "sur", c.surround, 0, 3);
         if (field(s, p, e, "emoji", v)) c.emoji = v;
         boolField(s, p, e, "fxEq", c.fx.eqOn); boolField(s, p, e, "fxComp", c.fx.compOn);
 #define X(k) numField(s, p, e, "fx_" #k, c.fx.k, -1e6f, 1e6f);

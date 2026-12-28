@@ -1,8 +1,14 @@
 # WhiskerMix: what is still missing
 
-Checked on 2026-12-26 (v0.9.10) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
+Checked on 2026-12-26 (v0.9.11) against the RME Digiface USB User's Guide (TotalMix FX, chapters 19 to 24), RME's online manual (MIDI Remote), the Ferrofish PULSE16 DX User's Guide (V2.0f and V2.2) and the approved mockups in `docs/mockups/`.
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
+
+## Done in 0.9.11
+- **Speaker C plays on the right HDMI output.** With more than one it took the first in the list; now the one the system used before, else the highest ranked, or your choice in Settings, Devices.
+- **5.1 on speaker C** for games and films, folded down on A and B. Checked channel by channel with stand-in outputs (`tests/daw_abc.sh`, `daw_abc_51.sh`); switching a real graphics card to its 5.1 profile was not tried yet.
+- **WhiskerMix DAW**, an output and input device for DAWs. A program that keeps putting its direct connection back is asked to use it, and tried again later instead of being given up. Checked on speakers A, B and C with stand-in DAWs over PipeWire and JACK; Bitwig, Live and Fender Studio Pro themselves were not run.
+- **Sound report** to copy.
 
 ## Done in 0.9.10
 - **The window keeps its shape on Linux.** Resizing or snapping could stretch it, with empty space above and below the mixer, and since 0.9.7 the stretched size was remembered. KDE is now told the shape, a stretched size is put right, also a remembered one. Checked with KDE's window manager: `tests/window_shape.sh`.

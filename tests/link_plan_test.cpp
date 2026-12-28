@@ -27,5 +27,18 @@ int main() {
     st[size_t(pb0)].stereo = false; st.insert(st.begin() + pb0 + 1, {1, false, true, 0}); p.stripIn = seq(100, int(st.size()) * 2);                     // split into two mono strips
     l = planLinks(st, bu, p, false, false, false); assert(l.count({600, 100u + unsigned(pb0) * 2}) && l.count({601, 102u + unsigned(pb0) * 2}));
     assert(nameInJson("{ \"name\": \"abc\" }") == "abc" && nameInJson("x").empty());
+    // the HDMI output of speaker C
+    std::vector<Screen> v = {{"alsa_output.pci-1.hdmi-stereo", "HDMI 1", 700}, {"alsa_output.pci-2.hdmi-stereo-extra1", "HDMI 2 AVR", 1500}, {"alsa_output.pci-3.analog-stereo", "Line", 2000}, {"alsa_output.pci-4.pro-output-3", "Pro LG TV HDMI", 10}};
+    assert(pickScreen(v, "", {}) == 1 && pickScreen(v, "", {"", v[0].name}) == 0 && pickScreen(v, "", {v[2].name}) == 1);   // highest rank; what the system used; never the line output by itself
+    assert(pickScreen(v, v[2].name, {}) == 2 && pickScreen(v, "gone", {v[0].name}) == 0 && pickScreen({v[2]}, "", {}) == -1 && pickScreen({v[3]}, "", {}) == 0);   // but you may choose it
+    assert(pickScreen(v, "alsa_output.pci-2.hdmi-surround-extra1", {}) == 1 && screenKey("a.hdmi-surround71-extra1") == "a.hdmi-stereo-extra1");   // the same socket in 5.1
+    assert(surroundProfile("output:hdmi-stereo-extra1+input:analog-stereo") == "output:hdmi-surround-extra1+input:analog-stereo" && surroundProfile("pro-audio").empty());
+    assert(withoutSerials("usb-RME_Digiface_USB__12345678_-00.pro-output-0 0000:03") == "usb-RME_Digiface_USB__#_-00.pro-output-0 0000:03");
+    {   // 5.1 strips and the DAW device
+        std::vector<StripIn> s5 = {{0, true, true, 0}, {-1, true, true, 2}, {-1, true, true, 3}, {-1, true, true, 4}}; Ports q; q.stripIn = seq(100, 8); q.devIn = seq(400, 34); q.devOut = seq(500, 34);
+        q.surround = seq(700, 6); q.dawOut = seq(800, 34); q.dawIn = seq(900, 34); auto k = planLinks(s5, {}, q, true, true, false);
+        for (unsigned i = 0; i < 6; ++i) assert(k.count({700 + i, 102 + i}));
+        assert(k.count({800, 100}) && k.count({801, 101}) && !k.count({800, 400}) && !k.count({801, 401}) && k.count({802, 402}) && k.count({833, 433}) && k.count({504, 904}));   // 1 and 2 through the mixer, the rest straight, inputs as they are
+    }
     std::puts("link plan: passed"); return 0;
 }

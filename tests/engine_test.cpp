@@ -288,6 +288,21 @@ int main() {
         eA.sync(); for (int i = 0; i < 60; ++i) eA.processStereo(inL, inRr, op, 256);
         CHECK(std::fabs(oL[255]) < 1e-3f && std::fabs(oR[255]) > 0.05f);       // the stereo strip's right side comes from its own right input
     }
+    for (int six = 0; six < 2; ++six) {   // 5.1: on its own pairs of a 5.1 monitor, folded down on the others
+        mixer::Mixer q(6, 5); mixer::RoutingMatrix w(6, 5); auto& s = q.state();
+        for (int c = 0; c < 6; c += 2) { s.channels[size_t(c)].stereoLinked = s.channels[size_t(c)].playback = true; s.channels[size_t(c)].surround = c / 2 + 1; w.set(c, 0, 0.0f); }
+        for (int b = 0; b < 3; ++b) s.buses[size_t(b)].controlRoom = true;
+        s.buses[0].crRole = 1; s.buses[1].crRole = 2; s.buses[2].crRole = 8; s.buses[3].followOf = s.buses[4].followOf = 2;
+        engine::AudioEngine z(q, w); z.prepare(256); z.setSurroundOut(six == 1);
+        for (int src = 0; src < 6; ++src) for (int mon = 0; mon < 3; mon += 2) {   // one speaker at a time, on A and on C
+            mixer::selectMonitor(s, mon); std::vector<std::vector<float>> i6(6, std::vector<float>(256, 0.0f)), o6(10, std::vector<float>(256)); std::fill(i6[size_t(src)].begin(), i6[size_t(src)].end(), 0.5f);
+            run(z, i6, o6, 200); float l = 0, rr = 0; const float k = 0.5f * 0.70710678f;
+            switch (src) { case 0: l = 0.5f; break; case 1: rr = 0.5f; break; case 2: l = rr = k; break; case 4: l = k; break; case 5: rr = k; break; default: break; }
+            const bool whole = mon == 2 && six == 1;
+            for (int o = 0; o < 10; ++o) { const float want = whole ? (o == 4 + src ? 0.5f : 0.0f) : (o == mon * 2 ? l : o == mon * 2 + 1 ? rr : 0.0f); CHECK(near(o6[size_t(o)][255], want, 0.005f)); }
+        }
+        const auto t = mixer::toJson(s, w); mixer::State back; mixer::RoutingMatrix wb; CHECK(mixer::fromJson(t, back, wb) && back.channels[4].surround == 3 && back.buses[3].followOf == 2);
+    }
     if (!fails) std::puts("engine_test: all passed");
     return fails ? 1 : 0;
 }

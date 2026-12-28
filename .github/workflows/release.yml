@@ -194,7 +194,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="**New in 0.9.10**
+          notes="**New in 0.9.11** (Linux)
+          - Speaker C (HDMI) plays on the right output when there is more than one. Settings, Devices, Speaker C plays on lets you pick it.
+          - 5.1 on speaker C for games and films: switch on Speaker C in 5.1. Speakers A and B get the same sound folded down to left and right.
+          - A new device for DAWs, WhiskerMix DAW, with the inputs of your interface. A DAW that stays on the Digiface is still led through WhiskerMix, and more stubbornly.
+          - Sound report: one click copies what plays where. Tested with stand-in DAWs and outputs, not yet with Bitwig, Live or a real receiver.
+
+          **New in 0.9.10**
           - Linux: the window keeps its shape. It could end up stretched, with empty space above and below the mixer, and came back that way at every start.
 
           **New in 0.9.9**

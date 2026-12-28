@@ -243,7 +243,10 @@ public:
             }
             if (pflOn && ch.solo) for (int i = 0; i < n; ++i) { pflL_[size_t(i)] += sl[i]; pflR_[size_t(i)] += srr ? srr[i] : sl[i]; }   // pre fader, mono on both sides
             for (size_t b = 0; b < nb; ++b) {
-                const int q = src[b];
+                // 5.1: the centre, sub and surround strips play on their own pair of a 5.1 monitor, with the send of the Main mix, and are folded into left and right everywhere else
+                const int part = ch.surround > 1 ? wm::mixer::surroundPart(st, int(b)) : -1;
+                const bool real51 = part >= 0 && pair && surroundOut_.load(std::memory_order_relaxed) && !st.fn.dawMode && wm::mixer::isMonitorBus(st, int(b));
+                const int q = real51 ? src[wm::mixer::busReference(st, int(b))] : src[b];
                 const bool rtd = rt.routed(int(c), q);
                 float sdb = wm::mixer::monitorSendDb(st, int(c), int(b), rtd, rtd ? rt.get(int(c), q) : -120.0f);
                 if (soloedOut && wm::mixer::soloAppliesTo(st, q)) sdb = -120.0f;   // talkback, listenback, external input, "Main fed by"
@@ -260,6 +263,9 @@ public:
                     if (!rt.cross(int(c), q, RM::LL)) tl = 0.0f;
                     if (!rt.cross(int(c), q, RM::RR)) tr = 0.0f;
                 }
+                if (real51) { const float on = part == ch.surround - 1 ? 1.0f : 0.0f; tl *= on; tr *= on; xlr = xrl = 0.0f; }
+                else if (ch.surround == 2 && pair && !daw) { tl *= 0.70710678f; xlr = tl; tr = xrl = 0.0f; }   // centre to both sides at -3 dB, no sub
+                else if (ch.surround == 3 && pair && !daw) { tl *= 0.70710678f; tr *= 0.70710678f; }
                 if (daw) { xlr = xrl = 0.0f; const int sd = wm::mixer::dawRoute(st, int(c), q); tl = (sd & 1) ? 1.0f : 0.0f; tr = (sd & 2) ? 1.0f : 0.0f; }   // straight through, 0 dB
                 float& gl = cur_[(c * kMaxBuses + b) * 2];
                 float& gr = cur_[(c * kMaxBuses + b) * 2 + 1];
@@ -406,8 +412,10 @@ public:
     void setPostFxMeters(bool on) { postFxMeters_.store(on, std::memory_order_relaxed); }
     bool postFxMeters() const { return postFxMeters_.load(std::memory_order_relaxed); }
 
+    // True while the 5.1 monitor really has six channels behind it; otherwise it is played as stereo.
+    void setSurroundOut(bool on) { surroundOut_.store(on, std::memory_order_relaxed); }
 private:
-    std::atomic<bool> postFxMeters_{false};
+    std::atomic<bool> postFxMeters_{false}, surroundOut_{false};
     static float toDb(float v) { return v < 1e-6f ? -120.0f : 20.0f * std::log10(v); }
     mixer::Mixer& mx_;
     mixer::RoutingMatrix& rt_;
