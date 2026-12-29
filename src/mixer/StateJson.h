@@ -146,7 +146,7 @@ inline std::string toJson(const State& st) {
            + ",\"hw\":" + std::to_string(bu.hwFirst) + ",\"st\":" + b01(bu.stereo) + ",\"fol\":" + std::to_string(bu.followOf) + ",\"fxr\":" + b01(bu.fxReturn)
            + ",\"chk\":" + std::to_string(bu.check) + ",\"polL\":" + b01(bu.polL) + ",\"polR\":" + b01(bu.polR) + ",\"trim\":" + num(bu.trimDb, 2) + ",\"lim\":" + b01(bu.limiter)
            + ",\"own\":" + b01(bu.ownMix) + ",\"tkTo\":" + b01(bu.talkTo) + ",\"noTr\":" + b01(bu.noTrim) + ",\"loop\":" + b01(bu.loopback) + ",\"colour\":" + std::to_string(bu.colour) + ",\"emoji\":\"" + jsonEscape(bu.emoji) + "\",\"hide\":" + b01(bu.hidden) + ",\"nar\":" + b01(bu.narrow)
-           + ",\"rmOn\":" + b01(bu.roomEqOn) + ",\"sub\":" + std::to_string(bu.subBus) + ",\"subOn\":" + b01(bu.subOn) + ",\"subHz\":" + num(bu.subHz, 1) + ",\"subDb\":" + num(bu.subDb, 1);
+           + (bu.meterView ? ",\"mtv\":" + std::to_string(bu.meterView) : std::string()) + ",\"rmOn\":" + b01(bu.roomEqOn) + ",\"sub\":" + std::to_string(bu.subBus) + ",\"subOn\":" + b01(bu.subOn) + ",\"subHz\":" + num(bu.subHz, 1) + ",\"subDb\":" + num(bu.subDb, 1);
 #define X(k) o += ",\"rm_" #k "\":" + num(bu.room.k, 4);
         WM_FX_FIELDS(X)
 #undef X
@@ -264,7 +264,7 @@ inline bool fromJson(const std::string& s, State& st) {
         boolField(s, p, e, "fxr", b.fxReturn);
         intField(s, p, e, "chk", b.check, 0, 4); boolField(s, p, e, "polL", b.polL); boolField(s, p, e, "polR", b.polR); numField(s, p, e, "trim", b.trimDb, -12, 12); boolField(s, p, e, "lim", b.limiter);
         boolField(s, p, e, "own", b.ownMix); boolField(s, p, e, "tkTo", b.talkTo); boolField(s, p, e, "noTr", b.noTrim); boolField(s, p, e, "loop", b.loopback); intField(s, p, e, "colour", b.colour, 0, 8); if (field(s, p, e, "emoji", v)) b.emoji = v;
-        boolField(s, p, e, "hide", b.hidden); boolField(s, p, e, "nar", b.narrow); boolField(s, p, e, "rmOn", b.roomEqOn);
+        boolField(s, p, e, "hide", b.hidden); boolField(s, p, e, "nar", b.narrow); intField(s, p, e, "mtv", b.meterView, 0, 2); boolField(s, p, e, "rmOn", b.roomEqOn);
         intField(s, p, e, "sub", b.subBus, -1, int(kStateMaxBuses)); boolField(s, p, e, "subOn", b.subOn); numField(s, p, e, "subHz", b.subHz, 30, 200); numField(s, p, e, "subDb", b.subDb, -24, 12);
 #define X(k) numField(s, p, e, "rm_" #k, b.room.k, -1e6f, 1e6f);
         WM_FX_FIELDS(X)

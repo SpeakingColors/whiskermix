@@ -15,11 +15,14 @@ inline juce::Colour bg = mock::named(bg, 0xff2a2c31), field = mock::named(field,
     dim = mock::named(dim, 0xffa8a59d);
 }
 
-// Emoji choices for channel names (UTF-8 escapes, so every compiler reads them the same way).
+// Icons for channel names (UTF-8 escapes, so every compiler reads them the same way). The pictures come from the built-in Noto Emoji font. New ones go to the end.
 inline const std::vector<std::string>& emojiList() {
-    static const std::vector<std::string> v = {"", "\xF0\x9F\x8E\xB9", "\xF0\x9F\xA5\x81", "\xF0\x9F\x8E\x9B", "\xF0\x9F\x94\xB7", "\xE2\x9C\xA8", "\xF0\x9F\x8E\xA4",
-        "\xF0\x9F\x8C\x8A", "\xF0\x9F\x92\xBF", "\xF0\x9F\x94\x8A", "\xF0\x9F\x8E\xB8", "\xF0\x9F\x8E\xBA", "\xF0\x9F\x90\xB1"};
+    static const std::vector<std::string> v = {"", "\xF0\x9F\x8E\xB9", "\xF0\x9F\xA5\x81", "\xF0\x9F\x8E\x9B", "\xF0\x9F\x94\xB7", "\xE2\x9C\xA8", "\xF0\x9F\x8E\xA4", "\xF0\x9F\x8C\x8A", "\xF0\x9F\x92\xBF", "\xF0\x9F\x94\x8A", "\xF0\x9F\x8E\xB8", "\xF0\x9F\x8E\xBA", "\xF0\x9F\x90\xB1", "\xF0\x9F\x8E\xA7", "\xF0\x9F\x93\xBA", "\xF0\x9F\x8E\xAC", "\xF0\x9F\x8E\xAE", "\xF0\x9F\x92\xAC", "\xF0\x9F\x93\xBB", "\xF0\x9F\x92\xBB"};
     return v;
+}
+inline juce::String emojiText(size_t i) {   // "picture  name" for menus
+    static const char* const n[] = {"(no icon)", "Keyboard", "Drums", "Mixer", "Synth", "Sparkle", "Microphone", "Wave", "Disc", "Speaker", "Guitar", "Trumpet", "Cat", "Headphones", "TV", "Film", "Game", "Chat", "Radio", "Computer"};
+    return i == 0 || i >= emojiList().size() ? juce::String(n[0]) : juce::String(juce::CharPointer_UTF8(emojiList()[i].c_str())) + "  " + n[i];
 }
 inline int emojiIndex(const std::string& e) {
     auto& l = emojiList(); for (size_t i = 0; i < l.size(); ++i) if (l[i] == e) return int(i); return 0;
@@ -132,9 +135,9 @@ public:
         g.setColour(col::panel); g.fillRoundedRectangle(b, 6);
         g.setColour(colr); g.fillRoundedRectangle(b.withHeight(4.0f), 2.0f);
         if (selected) { g.setColour(col::teal); g.drawRoundedRectangle(b, 6, 2); }
-        if (!s.emoji.empty()) { g.setColour(col::text); g.setFont(mock::fs(14.0f)); g.drawText(juce::CharPointer_UTF8(s.emoji.c_str()), emojiBox, juce::Justification::centred); }
+        if (!s.emoji.empty()) { g.setColour(col::text); g.setFont(mock::font(mock::fs(14.0f))); g.drawText(juce::CharPointer_UTF8(s.emoji.c_str()), emojiBox, juce::Justification::centred); }
         // dB scale next to the fader and meter
-        g.setFont(mock::fs(9.5f));
+        g.setFont(mock::font(mock::fs(9.5f)));
         for (float db : {6.0f, 0.0f, -6.0f, -12.0f, -24.0f, -48.0f}) {
             float y = float(meter.getY()) + float(meter.getHeight()) * (1.0f - dbFrac(db));
             g.setColour(db == 0.0f ? colr : col::dim);
@@ -142,7 +145,7 @@ public:
             g.setColour(col::dim.withAlpha(0.4f)); g.fillRect(float(meter.getX()) - 2.0f, y, 2.0f, 1.0f);
         }
         if (wm::mixer::settings().showGrOnStrips && s.fx.compOn) {
-            g.setColour(col::orange); g.setFont(mock::fs(10.0f));
+            g.setColour(col::orange); g.setFont(mock::font(mock::fs(10.0f)));
             g.drawText("GR " + juce::String(gr, 1), getLocalBounds().withY(getHeight() - 16).withHeight(14), juce::Justification::centred);
         }
     }
@@ -193,7 +196,7 @@ public:
         closeBtn.onClick = [this] { if (onClose) onClose(); }; addAndMakeVisible(closeBtn);
         sw.onPick = [this](int i) { cur().colour = i; if (onLook) onLook(); };
         sw.setTooltip("Strip colour (also used in the MIDI hub)"); addAndMakeVisible(sw);
-        for (auto& e : emojiList()) emoji.addItem(e.empty() ? juce::String("(no icon)") : juce::String(juce::CharPointer_UTF8(e.c_str())), emoji.getNumItems() + 1);
+        for (size_t i = 0; i < emojiList().size(); ++i) emoji.addItem(emojiText(i), int(i) + 1);
         emoji.setTooltip("Icon shown next to the channel name"); addAndMakeVisible(emoji);
         emoji.onChange = [this] { cur().emoji = emojiList()[size_t(emoji.getSelectedId() - 1)]; if (onLook) onLook(); };
     }
@@ -215,10 +218,10 @@ public:
         drawCard(g, getLocalBounds(), "Channel settings", col::title);
         if (ch >= 0 && ch < int(mx.state().channels.size())) {
             auto& s = mx.state().channels[size_t(ch)];
-            g.setColour(stripColour(s.colour)); g.setFont(mock::fs(15.0f));
+            g.setColour(stripColour(s.colour)); g.setFont(mock::font(mock::fs(15.0f)));
             g.drawText(juce::String(s.name), 12, 24, getWidth() - 24, 20, juce::Justification::centredLeft);
         }
-        g.setColour(col::dim); g.setFont(mock::fs(11.0f));
+        g.setColour(col::dim); g.setFont(mock::font(mock::fs(11.0f)));
         g.drawText("WIDTH", knobL, juce::Justification::centredBottom); g.drawText("FX SEND", knobR, juce::Justification::centredBottom);
     }
     void resized() override {
@@ -303,13 +306,13 @@ public:
     void paint(juce::Graphics& g) override {
         g.fillAll(col::bg);
         g.setColour(col::panel); g.fillRoundedRectangle(mainCard.toFloat(), 8.0f);
-        g.setFont(mock::fs(9.5f));
+        g.setFont(mock::font(mock::fs(9.5f)));
         for (float db : {6.0f, 0.0f, -6.0f, -12.0f, -24.0f, -48.0f}) {
             float y = float(mainL.getY()) + float(mainL.getHeight()) * (1.0f - dbFrac(db));
             g.setColour(db == 0.0f ? col::orange : col::dim);
             g.drawText(juce::String(int(db)), mainL.getX() - 26, int(y) - 6, 22, 12, juce::Justification::centredRight);
         }
-        g.setColour(col::title); g.setFont(mock::fs(12.5f)); g.drawText("MAIN", mainCard.getX() + 12, mainCard.getY() + 6, 80, 18, juce::Justification::centredLeft);
+        g.setColour(col::title); g.setFont(mock::font(mock::fs(12.5f))); g.drawText("MAIN", mainCard.getX() + 12, mainCard.getY() + 6, 80, 18, juce::Justification::centredLeft);
     }
     void resized() override {
         auto r = getLocalBounds().reduced(6);

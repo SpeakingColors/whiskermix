@@ -126,7 +126,7 @@ public:
         snapBox.setEditableText(true); snapBox.setTextWhenNothingSelected("snapshot name");
         snapBox.onChange = [this] { if (snapBox.getSelectedId() > 0) recallSnap(snapBox.getText().toStdString()); };
         addAndMakeVisible(snapBox);
-        dfLabel.setJustificationType(juce::Justification::centredRight); dfLabel.setFont(juce::Font(mock::fs(12.0f))); dfLabel.setColour(juce::Label::textColourId, col::text.withAlpha(0.8f));
+        dfLabel.setJustificationType(juce::Justification::centredRight); dfLabel.setFont(mock::font(mock::fs(12.0f))); dfLabel.setColour(juce::Label::textColourId, col::text.withAlpha(0.8f));
         dfLabel.setTooltip("Digiface USB hardware mixer. Dry run: the same writes are made but nothing is sent (no device, no permission, or a test build)."); addAndMakeVisible(dfLabel);
         btn(saveB, "Save", [this] { save(); });
         btn(loadB, "Load", [this] { load(); });
@@ -236,6 +236,7 @@ public:
     void toggleOption(const char* k) { auto& s = wm::mixer::settings(); s.setOpt(k, s.getOpt(k, 0) < 0.5f); settingsView.syncSettings(); savePrefs(); }
     void menuRecall(const std::string& n) { recallSnap(n); wsName = juce::String(n); }
     void menuStore() { if (mixerView.onStoreSnap) mixerView.onStoreSnap(); }
+    void playSpeaker(int k) { if (wm::mixer::selectMonitor(mx.state(), k)) { eng.sync(); mixerView.refreshValues(); } }
     void monitorCommand(const std::string& word) { wm::mixer::ParsedMonitorCmd pc; if (wm::mixer::parseMonitorCmd(word, pc) && wm::mixer::applyMonitorCmd(mx.state(), pc.cmd)) { eng.sync(); mixerView.refreshValues(); } }
     void operationalMode() {
         const bool daw = wm::mixer::settings().getOpt("opMode", 0) > 0.5f;
@@ -359,7 +360,7 @@ public:
         // cat head logo + title
         auto lg = juce::Rectangle<float>(10, 4, 30, 28);
         wmlogo::draw(g, lg);
-        g.setColour(col::text); g.setFont(mock::fs(17.0f)); g.drawText("WHISKERMIX", 48, 4, 130, 28, juce::Justification::centredLeft);
+        g.setColour(col::text); g.setFont(mock::font(mock::fs(17.0f))); g.drawText("WHISKERMIX", 48, 4, 130, 28, juce::Justification::centredLeft);
     }
     void resized() override {
         auto r = getLocalBounds();
@@ -375,7 +376,7 @@ public:
 private:
     struct FxPage : juce::Component {
         EqGraph eq; CompGraph comp; juce::TextButton eqOn, compOn, presets; juce::ComboBox target; juce::Label info; int room = -1;   // room = output whose room EQ is shown, -1 = the selected channel
-        FxPage() { addAndMakeVisible(eq); addAndMakeVisible(comp); addAndMakeVisible(presets); addAndMakeVisible(target); addAndMakeVisible(info); info.setFont(juce::Font(mock::fs(11.0f))); info.setColour(juce::Label::textColourId, mock::mute); info.setJustificationType(juce::Justification::centredRight); presets.setButtonText(juce::CharPointer_UTF8("Presets \xE2\x96\xBE")); }
+        FxPage() { addAndMakeVisible(eq); addAndMakeVisible(comp); addAndMakeVisible(presets); addAndMakeVisible(target); addAndMakeVisible(info); info.setFont(mock::font(mock::fs(11.0f))); info.setColour(juce::Label::textColourId, mock::mute); info.setJustificationType(juce::Justification::centredRight); presets.setButtonText(juce::CharPointer_UTF8("Presets \xE2\x96\xBE")); }
         void paint(juce::Graphics& g) override { g.fillAll(col::bg); }
         void resized() override {
             auto r = getLocalBounds().reduced(10);

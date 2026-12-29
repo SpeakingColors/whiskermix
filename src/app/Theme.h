@@ -37,5 +37,7 @@ inline void setTheme(Theme t) { theme() = t; for (auto& n : namedList()) *n.targ
 // Text size (Settings, Operation): 0 normal, 1 large (default), 2 larger. Small text grows most and headings stay, so the layout holds.
 inline int& textSize() { static int t = 1; return t; }
 inline float fs(float h) { const float k = textSize() == 0 ? 0.0f : textSize() == 1 ? 0.3f : 0.55f; return h < 13.0f ? h + (13.0f - h) * k : h; }
+// Every text of the window: IBM Plex, and Noto Emoji for the icons (both come with the app). Colour emoji fonts of the system cannot be drawn here and left empty places.
+inline juce::Font font(float h, int style = juce::Font::plain) { juce::Font f(juce::FontOptions(h, style)); f.setPreferredFallbackFamilies({"Noto Emoji"}); return f; }
 }  // namespace mock
 }  // namespace wmui

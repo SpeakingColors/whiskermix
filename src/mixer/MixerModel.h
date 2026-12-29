@@ -66,6 +66,7 @@ struct Bus {
     bool noTrim = false;        // No Trim (19.3): the channel faders (Trim) do not change the mix of this output, only its own sends do
     bool loopback = false;      // TotalMix Loopback (19.3): this output can be recorded as an input. Done by TotalMix when WhiskerMix is linked to it
     int colour = 0; std::string emoji; bool hidden = false, narrow = false;   // how the strip looks in the mixer
+    int meterView = 0;          // meter of this output's strip: 0 = stereo, 1 = mono, 2 = 5.1 (six bars, while the output plays six channels)
     bool roomEqOn = false; wm::engine::FxParams room;   // room EQ of this output (low cut, two shelves, one bell), left and right alike
     int subBus = -1;            // monitor output: the bus that plays the subwoofer (-1 = no sub); lows below subHz go there, the rest stays here
     bool subOn = true;          // Sub button: off = no crossover, this output plays the full range again

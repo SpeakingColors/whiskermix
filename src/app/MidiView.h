@@ -98,7 +98,7 @@ public:
     std::vector<wm::mixer::LogEntry> rows;
     void paint(juce::Graphics& g) override {
         g.fillAll(col::bg);
-        g.setFont(mock::fs(12.5f));
+        g.setFont(mock::font(mock::fs(12.5f)));
         int y = 0;
         for (auto& e : rows) {
             if (y + 20 > getHeight()) break;
@@ -123,7 +123,7 @@ public:
         rescanB.onClick = [this] { rescan(); };
         auto ed = [this](juce::TextEditor& t, const char* tip) { t.setTooltip(tip); t.setSelectAllWhenFocused(true); addAndMakeVisible(t); };
         ed(nameE, "Device name (shown in the log)"); ed(inE, "MIDI input port"); ed(outE, "MIDI output port"); ed(loE, "First MIDI channel 1..16"); ed(hiE, "Last MIDI channel 1..16");
-        for (auto& e : emojiList()) emojiC.addItem(e.empty() ? juce::String("(no icon)") : juce::String(juce::CharPointer_UTF8(e.c_str())), emojiC.getNumItems() + 1);
+        for (size_t i = 0; i < emojiList().size(); ++i) emojiC.addItem(emojiText(i), int(i) + 1);
         addAndMakeVisible(emojiC); addAndMakeVisible(sw);
         sw.onPick = [this](int i) { edit.colour = i; };
         btn(singleB, "Single", "One MIDI channel"); btn(multiB, "Multi", "A range of MIDI channels");
@@ -192,12 +192,12 @@ public:
         g.fillAll(col::bg);
         drawCard(g, devCard, "Devices . " + juce::String(int(hub.devices().size())), col::title);
         drawCard(g, editCard, "Edit device", col::title);
-        if (!hub.devices().empty() && sel < int(hub.devices().size())) { g.setColour(stripColour(edit.colour)); g.setFont(mock::fs(15.0f)); g.drawText(juce::String(edit.name), editCard.getX() + 110, editCard.getY() + 4, 300, 20, juce::Justification::centredLeft); }
+        if (!hub.devices().empty() && sel < int(hub.devices().size())) { g.setColour(stripColour(edit.colour)); g.setFont(mock::font(mock::fs(15.0f))); g.drawText(juce::String(edit.name), editCard.getX() + 110, editCard.getY() + 4, 300, 20, juce::Justification::centredLeft); }
         drawCard(g, snapCard, "MIDI snapshots", col::title);
         for (int i = 0; i < 4; ++i) {}
         drawCard(g, logCard, "Live MIDI log", col::title);
         drawCard(g, repCard, "Export debug report . anonymous", col::title);
-        g.setColour(col::dim); g.setFont(mock::fs(12.0f));
+        g.setColour(col::dim); g.setFont(mock::font(mock::fs(12.0f)));
         g.drawText("Name", labX, nameE.getY(), 80, 24, juce::Justification::centredLeft); g.drawText("Emoji", labX, emojiC.getY(), 80, 24, juce::Justification::centredLeft);
         g.drawText("In port", labX, inE.getY(), 80, 24, juce::Justification::centredLeft); g.drawText("Out port", labX2, outE.getY(), 80, 24, juce::Justification::centredLeft);
         g.drawText("Clock", labX, clockB[0].getY(), 80, 24, juce::Justification::centredLeft); g.drawText("Log shows", labX2, pcT.getY(), 80, 24, juce::Justification::centredLeft);

@@ -194,7 +194,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="**New in 0.9.13**
+          notes="**New in 0.9.14**
+          - Speakers are your choice: right-click any output, Speaker, to make it A, B, C, D ... (one to eight), swap letters, take one out, or run a single mono speaker.
+          - Level meter per output: stereo, mono or 5.1. The HDMI speaker shows a plain stereo meter again.
+          - All icons show now, with names and a few new ones. Linux showed empty places.
+          - Fixed: a mono output could pass its sound on to another mono output.
+
+          **New in 0.9.13**
           - Linux: resizing the window no longer leaves a black strip at the side, and the mixer follows while you drag.
 
           **New in 0.9.12** (Linux)

@@ -33,7 +33,7 @@ public:
             m.addSeparator(); add(m, "Stay on Top", {}, [this] { app.setAlwaysTop(wm::mixer::settings().getOpt("alwaysTop", 0) < 0.5f); }, true, on("alwaysTop"));
         } else if (top == 3) {
             const auto& st = mx.state(); const auto mons = wm::mixer::monitorBuses(st); const int sel = mons.empty() ? -1 : wm::mixer::monitorSelected(st);
-            for (int i = 0; i < int(mons.size()) && i < 4; ++i) add(m, "Speakers " + juce::String::charToString(juce::juce_wchar('A' + i)) + ": " + juce::String(st.buses[size_t(mons[size_t(i)])].name), i < 3 ? "F" + juce::String(10 + i) : juce::String(), [this, i] { app.monitorCommand(i == 0 ? "a" : i == 1 ? "b" : i == 2 ? "c" : "d"); }, true, i == sel);
+            for (int i = 0; i < int(mons.size()); ++i) add(m, "Speakers " + juce::String::charToString(juce::juce_wchar('A' + i)) + ": " + juce::String(st.buses[size_t(mons[size_t(i)])].name), i < 3 ? "F" + juce::String(10 + i) : juce::String(), [this, i] { app.playSpeaker(i); }, true, i == sel);
             if (sel >= 0) { const auto& b = st.buses[size_t(mons[size_t(sel)])]; m.addSeparator(); add(m, "Dim", {}, [this] { app.monitorCommand("dim"); }, true, b.dim); add(m, "Mute", {}, [this] { app.monitorCommand("mute"); }, true, b.mute); }
             m.addSeparator(); for (auto& x : {std::pair<const char*, const char*>{"Lock the Mixer", "lockUi"}, {"MIDI Control", "rcMidi"}, {"OSC Control", "rcOsc"}}) add(m, x.first, {}, [this, k = x.second] { app.toggleOption(k); }, true, on(x.second));
             m.addSeparator(); add(m, "Operational Mode" + dots, {}, [this] { app.operationalMode(); });

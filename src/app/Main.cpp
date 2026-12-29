@@ -216,12 +216,13 @@ public:
         if (set.opt.count("buf")) c.quantum = bufferSize();
         if (set.opt.count("rate")) c.rate = sampleRate();
         bool chat = false; for (const auto& ch : st.channels) { const bool s = ch.playback && ch.hwFirst < 0 && !ch.surround && !chat; chat = chat || s; c.strips.push_back({ch.hwFirst, ch.stereoLinked, ch.playback, s ? 1 : ch.surround ? ch.surround + 1 : 0}); }
-        const auto mons = wm::mixer::monitorBuses(st); int soft = 0, hdmi = -1, comp = 3;
+        int soft = 0, comp = 3; const int hdmi = wm::mixer::screenBus(st);
         for (int b = 0; b < int(st.buses.size()); ++b) {
             const auto& bu = st.buses[size_t(b)]; int role = 0;
             if (bu.hwFirst < 0) {
                 if (bu.followOf >= 0) role = bu.followOf == hdmi && comp < 5 ? ++comp : 0;
-                else if (std::find(mons.begin(), mons.end(), b) != mons.end()) { if (hdmi < 0) { hdmi = b; role = 3; } }
+                else if (b == hdmi) role = 3;
+                else if (wm::mixer::isScreenBus(st, b)) role = 0;   // one output plays on the screen
                 else if (soft < 2) role = ++soft;
             }
             c.buses.push_back({bu.hwFirst, bu.stereo, role});

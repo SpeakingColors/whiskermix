@@ -40,7 +40,7 @@ struct PipeWireMixer::Impl {
 
 static constexpr int kMaxQuantum = 8192;
 static float gSilence[kMaxQuantum] = {};
-static float gSink[kMaxQuantum];
+static float gSink[engine::kMaxBuses * 2][kMaxQuantum];   // one each: outputs that nothing is connected to must not share a buffer, or a mono output plays what its neighbour left there
 
 static void onProcess(void* ud, spa_io_position* pos) {
     auto* s = static_cast<PipeWireMixer::Impl*>(ud);
@@ -64,9 +64,9 @@ static void onProcess(void* ud, spa_io_position* pos) {
     for (int i = ni; i < int(engine::kMaxChannels); ++i) { s->inBuf[i] = gSilence; s->inBufR[i] = gSilence; }
     for (int o = 0; o < no; ++o) {
         auto* b = static_cast<float*>(pw_filter_get_dsp_buffer(s->out[o], n));
-        s->outBuf[o] = b ? b : gSink;
+        s->outBuf[o] = b ? b : gSink[o];
     }
-    for (int o = no; o < int(engine::kMaxBuses) * 2; ++o) s->outBuf[o] = gSink;
+    for (int o = no; o < int(engine::kMaxBuses) * 2; ++o) s->outBuf[o] = gSink[o];
     if (const int r = int(pos->clock.rate.denom); r > 0 && r != s->rate.load(std::memory_order_relaxed)) { s->rate.store(r, std::memory_order_relaxed); s->eng->setSampleRate(float(r)); }
     s->quantum.store(int(n), std::memory_order_relaxed);
     s->eng->processStereo(s->inBuf, s->inBufR, s->outBuf, int(n));

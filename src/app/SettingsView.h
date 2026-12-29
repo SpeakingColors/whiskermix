@@ -29,7 +29,7 @@ public:
         rows.clear(); removeAllChildren(); idx = indices();
         for (int c : idx) {
             auto row = std::make_unique<Row>();
-            row->name.setTooltip("Name"); row->name.setFont(juce::Font(mock::fs(14.0f))); row->name.setJustification(juce::Justification::centredLeft); row->name.setIndents(5, 0);
+            row->name.setTooltip("Name"); row->name.setFont(mock::font(mock::fs(14.0f))); row->name.setJustification(juce::Justification::centredLeft); row->name.setIndents(5, 0);
             row->name.onTextChange = [this, c, r = row.get()] { if (mode == 2) mx.state().buses[size_t(c)].name = r->name.getText().toStdString(); else mx.rename(c, r->name.getText().toStdString()); if (onChanged) onChanged(); };
             for (auto& e : emojiList()) row->emoji.addItem(e.empty() ? juce::String("(none)") : juce::String(juce::CharPointer_UTF8(e.c_str())), row->emoji.getNumItems() + 1);
             row->emoji.onChange = [this, c, r = row.get()] { (mode == 2 ? mx.state().buses[size_t(c)].emoji : mx.state().channels[size_t(c)].emoji) = emojiList()[size_t(r->emoji.getSelectedId() - 1)]; if (onChanged) onChanged(); };
@@ -80,14 +80,14 @@ public:
     }
     void paint(juce::Graphics& g) override {
         using namespace mock;
-        g.setColour(mute); g.setFont(juce::Font(mock::fs(12.0f)));
+        g.setColour(mute); g.setFont(mock::font(mock::fs(12.0f)));
         auto head = [&](const char* t, int x) { g.drawText(t, x, 0, 100, headH, juce::Justification::centredLeft, false); };
         head("Channel", cX[0]); head("Name", cX[1]);
         { head("Icon", cX[2]); head("Colour", cX[3]); head("Stereo", cX[4]); head("Hide in mixer", cX[5]); head("In use", cX[6]); }
         for (size_t i = 0; i < rows.size() && i < idx.size(); ++i) {
             int y = headH + int(i) * rowH, c = idx[i];
             if (i % 2 == 0) { g.setColour(mock::tc(0xff3a3d45)); g.fillRect(0, y, getWidth(), rowH); }
-            g.setColour(ink); g.setFont(juce::Font(mock::fs(14.0f))); g.drawText(label(c), cX[0], y, 98, rowH, juce::Justification::centredLeft, false);
+            g.setColour(ink); g.setFont(mock::font(mock::fs(14.0f))); g.drawText(label(c), cX[0], y, 98, rowH, juce::Justification::centredLeft, false);
             if (mode == 2) { g.setColour(outputUsed(c) ? aqua : mock::tc(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6); g.setColour(stripColour(mx.state().buses[size_t(c)].colour)); g.fillEllipse(float(cX[3]) - 14, float(y + rowH / 2 - 5), 10, 10); continue; }
             bool used = false; for (int b = 0; b < rt.outputs(); ++b) used = used || (c < rt.inputs() && rt.routed(c, b));
             g.setColour(used ? aqua : mock::tc(0xff6a6f7a)); g.fillEllipse(float(cX[6]) + 2, float(y + rowH / 2 - 3), 6, 6);
@@ -179,7 +179,7 @@ public:
     }
     void resized() override {
         auto r = getLocalBounds();
-        int x = 3; for (auto* b : subB) { int w = int(textWidth(juce::Font(mock::fs(13.5f), juce::Font::bold), b->getButtonText())) + 24; b->setBounds(x, 3, w, 28); x += w + 2; } subW = x + 2;
+        int x = 3; for (auto* b : subB) { int w = int(textWidth(mock::font(mock::fs(13.5f), juce::Font::bold), b->getButtonText())) + 24; b->setBounds(x, 3, w, 28); x += w + 2; } subW = x + 2;
         for (auto* b : {&importB, &exportB}) b->fontSize = 13.0f;
         importB.setBounds(r.getRight() - 90 - 8, 3, 90, 28); exportB.setBounds(importB.getX() - 6 - 136, 3, 136, 28);
         vp.setBounds(r.withTrimmedTop(42));
@@ -213,16 +213,16 @@ private:
             if (drop.getNumItems() > 0) drop.setSelectedId(juce::jlimit(0, drop.getNumItems() - 1, int(v + 0.5f)) + 1, juce::dontSendNotification);
         }
         void paint(juce::Graphics& g) override {
-            g.setColour(mock::tc(0xffeceae4)); g.setFont(juce::Font(mock::fs(14.5f))); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
+            g.setColour(mock::tc(0xffeceae4)); g.setFont(mock::font(mock::fs(14.5f))); g.drawText(s.label, 0, 0, s.kind == OptSpec::Toggle ? getWidth() - 30 : getWidth() * 60 / 100, getHeight(), juce::Justification::centredLeft, true);
             const juce::String hint = (s.key == "devStatus" && owner->audioStatus) ? owner->audioStatus() : (s.key == "saveNote" && owner->saveStatus) ? owner->saveStatus() : (s.key == "screenNote" && owner->screenStatus) ? owner->screenStatus() : (s.key == "gapNote" && owner->gapStatus) ? owner->gapStatus() : (s.key == "pwNote" && owner->computerSound) ? owner->computerSound() : (s.key == "loopStatus" && owner->loopStatus) ? owner->loopStatus() : (s.key == "hwNote" && owner->hwStatus) ? owner->hwStatus() : (s.key == "clkStatus" && owner->clockStatus) ? owner->clockStatus() : (s.key == "tmStatus" && owner->tmStatus) ? owner->tmStatus() : (s.key == "webStatus" && owner->webStatus) ? owner->webStatus() : s.hint;
-            if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(juce::Font(mock::fs(13.0f))); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
+            if (hint.isNotEmpty()) { g.setColour(s.kind == OptSpec::Note ? mock::tc(0xffffd100) : mock::tc(0xffb9b6ae)); g.setFont(mock::font(mock::fs(13.0f))); g.drawText(hint, getLocalBounds().withTrimmedRight(s.kind == OptSpec::Toggle ? 30 : 0), juce::Justification::centredRight, true); }
         }
         void resized() override {
             auto r = getLocalBounds();
             if (s.kind == OptSpec::Toggle) tog.setBounds(r.removeFromRight(24).withSizeKeepingCentre(22, 22));
             if (s.kind == OptSpec::Slider) sld.setBounds(r.removeFromRight(juce::jmin(200, r.getWidth() * 42 / 100)));
             if (s.kind == OptSpec::Drop) drop.setBounds(r.removeFromRight(juce::jmin((s.key == "iface" || s.key == "loopSrc") ? 220 : 150, r.getWidth() * ((s.key == "iface" || s.key == "loopSrc") ? 3 : 1) / 2 - ((s.key == "iface" || s.key == "loopSrc") ? 20 : 0))).reduced(0, 4));
-            if (s.kind == OptSpec::Seg) { int x = r.getRight(); for (int i = segs.size() - 1; i >= 0; --i) { int w = int(textWidth(juce::Font(mock::fs(13.0f), juce::Font::bold), s.opts[i])) + 20; x -= w; segs[i]->setBounds(x, 4, w, r.getHeight() - 8); } }
+            if (s.kind == OptSpec::Seg) { int x = r.getRight(); for (int i = segs.size() - 1; i >= 0; --i) { int w = int(textWidth(mock::font(mock::fs(13.0f), juce::Font::bold), s.opts[i])) + 20; x -= w; segs[i]->setBounds(x, 4, w, r.getHeight() - 8); } }
         }
     };
     struct Card { juce::String title; std::vector<std::unique_ptr<OptRow>> rows; juce::Rectangle<int> r; int col = 0, rowTop = 0; };
@@ -335,7 +335,7 @@ private:
 #endif
         addCard("Devices", {ifc, dv, D("Computer audio from", "loopSrc", 0, {"Windows default output"}, "Windows: captures what is played to this output and feeds the COMPUTER strip. Choose an output WhiskerMix does not play to"), OptSpec{OptSpec::Note, "Capture", "loopStatus"}, S("Sample rate", "rate", 1, {"44.1", "48", "88.2", "96", "176.4", "192"}, "ADAT channels per direction: 32 at 44.1/48, 16 at 88.2/96, 8 at 176.4/192 (Digiface USB, ADAT)"), ckm, S("Pulse on Digiface input", "clkPort", 0, {"1", "2", "3", "4"}, "Which optical input of the Digiface the Pulse is plugged into; the Digiface follows this input when the Pulse leads"), OptSpec{OptSpec::Note, "Clock", "clkStatus"}, S("Buffer (samples)", "buf", 5, {"32", "64", "128", "256", "512", "1024", "2048"}, "Same list as the RME driver: 32 to 2048 samples"), hw});
 #if JUCE_LINUX && !defined(WM_JUCE_AUDIO)
-        OptSpec screenRow = D("Speaker C plays on", "screenC", 0, {"Automatic"}, "The HDMI output for speaker C. Automatic takes the one your system used before, else the one it ranks first. With more than one HDMI output, pick your TV or receiver here");
+        OptSpec screenRow = D("HDMI speaker plays on", "screenC", 0, {"Automatic"}, "The output for the speaker that is not on the interface (HDMI, TV, receiver; speaker C in the start layout). Automatic takes the one your system used before, else the one it ranks first. With more than one HDMI output, pick your TV or receiver here");
         screenRow.get = [this] { const auto n = wm::mixer::settings().getStr("pwScreen"); if (n.empty()) return 0.0f; for (size_t i = 0; i < screens.size(); ++i) if (sameScreen(screens[i].first, n)) return float(i + 1); return 0.0f; };
         screenRow.set = [this](float v) { const int i = int(v + 0.5f) - 1; const bool on = i >= 0 && i < int(screens.size()); wm::mixer::settings().setStr("pwScreen", on ? screens[size_t(i)].first : ""); wm::mixer::settings().setStr("pwScreenText", on ? screens[size_t(i)].second : ""); };
         OptSpec reportRow = real(S("Sound report", "sndReport", 1, {"Copy"}, "Copies a text that says what plays where: devices, programs, connections, settings. Paste it where you ask for help. No serial numbers, nothing is sent anywhere. Lit = copied"),
@@ -343,9 +343,9 @@ private:
         { std::vector<OptSpec> more = {T("Computer sound plays through WhiskerMix", "pwTake", true, "While WhiskerMix is open, the system's sound output is WhiskerMix Computer: browser, games and players arrive on the first Software playback strip. Closing WhiskerMix puts your own output back. Off: choose WhiskerMix Computer yourself in the system's sound settings"),
             T("A DAW on the Digiface goes through WhiskerMix too", "pwCatch", true, "A program that plays straight to the interface, such as Bitwig with the Digiface as its device: what it sends to channels 1 and 2 arrives on the first Software playback strip, so its volume, Main and the volume keys work on it. Its other channels stay direct (an effect unit on 13/14 keeps working). When WhiskerMix closes or you switch this off, that program is silent until it opens its sound device again, so the speakers never jump to full level"),
             OptSpec{OptSpec::Note, "Computer sound", "pwNote"}, OptSpec{OptSpec::Note, "Sound gaps in the computer", "gapNote"},
-            screenRow, OptSpec{OptSpec::Note, "Speaker C now", "screenNote"},
-            S("Speaker C in 5.1", "c51m", 0, {"Automatic", "HDMI card", "Off"}, "Automatic: as soon as the output of speaker C has six channels, for example TV_AC3 (Bazzite's Dolby Digital output for the TV). HDMI card: also switches the graphics card's own HDMI output to 5.1, for a receiver that takes six plain channels; never while TV_AC3 is there. With 5.1 the system's sound output is WhiskerMix Computer 5.1, so games and films find six channels. A and B play it folded to left and right"),
-            T("Stereo on C also from the rear speakers", "c51rear", true, "Music, YouTube and your DAW play on speaker C from the front and, 3 dB lower, from the rear. Games and films in 5.1 are not touched. A and B never get the copies"),
+            screenRow, OptSpec{OptSpec::Note, "HDMI speaker now", "screenNote"},
+            S("HDMI speaker in 5.1", "c51m", 0, {"Automatic", "HDMI card", "Off"}, "Automatic: as soon as its output has six channels, for example TV_AC3 (Bazzite's Dolby Digital output for the TV). HDMI card: also switches the graphics card's own HDMI output to 5.1, for a receiver that takes six plain channels; never while TV_AC3 is there. With 5.1 the system's sound output is WhiskerMix Computer 5.1, so games and films find six channels. The other speakers play it folded to left and right"),
+            T("Stereo on HDMI also from the rear speakers", "c51rear", true, "Music, YouTube and your DAW play on the HDMI speaker from the front and, 3 dB lower, from the rear. Games and films in 5.1 are not touched. The other speakers never get the copies"),
             reportRow,
             S("Mixing happens in", "mixAt", 0, {"Computer", "Digiface"}, "Computer: every effect works on every channel; inputs take the way through the computer, so you hear them a little later (see Buffer). Digiface (experimental): its own mixer does it without delay, as TotalMix does; effects then only work on the computer's sound. Needs the permission below. On the first real Digiface the levels came back but the volumes did not follow yet. Turn the speakers down first")};
           for (size_t k = 0; k < more.size(); ++k) { cards.back().rows.insert(cards.back().rows.begin() + long(2 + k), std::make_unique<OptRow>(more[k], this)); inner.addAndMakeVisible(*cards.back().rows[2 + k]); } }

@@ -78,7 +78,7 @@ public:
         wmlogo::draw(g, {55.0f, 21.0f, 36.0f, 34.0f}, mock::tc(0xff0e0d0c), mock::tc(0xfff4efe6), 22.0f);
         // title
         g.setColour(ink); { juce::Font f(mock::fs(19.0f), juce::Font::bold); f.setExtraKerningFactor(0.08f); g.setFont(f); g.drawText("WHISKERMIX", 102, 22, 160, 21, juce::Justification::centredLeft, false); }
-        g.setColour(mute); g.setFont(mock::fs(10.0f)); g.drawFittedText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 42, 164, 13, juce::Justification::centredLeft, 1, 0.7f);
+        g.setColour(mute); g.setFont(mock::font(mock::fs(10.0f))); g.drawFittedText(juce::CharPointer_UTF8("studio hub \xC2\xB7 mixer + MIDI hub"), 102, 42, 164, 13, juce::Justification::centredLeft, 1, 0.7f);
         // nav pill
         g.setColour(dark); g.fillRoundedRectangle(270.0f, 18.0f, 436.0f, 40.0f, 8.0f); g.setColour(line); g.drawRoundedRectangle(270.5f, 18.5f, 435.0f, 39.0f, 8.0f, 1.0f);
     }
