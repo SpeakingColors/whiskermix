@@ -842,7 +842,7 @@ private:
         for (auto* x : {&muteAll, &soloAll}) { x->circle = true; x->fontSize = 9.0f; }
         auto sh = [this, &b](MockButton& x, const juce::String& t, const char* tip, bool* flag) { b(x, t, tip, [this, &x, flag] { *flag = !*flag; x.setToggleState(*flag, juce::dontSendNotification); applyShow(); }); x.setToggleState(*flag, juce::dontSendNotification); x.fill = mock::tc(0xff3308af); x.edge = mock::tc(0xff3308af); x.radius = 8.0f; x.fontSize = 8.0f; x.fillOn = mock::tc(0xff01fcdc); x.textOn = juce::Colours::black; };
         sh(showFxB, "FX", "Show the FX button on channel strips", &showFx); sh(showTrimB, "TRIM", "Show the T (trim) button on channel strips", &showTrim); sh(showNamesB, "NAMES", "Show the hardware label under each strip", &showNames);
-        b(storeB, "Store", "Store the current mix as a snapshot", [this] { if (onStoreSnap) onStoreSnap(); refreshSnaps(); });
+        b(storeB, "Store", "Store the current mix as a new snapshot. To overwrite one, click the disk next to it", [this] { const auto was = snapNames; if (onStoreSnap) onStoreSnap(); refreshSnaps(); for (auto& n : snapNames) if (std::find(was.begin(), was.end(), n) == was.end()) snapOn = n; });
         b(reverbB, juce::CharPointer_UTF8("FX \xC2\xB7 Reverb / Echo   \xE2\x96\xB8"), "Reverb and echo of the FX bus", [this] { if (onOpenReverb) onOpenReverb(); });
         reverbB.fill = mock::tc(0xff3308af); reverbB.edge = mock::tc(0xff3308af); reverbB.textCol = juce::Colours::white; reverbB.radius = 3.0f; reverbB.fontSize = 9.0f;
         b(crDim, "dim", "Dim the control room outputs by the dim amount; click again to return to the previous level", [this] { auto* f = cr0(); if (!f) return; bool v = !f->dim; eachCr([v](wm::mixer::Bus& b) { b.dim = v; }); refreshStrips(); });
@@ -906,7 +906,7 @@ private:
                 auto& q = wm::mixer::settings();
                 if (r == 1) q.setOpt("rcMidi", q.getOpt("rcMidi", 0) < 0.5f); else if (r == 2) q.setOpt("rcOsc", q.getOpt("rcOsc", 0) < 0.5f); else if (r == 3) q.setOpt("rcMackie", q.getOpt("rcMackie", 1) < 0.5f); });
         };
-        snaps.setTooltip("Snapshots: click to recall, right-click to overwrite, rename or delete"); snaps.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); snaps.setModel(&snapModel); snapModel.owner = this; snaps.setRowHeight(14); sidebar.addAndMakeVisible(snaps);
+        snaps.setTooltip("Snapshots: click to load, the disk overwrites, right-click to rename or delete"); snaps.setColour(juce::ListBox::backgroundColourId, juce::Colours::transparentBlack); snaps.setModel(&snapModel); snapModel.owner = this; snaps.setRowHeight(14); sidebar.addAndMakeVisible(snaps);
         for (int i = 0; i < 8; ++i) { auto& x = tmSnapB[i]; x.setButtonText("TM " + juce::String(i + 1)); x.fontSize = 9.0f; x.setTooltip("Load TotalMix snapshot " + juce::String(i + 1) + ". Lit: the one TotalMix has active"); x.onClick = [this, i] { if (onTmSnap) onTmSnap(i + 1); }; sidebar.addChildComponent(x); }
         sidebar.addAndMakeVisible(loudPanel); loudPanel.onReset = [this] { eng.loudness().resetRequest = true; }; loudPanel.scope = [this](float* l, float* r, int n) { return eng.scope(l, r, n); };
     }
@@ -942,11 +942,17 @@ private:
             rebuild(); if (onStructure) onStructure();
         });
     }
+    // The disk on a snapshot's row: the first click asks "Overwrite?", the second one within four seconds stores the current mix there.
+    void overwriteSnap(std::string n) { snapAsk.clear(); if (!onSnapEdit) return; onSnapEdit(1, n, {}); snapOn = snapSaved = n; refreshSnaps(); snapLater(1800); }
+    void snapDisk(std::string n) { if (snapAsk == n) { overwriteSnap(n); return; } snapAsk = n; snapSaved.clear(); snaps.repaint(); snapLater(4000); }
+    void snapLater(int ms) { const int id = ++snapTick; juce::Timer::callAfterDelay(ms, [this, id, safe = juce::Component::SafePointer<MockMixerView>(this)] { if (safe && id == snapTick) { snapAsk.clear(); snapSaved.clear(); snaps.repaint(); } }); }
+    std::string snapOn, snapAsk, snapSaved; int snapTick = 0;   // loaded or stored last / waits for the second click / just stored
     void snapMenu(int row) {
         if (row < 0 || row >= int(snapNames.size())) return; const std::string n = snapNames[size_t(row)]; juce::PopupMenu m;
-        m.addItem(1, "Store the current mix here"); m.addItem(2, "Rename..."); m.addItem(3, "Delete");
+        m.addItem(1, "Overwrite with the current mix"); m.addItem(2, "Rename..."); m.addItem(3, "Delete");
         m.showMenuAsync(juce::PopupMenu::Options(), [this, n, safe = juce::Component::SafePointer<MockMixerView>(this)](int r) {
             if (!safe || r <= 0 || !onSnapEdit) return;
+            if (r == 1) { overwriteSnap(n); return; }
             if (r != 2) { onSnapEdit(r, n, {}); refreshSnaps(); return; }
             askName("Rename snapshot", juce::String(n), [this, n, safe](const std::string& t) { if (safe) { onSnapEdit(2, n, t); refreshSnaps(); } });
         });
@@ -1047,12 +1053,16 @@ private:
     struct SnapModel : juce::ListBoxModel {
         MockMixerView* owner = nullptr;
         int getNumRows() override { return owner ? int(owner->snapNames.size()) : 0; }
-        void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool sel) override {
+        static constexpr int kDisk = 20;   // width of the disk button
+        juce::String getTooltipForRow(int) override { return "Click to load this snapshot. The disk overwrites it with the current mix: click it twice. Right-click: rename or delete"; }
+        void paintListBoxItem(int r, juce::Graphics& g, int w, int h, bool) override {
             if (!owner || r >= int(owner->snapNames.size())) return;
-            g.setColour(sel ? mock::tc(0xff774bf9) : mock::tc(0xff3a3e45)); g.fillRect(2, 3, 8, 8);
-            g.setColour(mx_::ink); g.setFont(mx_::f(9.0f)); g.drawText(owner->snapNames[size_t(r)], 16, 0, w - 18, h, juce::Justification::centredLeft, true);
+            const auto& n = owner->snapNames[size_t(r)]; const bool ask = owner->snapAsk == n, saved = owner->snapSaved == n;
+            g.setColour(owner->snapOn == n ? mock::tc(0xff774bf9) : mock::tc(0xff3a3e45)); g.fillRect(2, 3, 8, 8);
+            g.setColour(ask ? mock::tc(0xffff9000) : saved ? mock::tc(0xff01fcdc) : mx_::ink); g.setFont(mx_::f(9.0f)); g.drawText(ask ? juce::String("Overwrite?") : saved ? juce::String("Saved") : juce::String(juce::CharPointer_UTF8(n.c_str())), 16, 0, w - 18 - kDisk, h, juce::Justification::centredLeft, true);
+            g.setColour(ask ? mock::tc(0xffff9000) : saved ? mock::tc(0xff01fcdc) : mx_::mute); g.setFont(mx_::f(11.0f)); g.drawText(juce::String(juce::CharPointer_UTF8("\xF0\x9F\x92\xBE")), w - kDisk, 0, kDisk, h, juce::Justification::centred, false);
         }
-        void listBoxItemClicked(int r, const juce::MouseEvent& e) override { if (owner && e.mods.isPopupMenu()) { owner->snapMenu(r); return; } if (owner && r < int(owner->snapNames.size())) { if (owner->onRecallSnap) owner->onRecallSnap(owner->snapNames[size_t(r)]); else { owner->mx.recall(owner->snapNames[size_t(r)]); owner->refreshAll(); } } }
+        void listBoxItemClicked(int r, const juce::MouseEvent& e) override { if (owner && e.mods.isPopupMenu()) { owner->snapMenu(r); return; } if (owner && r < int(owner->snapNames.size())) { if (e.x >= owner->snaps.getVisibleRowWidth() - kDisk) { owner->snapDisk(owner->snapNames[size_t(r)]); return; } owner->snapAsk.clear(); owner->snapOn = owner->snapNames[size_t(r)]; owner->snaps.repaint(); if (const auto n = owner->snapNames[size_t(r)]; owner->onRecallSnap) owner->onRecallSnap(n); else { owner->mx.recall(owner->snapNames[size_t(r)]); owner->refreshAll(); } } }
     };
     wm::mixer::Mixer& mx; wm::mixer::RoutingMatrix& rt; wm::engine::AudioEngine& eng;
     MockRow rIn, rPb, rOut, rCr; MockSettings settings; MockFxPanel fxPanel;

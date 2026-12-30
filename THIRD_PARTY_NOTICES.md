@@ -6,7 +6,7 @@ Copyright (c) 2017 IBM Corp. with Reserved Font Name "Plex". SIL Open Font Licen
 
 ## Noto Emoji
 
-Copyright 2013 Google LLC. SIL Open Font License 1.1, full text in `assets/fonts/LICENSE-NotoEmoji.txt`. A fixed weight (600) made from the variable font; built into the app for the icons.
+Copyright 2013 Google LLC. SIL Open Font License 1.1, full text in `assets/fonts/LICENSE-NotoEmoji.txt`. A fixed weight (600) made from the variable font; built into the app for the icons. Two icons (studio monitor, desk monitors) were added by this project, `tools/add_icons.py`.
 
 ## totalmix-volume-control
 

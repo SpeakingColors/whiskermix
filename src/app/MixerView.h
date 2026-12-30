@@ -15,13 +15,13 @@ inline juce::Colour bg = mock::named(bg, 0xff2a2c31), field = mock::named(field,
     dim = mock::named(dim, 0xffa8a59d);
 }
 
-// Icons for channel names (UTF-8 escapes, so every compiler reads them the same way). The pictures come from the built-in Noto Emoji font. New ones go to the end.
+// Icons for channel names (UTF-8 escapes, so every compiler reads them the same way). The pictures come from the built-in Noto Emoji font; the two monitors are our own, see tools/add_icons.py.
 inline const std::vector<std::string>& emojiList() {
-    static const std::vector<std::string> v = {"", "\xF0\x9F\x8E\xB9", "\xF0\x9F\xA5\x81", "\xF0\x9F\x8E\x9B", "\xF0\x9F\x94\xB7", "\xE2\x9C\xA8", "\xF0\x9F\x8E\xA4", "\xF0\x9F\x8C\x8A", "\xF0\x9F\x92\xBF", "\xF0\x9F\x94\x8A", "\xF0\x9F\x8E\xB8", "\xF0\x9F\x8E\xBA", "\xF0\x9F\x90\xB1", "\xF0\x9F\x8E\xA7", "\xF0\x9F\x93\xBA", "\xF0\x9F\x8E\xAC", "\xF0\x9F\x8E\xAE", "\xF0\x9F\x92\xAC", "\xF0\x9F\x93\xBB", "\xF0\x9F\x92\xBB"};
+    static const std::vector<std::string> v = {"", "\xF0\x9F\x8E\xB9", "\xF0\x9F\xA5\x81", "\xF0\x9F\x8E\x9B", "\xF0\x9F\x94\xB7", "\xE2\x9C\xA8", "\xF0\x9F\x8E\xA4", "\xF0\x9F\x8C\x8A", "\xF0\x9F\x92\xBF", "\xF0\x9F\x94\x8A", "\xEE\x82\x87", "\xEE\x82\x88", "\xF0\x9F\x8E\xB8", "\xF0\x9F\x8E\xBA", "\xF0\x9F\x90\xB1", "\xF0\x9F\x8E\xA7", "\xF0\x9F\x93\xBA", "\xF0\x9F\x8E\xAC", "\xF0\x9F\x8E\xAE", "\xF0\x9F\x92\xAC", "\xF0\x9F\x93\xBB", "\xF0\x9F\x92\xBB"};
     return v;
 }
 inline juce::String emojiText(size_t i) {   // "picture  name" for menus
-    static const char* const n[] = {"(no icon)", "Keyboard", "Drums", "Mixer", "Synth", "Sparkle", "Microphone", "Wave", "Disc", "Speaker", "Guitar", "Trumpet", "Cat", "Headphones", "TV", "Film", "Game", "Chat", "Radio", "Computer"};
+    static const char* const n[] = {"(no icon)", "Keyboard", "Drums", "Mixer", "Synth", "Sparkle", "Microphone", "Wave", "Disc", "Speaker", "Studio monitor", "Desk monitors", "Guitar", "Trumpet", "Cat", "Headphones", "TV", "Film", "Game", "Chat", "Radio", "Computer"};
     return i == 0 || i >= emojiList().size() ? juce::String(n[0]) : juce::String(juce::CharPointer_UTF8(emojiList()[i].c_str())) + "  " + n[i];
 }
 inline int emojiIndex(const std::string& e) {

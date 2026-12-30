@@ -9,4 +9,4 @@ Interactive HTML mockups of WhiskerMix. Open any file in a browser, keep `suppor
 - [WhiskerFX](mockups/WhiskerFX.dc.html)
 - [WhiskerSettings](mockups/WhiskerSettings.dc.html)
 
-Mixer, Routing and Settings follow the app (v0.9.14) control by control. MIDI hub, Pulse 16 and FX are the earlier design pages with the app's header. All pages are built by `python3 tools/mockup/build.py`; change the sources in `tools/mockup/`, not the built files.
+Mixer, Routing and Settings follow the app (v0.9.15) control by control. MIDI hub, Pulse 16 and FX are the earlier design pages with the app's header. All pages are built by `python3 tools/mockup/build.py`; change the sources in `tools/mockup/`, not the built files.
