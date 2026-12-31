@@ -16,7 +16,8 @@ namespace wmui {
 namespace {
 decltype(juce::X11Symbols::xSetWMNormalHints) realHints = nullptr; ::Window shaped = 0; int ratioW = 1, ratioH = 1;
 void hintsWithShape(::Display* d, ::Window w, XSizeHints* h) {
-    if (h && w == shaped) { h->flags |= PAspect; h->min_aspect.x = h->max_aspect.x = ratioW; h->min_aspect.y = h->max_aspect.y = ratioH; }
+    if (h && w == shaped) { h->flags |= PAspect; h->min_aspect.x = ratioW; h->min_aspect.y = ratioH; h->max_aspect.x = 8; h->max_aspect.y = 1;   // wider is welcome, narrower than the mixer is not
+        }
     realHints(d, w, h);
 }
 }  // namespace

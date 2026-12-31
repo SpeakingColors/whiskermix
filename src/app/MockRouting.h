@@ -48,16 +48,16 @@ public:
             g.setColour(mock::ink); g.drawText(c, x + wa + wb, 8, wc, 16, juce::Justification::centredLeft, false);
         }
         for (size_t i = 0; i < devs.size(); ++i) {
-            auto row = juce::Rectangle<int>(11, 36 + int(i) * 40, 952, 30);
+            auto row = juce::Rectangle<int>(11, 36 + int(i) * 40, getWidth() - 22, 30);
             if (int(i) >= shown()) break;
             g.setColour(mock::tc(0xff3a3d45)); g.fillRoundedRectangle(row.toFloat(), 4.0f);
             auto box = juce::Rectangle<float>(float(row.getX() + 8), float(row.getY() + 5), 20.0f, 20.0f);
             static const juce::uint32 cs[4] = {0xff02ebba, 0xffc9a8ff, 0xffff9000, 0xff02ebba};
             if (devs[i].enabled) { g.setColour(juce::Colour(cs[i % 4])); g.fillRoundedRectangle(box, 3.0f); } else { g.setColour(mock::mute); g.drawRoundedRectangle(box, 3.0f, 1.5f); }
             g.setColour(devs[i].enabled ? mock::ink : mock::mute); g.setFont(mx_::f(14.0f)); g.drawText(juce::CharPointer_UTF8(devs[i].name.c_str()), row.getX() + 40, row.getY(), 500, 30, juce::Justification::centredLeft, true);
-            g.setColour(mock::mute); g.setFont(mx_::f(11.0f)); g.drawText(juce::CharPointer_UTF8(devs[i].detail.c_str()), 560, row.getY(), 280, 30, juce::Justification::centredLeft, true);
+            g.setColour(mock::mute); g.setFont(mx_::f(11.0f)); g.drawText(juce::CharPointer_UTF8(devs[i].detail.c_str()), 560 + (getWidth() - 974) / 2, row.getY(), 280, 30, juce::Justification::centredLeft, true);
             std::string stat = i == 0 ? (devs[i].enabled ? (devs[i].status.empty() ? std::string("clock master") : devs[i].status) : std::string("off")) : (devs[i].status.empty() ? std::string(kPipeWire ? "resampled" : "not open") : devs[i].status);
-            g.setColour(devs[i].enabled && stat != "off" ? mock::aqua : mock::mute); g.drawText(juce::CharPointer_UTF8(stat.c_str()), 844, row.getY(), 106, 30, juce::Justification::centredLeft, true);
+            g.setColour(devs[i].enabled && stat != "off" ? mock::aqua : mock::mute); g.drawText(juce::CharPointer_UTF8(stat.c_str()), getWidth() - 130, row.getY(), 106, 30, juce::Justification::centredLeft, true);
         }
         lab("Clock", {11, 48 + 40 * shown(), 50, 28}); lab("Drift fix", {196 + 14, 48 + 40 * shown(), 70, 28});
         g.setColour(mock::mute); g.setFont(mx_::f(10.0f)); g.drawText(kPipeWire ? "PipeWire joins every device into one graph: programs reach all of them through WhiskerMix, and it resamples the ones that are not the clock by itself." : "This build opens one device at a time (Settings, Devices). Joining devices needs PipeWire, so it works on Linux.", 11, 76 + 40 * shown(), 800, 14, juce::Justification::centredLeft, false);

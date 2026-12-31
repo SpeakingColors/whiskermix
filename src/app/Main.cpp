@@ -96,8 +96,7 @@ public:
 #endif
     }
 #if defined(__linux__) && !defined(WM_JUCE_AUDIO)
-    // On Linux the window manager resizes the window and never asks the Shape below, so a resize or a snap to a screen edge could stretch it
-    // (empty space above and below the mixer). It is told the shape, and what still comes out stretched is put right once it stands still.
+    // On Linux the window manager resizes the window and never asks the Shape below, so a resize could make it too narrow for its height. It is told the shape, and what still comes out stretched is put right once it stands still.
     void resized() override { juce::DocumentWindow::resized(); shapeSoon(); }
     void shapeSoon() {
         if (!shaping) return;
@@ -119,6 +118,7 @@ public:
         if (const auto* d = juce::Desktop::getInstance().getDisplays().getDisplayForRect(getBounds())) {
             juce::BorderSize<int> b; if (auto* p = getPeer()) b = p->getFrameSize(); const auto a = b.subtractedFrom(d->userArea);
             s = juce::jmin(s, juce::jmax(0.5, double(a.getWidth()) / wmui::mock::kW), juce::jmax(0.5, double(a.getHeight()) / wmui::mock::kH)); }
+        if (sw >= sh - 0.004) { goodW = w; goodH = h; return false; }   // wider than the mixer: the pages use the room
         const int nw = juce::roundToInt(s * wmui::mock::kW), nh = juce::roundToInt(s * wmui::mock::kH);
         goodW = nw; goodH = nh; if (std::abs(nw - w) <= 2 && std::abs(nh - h) <= 2) return false;
         setSize(nw, nh); return true;
@@ -132,13 +132,14 @@ public:
             return; }
         juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 private:
-    // Keeps the shape of the content, not of the whole window: the title bar has its own height, so a plain fixed ratio left bars at the sides.
+    // Never narrower than the mixer needs for its height (measured on the content: the title bar has its own height). Wider is fine.
     struct Shape : juce::ComponentBoundsConstrainer {
         juce::Component* win = nullptr;
         void checkBounds(juce::Rectangle<int>& b, const juce::Rectangle<int>& old, const juce::Rectangle<int>& limits, bool top, bool left, bool bottom, bool right) override {
             juce::ComponentBoundsConstrainer::checkBounds(b, old, limits, top, left, bottom, right);
             auto* p = win ? win->getPeer() : nullptr; if (p == nullptr || p->isFullScreen()) return;
             const auto f = p->getFrameSize(); const double ratio = double(wmui::mock::kW) / wmui::mock::kH; const int fw = f.getLeftAndRight(), fh = f.getTopAndBottom();
+            if ((b.getWidth() - fw) >= (b.getHeight() - fh) * ratio) return;   // wider is fine, the pages use the room
             const int cx = b.getCentreX(), r0 = b.getRight(), b0 = b.getBottom();
             if ((top || bottom) && !(left || right)) { b.setWidth(juce::roundToInt((b.getHeight() - fh) * ratio) + fw); b.setX(cx - b.getWidth() / 2); }
             else { b.setHeight(juce::roundToInt((b.getWidth() - fw) / ratio) + fh); if (top) b.setY(b0 - b.getHeight()); if (left) b.setX(r0 - b.getWidth()); }

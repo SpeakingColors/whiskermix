@@ -1,6 +1,6 @@
 // The approved mockup's frame, ported natively (no web view): wood cheeks, cat logo, title, page tabs, workspace row,
 // "100%" size button. Everything is laid out in the mockup's own pixel coordinates (design size 1082 x 931) and the whole
-// window scales with the aspect kept; a click on a wood cheek or the 100% button returns to 100%.
+// window scales; a window wider or taller than the mockup gives the pages more room (more strips), the size of things stays. A click on a wood cheek or the 100% button returns to 100%.
 // Numbers come from the mockup page measured in a browser (tools/mockup_measure.py).
 #pragma once
 #include "CatHead.h"
@@ -85,7 +85,8 @@ public:
     void resized() override {
         using namespace mock;
         int x = 275; for (int i = 0; i < tabsBtn.size(); ++i) { tabsBtn[i]->setBounds(x, 23, tabW[i], 30); x += tabW[i] + 3; }
-        topB.setBounds(782, 23, 90, 30); sizeB.setBounds(881, 23, 59, 30); infoB.setBounds(958, 22, 32, 32); gearB.setBounds(996, 22, 32, 32);
+        const int more = juce::jmax(0, getWidth() - kW);   // these stay at the right edge
+        topB.setBounds(782 + more, 23, 90, 30); sizeB.setBounds(881 + more, 23, 59, 30); infoB.setBounds(958 + more, 22, 32, 32); gearB.setBounds(996 + more, 22, 32, 32);
         wsB.setBounds(54, 64, 187, 28); for (int i = 0; i < 5; ++i) quick[i]->setBounds(244 + 29 * i, 64, 26, 28);
         saveB.setBounds(389, 64, 48, 28); loadB.setBounds(441, 64, 59, 28); undoB.setBounds(502, 64, 30, 28); redoB.setBounds(535, 64, 30, 28);
         layoutPage();
@@ -96,7 +97,7 @@ public:
         for (int k = 0; k < fxSubB.size(); ++k) { fxSubB[k]->setVisible(page == 4); fxSubB[k]->setToggleState(app.fxSubPage() == k, juce::dontSendNotification); fxSubB[k]->setBounds(580 + k * 104, 64, 100, 28); }
         wsB.setVisible(!pulse); saveB.setVisible(!pulse); loadB.setVisible(!pulse); undoB.setVisible(!pulse); redoB.setVisible(!pulse); for (auto* q : quick) q->setVisible(!pulse);
         const int y = pulse ? 66 : kContentY;
-        app.setBounds(kCheek + kPadX, y, kW - 2 * (kCheek + kPadX), kH - y - 18);
+        app.setBounds(kCheek + kPadX, y, juce::jmax(kW, getWidth()) - 2 * (kCheek + kPadX), juce::jmax(kH, getHeight()) - y - 18);
     }
     juce::MouseCursor getMouseCursor() override { return juce::MouseCursor::NormalCursor; }
     // Wood cheeks: the walnut images shared with cat-ui (one image per side, stretched to the cheek, thin dark inner edge).
@@ -116,13 +117,16 @@ private:
     juce::OwnedArray<MockButton> tabsBtn, quick; MockButton topB, sizeB, infoB, gearB, wsB, saveB, loadB, undoB, redoB;
 };
 
-// Window content: holds the frame at its design size and scales it to the window, aspect kept.
+// Window content: scales the frame to the window. The scale is what the mockup size needs; what is left over in one direction makes the frame itself wider or taller, so no window shape leaves empty bands.
 class ScaledHost : public juce::Component {
 public:
     explicit ScaledHost(AppView& a) : frame(a) { frame.setInterceptsMouseClicks(false, true); addAndMakeVisible(frame); frame.setSize(mock::kW, mock::kH); }
     void resized() override {
         s = juce::jmin(float(getWidth()) / mock::kW, float(getHeight()) / mock::kH);
-        frame.setTransform(juce::AffineTransform::scale(s).translated((getWidth() - mock::kW * s) / 2, (getHeight() - mock::kH * s) / 2));
+        if (s <= 0.0f) return;
+        const int w = juce::jmax(mock::kW, int(float(getWidth()) / s + 0.01f)), h = juce::jmax(mock::kH, int(float(getHeight()) / s + 0.01f));
+        frame.setSize(w - mock::kW <= 3 ? mock::kW : w, h - mock::kH <= 3 ? mock::kH : h);
+        frame.setTransform(juce::AffineTransform::scale(s).translated((float(getWidth()) - float(frame.getWidth()) * s) / 2, (float(getHeight()) - float(frame.getHeight()) * s) / 2));
         frame.setPercent(int(std::lround(s * 100.0f)));
     }
     // The cheeks stand at the window's own edges and the body fills everything between them, so no window shape (maximised, half screen) shows bars.

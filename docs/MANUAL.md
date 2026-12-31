@@ -77,7 +77,7 @@ The FX page shows the EQ (four bands and low cut, with presets) and the compress
 Channel layout (names, icons, colours, stereo, hide), mixer preferences, theme (Dark, Darker, Light, High contrast), devices, remote control (Mackie, OSC), text size, tray and start at login, tooltips on or off, autosave. MIDI filters are on by default.
 
 ## Window
-- **Size:** drag any edge or corner, use the % button at the top (60 to 200%, or Fit the screen), or press Ctrl with plus, minus or 0. Size and place are remembered. Click a wood cheek for 100%.
+- **Size:** drag any edge or corner (a wider window shows more channels), use the % button at the top (60 to 200%, or Fit the screen), or press Ctrl with plus, minus or 0. Size and place are remembered. Click a wood cheek for 100%.
 - **Text size** (Settings, Preferences): Normal, Large (the standard) or Larger. It makes the small text bigger and leaves the layout as it is.
 - **Keyboard:** Ctrl + Z undo, Ctrl + Shift + Z or Ctrl + Y redo, Ctrl + S save, Ctrl + O open, Ctrl + 1 to 6 the pages, F10 to F12 speakers A, B, C. The gear menu shows the list. On a Mac use Cmd.
 - **Keep running when the window is closed** (Settings, Preferences): the sound and the links go on and WhiskerMix sits in the system tray. If your desktop shows no tray icon, start WhiskerMix again and the window comes back.

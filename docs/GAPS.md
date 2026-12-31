@@ -4,6 +4,9 @@ Checked on 2026-12-26 (v0.9.13, additions since then below) against the RME Digi
 
 **Run on real hardware so far:** the Pulse 16 page on Windows (a Pulse 16 with firmware 5.04 over a UM-ONE: found, state read, gains, routing, presets, lock and rates shown). The Digiface on Bazzite: found, level meters read; its volume and route writes had no effect yet. Not yet: TotalMix and Mackie units. The rest is covered by tests, by simulated units and by looking at the real window.
 
+## Done in 0.9.16
+- No empty bands beside the mixer: a window wider or taller than the mixer gives every page more room (more strips, a larger matrix). Only a window too narrow for its height is corrected. Before, a size set by the desktop (a tile) left grey bands.
+
 ## Done in 0.9.15
 - Two more icons for speakers: studio monitor and desk monitors.
 - Overwriting a snapshot: a disk button on every row, asks once.

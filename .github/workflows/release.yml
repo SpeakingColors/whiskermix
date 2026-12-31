@@ -194,7 +194,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="**New in 0.9.15**
+          notes="**New in 0.9.16**
+          - No more empty bands beside the mixer: a wider window now shows more channels, and every page fills the window.
+
+          **New in 0.9.15**
           - Two new icons for your speakers: a studio monitor and small desk monitors (right-click a strip, Icon).
           - Overwrite a snapshot: click the small disk next to it, then once more to confirm. A click on the name still loads it.
 
